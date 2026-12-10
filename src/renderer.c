@@ -15,6 +15,7 @@
 #define UI_GREEN     0x42C978U
 #define UI_YELLOW    0xE0BE3BU
 #define UI_RED       0xDA3644U
+#define UI_PANEL     0x111720U
 
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -74,6 +75,12 @@ static void draw_pedal_art(uint16_t *fb, uint8_t role, int x, int y,
     unsigned yy;
 
     if (!fb || role >= BOX_UI_ROLE_COUNT) {
+        return;
+    }
+    /* The one unclipped framebuffer write: refuse off-screen origins
+     * outright (all in-tree callers are fully on-screen). */
+    if (x < 0 || y < 0 || x + (int)BOX_PEDAL_ART_WIDTH > (int)BOX_UI_WIDTH ||
+        y + (int)BOX_PEDAL_ART_HEIGHT > (int)BOX_UI_HEIGHT) {
         return;
     }
     for (yy = 0U; yy < BOX_PEDAL_ART_HEIGHT; ++yy) {
@@ -249,14 +256,7 @@ static void format_counter(char out[12], uint8_t index, uint8_t count)
 {
     unsigned shown = count == 0U ? 0U : (unsigned)index + 1U;
 
-    out[0] = (char)('0' + (shown / 10U) % 10U);
-    out[1] = (char)('0' + shown % 10U);
-    out[2] = ' ';
-    out[3] = '/';
-    out[4] = ' ';
-    out[5] = (char)('0' + ((unsigned)count / 10U) % 10U);
-    out[6] = (char)('0' + (unsigned)count % 10U);
-    out[7] = '\0';
+    snprintf(out, 12U, "%02u / %02u", shown, (unsigned)count);
 }
 
 static void format_compact_counter(char out[8], uint8_t index, uint8_t count)
@@ -267,12 +267,7 @@ static void format_compact_counter(char out[8], uint8_t index, uint8_t count)
         out[0] = '\0';
         return;
     }
-    out[0] = (char)('0' + (shown / 10U) % 10U);
-    out[1] = (char)('0' + shown % 10U);
-    out[2] = '/';
-    out[3] = (char)('0' + ((unsigned)count / 10U) % 10U);
-    out[4] = (char)('0' + (unsigned)count % 10U);
-    out[5] = '\0';
+    snprintf(out, 8U, "%02u/%02u", shown, (unsigned)count);
 }
 
 static void format_preset_index(char out[4], uint8_t index, bool valid)
@@ -433,17 +428,85 @@ static void draw_param_overlay(uint16_t *fb, const char *title,
     text_right(fb, 302, 118, value ? value : "", UI_YELLOW, 3, 2);
 }
 
+/* Header row (y=32, h=27): preset | S box | volume | settings | SAVE.
+ * The preset box keeps its full number + name; the S box is the next
+ * selectable item and follows the preset box's highlight/browsing colours. */
+#define HEADER_Y          32
+#define HEADER_H          27
+#define HEADER_PRESET_X   8
+#define HEADER_PRESET_W   110
+#define HEADER_VOLUME_X   174
+#define HEADER_VOLUME_W   40
+#define HEADER_SETTINGS_X 217
+#define HEADER_SETTINGS_W 30
+#define HEADER_SAVE_X     250
+#define HEADER_SAVE_W     62
+
+static void draw_scene_box(uint16_t *fb, uint8_t scene_index,
+                           bool selected, bool browse, uint8_t present_mask)
+{
+    char label[3];
+    unsigned i;
+    unsigned dots = 1U;
+    unsigned dot_pos = 0U;
+    int cx = (int)BOX_UI_SCENE_BOX_X + (int)BOX_UI_SCENE_BOX_W / 2;
+    uint32_t fg = browse ? UI_YELLOW : (selected ? UI_CYAN : UI_INK);
+
+    for (i = 0U; i < BOX_UI_SCENE_COUNT - 1U; ++i) {
+        if (present_mask & (uint8_t)(1U << i)) {
+            ++dots;
+        }
+    }
+
+    if (scene_index >= BOX_UI_SCENE_COUNT) {
+        scene_index = 0U;
+    }
+    fill(fb, (int)BOX_UI_SCENE_BOX_X, (int)BOX_UI_SCENE_BOX_Y,
+         (int)BOX_UI_SCENE_BOX_W, (int)BOX_UI_SCENE_BOX_H,
+         selected ? UI_CYAN_DIM : UI_PANEL);
+    fill(fb, (int)BOX_UI_SCENE_BOX_X, (int)BOX_UI_SCENE_BOX_Y,
+         (int)BOX_UI_SCENE_BOX_W, 1, UI_GRID);
+    fill(fb, (int)BOX_UI_SCENE_BOX_X,
+         (int)BOX_UI_SCENE_BOX_Y + (int)BOX_UI_SCENE_BOX_H - 1,
+         (int)BOX_UI_SCENE_BOX_W, 1, UI_GRID);
+    fill(fb, (int)BOX_UI_SCENE_BOX_X, (int)BOX_UI_SCENE_BOX_Y,
+         1, (int)BOX_UI_SCENE_BOX_H, UI_GRID);
+    fill(fb, (int)BOX_UI_SCENE_BOX_X + (int)BOX_UI_SCENE_BOX_W - 1,
+         (int)BOX_UI_SCENE_BOX_Y, 1, (int)BOX_UI_SCENE_BOX_H, UI_GRID);
+    if (selected) {
+        fill(fb, (int)BOX_UI_SCENE_BOX_X, (int)BOX_UI_SCENE_BOX_Y,
+             3, (int)BOX_UI_SCENE_BOX_H, browse ? UI_YELLOW : UI_CYAN);
+    }
+    label[0] = 'S';
+    label[1] = (char)('1' + scene_index);
+    label[2] = '\0';
+    text_center(fb, cx, (int)BOX_UI_SCENE_BOX_Y + 3, label, fg, 2, 1);
+    /* One dot per present scene (S1 always), centred as a group (§3.8). */
+    for (i = 0U; i < BOX_UI_SCENE_COUNT; ++i) {
+        int dx;
+
+        if (i != 0U && (present_mask & (uint8_t)(1U << (i - 1U))) == 0U) {
+            continue;
+        }
+        dx = cx - (int)((dots * 8U - 4U) / 2U) + (int)dot_pos * 8;
+        fill(fb, dx, (int)BOX_UI_SCENE_BOX_Y + 20, 4, 3,
+             i == scene_index ? fg : UI_GRID);
+        ++dot_pos;
+    }
+}
+
 static void render_main_controls(uint16_t *fb,
                                  const box_ui_render_state_t *state)
 {
     char index[4];
     char volume[4];
-    char preset_name[13];
-    int preset_name_x;
+    char preset_name[17];
     bool preset_active = state->preset_browse || state->preset_save;
-    bool volume_active = state->selected_main_item == 1U && state->editing;
+    bool volume_active = state->selected_main_item == BOX_UI_MAIN_VOLUME && state->editing;
+    bool save_active = state->preset_conflict || state->preset_save_as;
     uint32_t preset_color;
     uint32_t volume_color;
+    uint32_t save_color;
 
     format_preset_index(index, state->preset_index, state->preset_valid);
     format_volume(volume, state->master_volume);
@@ -451,34 +514,45 @@ static void render_main_controls(uint16_t *fb,
     if (state->preset_name) {
         strncpy(preset_name, state->preset_name, sizeof(preset_name) - 1U);
     }
-    if (state->preset_save && state->preset_conflict) {
-        memcpy(preset_name, "REPLACE", sizeof("REPLACE"));
-    }
-    preset_color = preset_active ? UI_YELLOW :
-                   (state->selected_main_item == 0U ? UI_CYAN : UI_INK);
+    preset_color = preset_active || state->preset_conflict ? UI_YELLOW :
+                   (state->selected_main_item == BOX_UI_MAIN_PRESET ? UI_CYAN : UI_INK);
     volume_color = volume_active ? UI_YELLOW :
-                   (state->selected_main_item == 1U ? UI_CYAN : UI_INK);
-    if (state->selected_main_item == 0U) {
-        fill(fb, 8, 32, 190, 27, UI_CYAN_DIM);
-        fill(fb, 8, 32, 3, 27,
-             preset_active ? UI_YELLOW : UI_CYAN);
-    } else if (state->selected_main_item == 1U) {
-        fill(fb, 201, 32, 43, 27, UI_CYAN_DIM);
-        fill(fb, 201, 32, 3, 27,
+                   (state->selected_main_item == BOX_UI_MAIN_VOLUME ? UI_CYAN : UI_INK);
+    save_color = save_active ? UI_YELLOW :
+                 (state->selected_main_item == BOX_UI_MAIN_SAVE ? UI_CYAN : UI_INK);
+    if (state->selected_main_item == BOX_UI_MAIN_PRESET) {
+        fill(fb, HEADER_PRESET_X, HEADER_Y, HEADER_PRESET_W, HEADER_H, UI_CYAN_DIM);
+        fill(fb, HEADER_PRESET_X, HEADER_Y, 3, HEADER_H,
+             preset_active || state->preset_conflict ? UI_YELLOW : UI_CYAN);
+    } else if (state->selected_main_item == BOX_UI_MAIN_VOLUME) {
+        fill(fb, HEADER_VOLUME_X, HEADER_Y, HEADER_VOLUME_W, HEADER_H, UI_CYAN_DIM);
+        fill(fb, HEADER_VOLUME_X, HEADER_Y, 3, HEADER_H,
              volume_active ? UI_YELLOW : UI_CYAN);
-    } else if (state->selected_main_item == 2U) {
-        fill(fb, 259, 32, 53, 27, UI_CYAN_DIM);
-        fill(fb, 259, 32, 3, 27, UI_CYAN);
+    } else if (state->selected_main_item == BOX_UI_MAIN_GLOBAL) {
+        fill(fb, HEADER_SETTINGS_X, HEADER_Y, HEADER_SETTINGS_W, HEADER_H, UI_CYAN_DIM);
+        fill(fb, HEADER_SETTINGS_X, HEADER_Y, 3, HEADER_H, UI_CYAN);
+    } else if (state->selected_main_item == BOX_UI_MAIN_SAVE) {
+        fill(fb, HEADER_SAVE_X, HEADER_Y, HEADER_SAVE_W, HEADER_H, UI_CYAN_DIM);
+        fill(fb, HEADER_SAVE_X, HEADER_Y, 3, HEADER_H, save_active ? UI_YELLOW : UI_CYAN);
     }
     if (!state->preset_save || state->preset_text_visible) {
-        text(fb, 20, 37, index, preset_color, 2, 1);
-        preset_name_x = index[0] ? 28 + text_width(index, 2, 1) : 20;
-        text(fb, preset_name_x, 37,
-             preset_name[0] ? preset_name : "INIT PRESET",
-             preset_color, 2, 1);
+        text(fb, 18, 35, index, preset_color, 2, 1);
+        text(fb, 18, 50, preset_name[0] ? preset_name : "INIT PRESET",
+             preset_color, 1, 1);
+        if (state->preset_dirty && !state->preset_conflict) {
+            fill(fb, 19 + text_width(index, 2, 1) + 3, 40, 5, 5, UI_YELLOW);
+        }
     }
-    text_center(fb, 222, 37, volume, volume_color, 2, 1);
-    draw_settings_icon(fb, 278, 36);
+    draw_scene_box(fb, state->scene_index,
+                   state->selected_main_item == BOX_UI_MAIN_SCENE,
+                   state->scene_browse, state->scene_present_mask);
+    text_center(fb, HEADER_VOLUME_X + HEADER_VOLUME_W / 2, 37, volume,
+                volume_color, 2, 1);
+    draw_settings_icon(fb, HEADER_SETTINGS_X + (HEADER_SETTINGS_W - 18) / 2, 36);
+    text_center(fb, 281, 39,
+                state->preset_save_as ? index :
+                (state->preset_conflict ? "SAVE?" : "SAVE"),
+                save_color, 2, 1);
     dotted_rule_color(fb, 60,
                       state->global_eq_enabled ? UI_CYAN : UI_GRID);
 }
@@ -495,6 +569,9 @@ void box_ui_render_main_controls(
 }
 
 void box_ui_render_main_overlay(uint16_t*fb,const box_ui_render_state_t*state){
+    if (!fb || !state) {
+        return;
+    }
     if (state->enc2_popup) {
         draw_param_overlay(fb, state->enc2_popup_title,
                            state->enc2_popup_value);
@@ -507,17 +584,12 @@ void box_ui_render_main_overlay(uint16_t*fb,const box_ui_render_state_t*state){
     }
 }
 
-/* The EFFECT tile after the pedals: a dashed outline the size of a pedal around a swap glyph
- * (two opposed arrows). It opens the preset's EFFECT picker. */
-static void draw_swap_arrow(uint16_t *fb, int cx, int yc, bool right, uint32_t color)
+/* The ADD tile after the pedals: a dashed outline the size of a pedal around a plus
+ * glyph. It opens the ADD EFFECT page. */
+static void draw_plus_glyph(uint16_t *fb, int cx, int cy, int arm, uint32_t color)
 {
-    int tip = right ? cx + 14 : cx - 14;
-    int d;
-
-    fill(fb, right ? cx - 13 : tip + 5, yc - 1, 22, 3, color);
-    for (d = 0; d <= 5; ++d) {
-        fill(fb, right ? tip - d : tip + d, yc - d, 1, 2 * d + 1, color);
-    }
+    fill(fb, cx - arm, cy - 2, arm * 2 + 1, 5, color);
+    fill(fb, cx - 2, cy - arm, 5, arm * 2 + 1, color);
 }
 
 static void draw_effect_slot(uint16_t *fb, int x, int y, bool selected)
@@ -534,9 +606,8 @@ static void draw_effect_slot(uint16_t *fb, int x, int y, bool selected)
         fill(fb, x + 3, y + 2 + i, 1, 2, edge);
         fill(fb, x + 54, y + 2 + i, 1, 2, edge);
     }
-    draw_swap_arrow(fb, x + 29, y + 20, true, glyph);
-    draw_swap_arrow(fb, x + 29, y + 34, false, glyph);
-    text_center(fb, x + 29, y + 50, "EFFECT", selected ? UI_CYAN : UI_MUTED, 1, 1);
+    draw_plus_glyph(fb, x + 29, y + 27, 12, glyph);
+    text_center(fb, x + 29, y + 50, "ADD", selected ? UI_CYAN : UI_MUTED, 1, 1);
     if (selected) {
         fill(fb, x + 8, y + 68, 42, 2, UI_CYAN);
     }
@@ -570,12 +641,12 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
     render_main_controls(fb, state);
 
     if (count == 0U) {
-        text_center(fb, 160, 68, "EMPTY PRESET", UI_MUTED, 1, 1);
+        text_center(fb, 160, 68, "EMPTY CHAIN", UI_MUTED, 1, 1);
     }
     for (i = 0U; i < shown; ++i) {
         uint8_t e = (uint8_t)(first + i);
         int x = first_x + (int)i * 63;
-        bool selected = state->selected_main_item == (uint8_t)(3U + e);
+        bool selected = state->selected_main_item == (uint8_t)(BOX_UI_MAIN_EFFECT0 + e);
         bool enabled;
         uint8_t art;
         const char *pack = NULL;
@@ -601,14 +672,14 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
         }
     }
     if (state->reorder_mode) {
-        text_center(fb, 160, 162, "TURN MOVE   PUSH DONE", UI_YELLOW, 1, 1);
+        text_center(fb, 160, 162, "TURN MOVE  PUSH DONE  HOLD REMOVE", UI_YELLOW, 1, 1);
     } else if (tiles > BOX_UI_VISIBLE_EFFECTS) {
         /* One dot per tile; the visible ones are lit, the selected one is cyan. */
         int x = (int)BOX_UI_WIDTH / 2 - ((int)tiles * 10 - 4) / 2;
 
         for (i = 0U; i < tiles; ++i) {
             bool visible = i >= first && i < first + shown;
-            uint32_t color = state->selected_main_item == (uint8_t)(3U + i) ? UI_CYAN :
+            uint32_t color = state->selected_main_item == (uint8_t)(BOX_UI_MAIN_EFFECT0 + i) ? UI_CYAN :
                              (visible ? UI_LABEL : UI_GRID);
 
             fill(fb, x + (int)i * 10, 158, 6, 4, color);
@@ -645,7 +716,13 @@ static void render_editor(uint16_t *fb, const box_ui_render_state_t *state)
         state->editor_focus == BOX_EDITOR_FOCUS_MODEL;
     bool enabled = state->selected_effect < BOX_UI_MAX_EFFECTS &&
                    state->effect_enabled[state->selected_effect];
-    uint8_t count = state->row_count > 3U ? 3U : state->row_count;
+    uint8_t max_rows = state->selector_hidden ? 4U : 3U;
+    uint8_t count = state->row_count > max_rows ? max_rows : state->row_count;
+
+    if (!state->rows) {
+        count = 0U;
+    }
+    int first_row_y = state->selector_hidden ? 32 : 61;
     int block_name_x = 34;
     int block_name_w;
     int subtype_counter_w;
@@ -661,11 +738,34 @@ static void render_editor(uint16_t *fb, const box_ui_render_state_t *state)
         editor_selection(fb, 226, 3, 86, 28, state->editing);
     }
     text(fb, 17, 10, "<", block_selected ? UI_CYAN : UI_MUTED, 2, 2);
-    text(fb, block_name_x, 10, block_name,
-         block_selected && state->editing ? UI_YELLOW : UI_INK, 2, 2);
-    block_name_w = text_width(block_name, 2, 2);
-    text(fb, block_name_x + block_name_w + 7, 10, ">",
-         block_selected ? UI_CYAN : UI_MUTED, 2, 2);
+    {
+        /* Pack names can run to 60 chars: truncate with ".." and drop to
+         * scale 1 so the title never overprints the counter/ON-OFF box. */
+        char name_buf[24];
+        size_t name_len = strlen(block_name);
+        int name_scale = 2;
+        int name_spacing = 2;
+        int name_y = 10;
+
+        if (name_len > sizeof(name_buf) - 1U) {
+            memcpy(name_buf, block_name, sizeof(name_buf) - 3U);
+            memcpy(name_buf + sizeof(name_buf) - 3U, "..", 3U);
+            name_len = sizeof(name_buf) - 1U;
+            block_name = name_buf;
+        }
+        if (text_width(block_name, 2, 2) > 140) {
+            name_scale = 1;
+            name_spacing = 1;
+            name_y = 14;
+        }
+        text(fb, block_name_x, name_y, block_name,
+             block_selected && state->editing ? UI_YELLOW : UI_INK,
+             name_scale, name_spacing);
+        block_name_w = text_width(block_name, name_scale, name_spacing);
+        text(fb, block_name_x + block_name_w + 7, name_y, ">",
+             block_selected ? UI_CYAN : UI_MUTED, name_scale, name_spacing);
+        (void)name_len;
+    }
     text_right(fb, 217, 13, block_counter,
                block_selected ? UI_CYAN : UI_MUTED, 1, 1);
     fill(fb, 225, 8, 1, 18, UI_GRID);
@@ -674,6 +774,7 @@ static void render_editor(uint16_t *fb, const box_ui_render_state_t *state)
                (enabled ? UI_INK : UI_MUTED), 2, 2);
     dotted_rule(fb, 31);
 
+    if (!state->selector_hidden) {
     if (type_selected) {
         editor_selection(fb, 8, 32, 304, 28, state->editing);
     }
@@ -690,10 +791,19 @@ static void render_editor(uint16_t *fb, const box_ui_render_state_t *state)
         strncat(selector_value,
                 state->subtype_name ? state->subtype_name : "--",
                 sizeof(selector_value) - strlen(selector_value) - 1U);
-        text(fb, 18, 39, selector_value,
-             type_selected ?
-                 (state->editing ? UI_YELLOW : UI_CYAN) : UI_INK,
-             2, 1);
+        /* Long model names shrink to scale 1 (as the TYPE branch does)
+         * instead of running past the selection box. */
+        if (text_width(selector_value, 2, 1) > 285) {
+            text(fb, 18, 42, selector_value,
+                 type_selected ?
+                     (state->editing ? UI_YELLOW : UI_CYAN) : UI_INK,
+                 1, 1);
+        } else {
+            text(fb, 18, 39, selector_value,
+                 type_selected ?
+                     (state->editing ? UI_YELLOW : UI_CYAN) : UI_INK,
+                 2, 1);
+        }
     } else {
         text(fb, 18, 39, "TYPE", UI_INK, 2, 1);
         format_counter(subtype_counter, state->subtype_index,
@@ -709,9 +819,10 @@ static void render_editor(uint16_t *fb, const box_ui_render_state_t *state)
                    selector_scale, 1);
     }
     dotted_rule(fb, 60);
+    }
 
     for (i = 0U; i < count; ++i) {
-        int y = 61 + (int)i * 29;
+        int y = first_row_y + (int)i * 29;
         bool selected =
             state->editor_focus == BOX_EDITOR_FOCUS_PARAMETER &&
             state->selected_row == i;
@@ -837,8 +948,8 @@ static void render_global_eq(uint16_t *fb,
 static void render_settings(uint16_t *fb, const box_ui_render_state_t *state)
 {
     char counter[12];
-    uint8_t count = state->row_count > BOX_UI_MAX_ROWS ?
-                    BOX_UI_MAX_ROWS : state->row_count;
+    /* The layout fits five rows (y=32, step 24); more would run off-screen. */
+    uint8_t count = state->row_count > 5U ? 5U : state->row_count;
     int first_y;
     int row_step;
     int row_h;
@@ -856,7 +967,7 @@ static void render_settings(uint16_t *fb, const box_ui_render_state_t *state)
                    state->settings_total ? state->settings_index :
                                            state->selected_row,
                    state->settings_total ? state->settings_total : count);
-    text(fb, 8, 6, state->page_title ? state->page_title : "SETTINGS",
+    text(fb, 8, 6, state->page_title ? state->page_title : "RBOX95 SETTINGS",
          UI_INK, 2, 2);
     text_right(fb, 312, 8, counter, state->editing ? UI_CYAN : UI_MUTED,
                1, 1);
@@ -864,7 +975,7 @@ static void render_settings(uint16_t *fb, const box_ui_render_state_t *state)
     for (i = 0U; i < count; ++i) {
         int y = first_y + (int)i * row_step;
         bool selected = state->selected_row == i;
-        bool mutable = state->rows[i].mutable;
+        bool mutable = state->rows != NULL && state->rows[i].mutable;
         uint32_t fg = UI_INK;
         uint32_t value_fg = mutable ? UI_INK : UI_YELLOW;
         int row_value_scale = value_scale;
@@ -882,7 +993,8 @@ static void render_settings(uint16_t *fb, const box_ui_render_state_t *state)
         }
         text(fb, 18, y + (row_h - 7 * label_scale) / 2,
              state->rows[i].label, fg, label_scale, 1);
-        if (strcmp(state->rows[i].label, "GLOBAL EQ") == 0) {
+        if (state->rows != NULL && state->rows[i].label != NULL &&
+            strcmp(state->rows[i].label, "GLOBAL EQ") == 0) {
             int dot_x = 18 + text_width(state->rows[i].label,
                                         label_scale, 1) + 6;
 
@@ -918,6 +1030,17 @@ void box_ui_render(uint16_t *framebuffer,
         dotted_rule(framebuffer, 154);
         text_center(framebuffer, 160, 160, "PUSH CHOOSE   HOLD BACK", UI_MUTED, 1, 1);
         break;
+    case BOX_VIEW_ADD:
+        render_settings(framebuffer, state);
+        dotted_rule(framebuffer, 154);
+        text_center(framebuffer, 160, 160, "PUSH CHANGE   HOLD BACK", UI_MUTED, 1, 1);
+        break;
+    case BOX_VIEW_SCENES:
+        render_settings(framebuffer, state);
+        dotted_rule(framebuffer, 154);
+        text_center(framebuffer, 160, 160, "PUSH SELECT   HOLD BACK", UI_MUTED, 1, 1);
+        break;
+
     case BOX_VIEW_MAIN:
     default:
         render_main(framebuffer, state);
@@ -938,7 +1061,8 @@ void box_ui_render_toast(uint16_t *fb, const char *title, const char *message)
     }
     draw_popup_panel(fb, UI_RED);
     text(fb, 20, 82, title ? title : "", UI_MUTED, 2, 1);
-    scale = text_width(message, 3, 2) <= 284 ? 3 : 2;
+    scale = text_width(message, 3, 2) <= 284 ? 3 :
+            (text_width(message, 2, 2) <= 284 ? 2 : 1);
     text(fb, 20, scale == 3 ? 112 : 116, message ? message : "", UI_RED, scale, scale == 3 ? 2 : 1);
 }
 
@@ -976,10 +1100,13 @@ void box_ui_render_controls(uint16_t *fb, const box_ui_control_t *controls,
         }
         snprintf(label, sizeof(label), "%s", c->label ? c->label : "");
         text(fb, x + 6, TILE_Y + 7, label, c->mapped ? UI_CYAN : UI_LABEL, 2, 1);
-        scale = text_width(c->value, 3, 3) <= INNER ? 3 : 2;
+        scale = text_width(c->value, 3, 3) <= INNER ? 3 :
+                (text_width(c->value, 2, 2) <= INNER ? 2 : 1);
         text(fb, x + 6, TILE_Y + (scale == 3 ? 29 : 32), c->value,
              edit ? UI_CYAN : UI_INK, scale, scale);
-        text(fb, x + 6, TILE_Y + 56, c->unit, UI_LABEL, 2, 2);
+        if (!c->hint) {
+            text(fb, x + 6, TILE_Y + 56, c->unit, UI_LABEL, 2, 2);
+        }
         if (c->hint) {
             text(fb, x + 6, TILE_Y + 56, c->hint, UI_MUTED, 1, 1);
         }

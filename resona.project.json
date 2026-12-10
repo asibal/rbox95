@@ -1,12 +1,14 @@
 {
-  "name": "box3",
-  "id": "org.example.box3",
-  "version": "0.1.0",
+  "name": "rbox95",
+  "id": "org.tonio.rbox95",
+  "version": "0.2.66",
   "api": 1,
-  "description": "",
+  "description": "An editable effect chain of up to eight effects: the five factory engines and installed RPK effects, with App-owned presets.",
   "kind": "app",
   "sources": [
-    "src/factory.c",
+    "src/chain.c",
+    "src/chain_graph.c",
+    "src/chain_store.c",
     "src/renderer.c"
   ]
 }

@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web Manager</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1.5em; max-width: 42em; }
+  label { display: block; margin-top: 1em; }
+  input, select, button { font-size: 1em; padding: 0.35em 0.6em; margin-top: 0.25em; }
+  input[type="text"] { width: 22em; max-width: 90vw; }
+  li { margin: 0.4em 0; }
+  li button { margin-left: 0.8em; }
+  #status, #rpkInfo { color: #555; }
+  #status { min-height: 1.2em; }
+</style>
+</head>
+<body>
+<h1>RBOX95 Web Manager</h1>
+<p>RBOX95 will only recognize an installed effect on your device once you save the effect ID here. The effect ID can be determined by uploading the effect RPK file here or entering it manually (if you know it, e.g. <code>org.example.delay</code>).</p>
+
+<p>
+  <button id="connect">Connect to box</button>
+  <button id="refresh" disabled>Refresh</button>
+</p>
+<p id="status" role="status">Not connected.</p>
+
+<hr>
+
+<h2>Save an Effect ID</h2>
+
+<p><b>Reminder: install the effect on your device before saving the Effect ID here.</b></p>
+
+<label>Upload the effect rpk file to determine the effect ID (optional)
+  <input type="file" id="rpkFile" accept=".rpk">
+</label>
+<p id="rpkInfo"></p>
+
+<label for="effectId">or enter the Effect ID manually: 
+  <input type="text" id="effectId" placeholder="org.example.delay">
+</label>
+<label for="pack">Match it with the effect on your device:
+  <select id="pack" disabled></select>
+</label>
+<p><button id="add" disabled>Save Effect ID</button></p>
+
+<hr>
+
+<h2>Saved Effect IDs</h2>
+<ul id="saved"></ul>
+
+<hr>
+
+<h2>Backup your data</h2>
+<p>Backup includes everything in the box's app storage: all 12 presets, settings,
+and saved effect IDs.</p>
+<p><button id="backup" disabled>Backup to file</button></p>
+<hr>
+<h2>Restore your data</h2>
+<p>Importing replaces all of it on the box; load a preset
+slot afterwards to hear it.</p>
+<p><label>Import file <input type="file" id="importFile" accept=".json,application/json"></label>
+<button id="import" disabled>Import</button></p>
+
+<hr>
+
+<p><br>&lt;RBOX95&gt;<br><br></p>
+
+<script>
+"use strict";
+/* Minimal client for the rbox95 WX protocol (see editor/index.html for the full editor).
+ * Frame: F0 7D 42 33 CMD SEQ args... F7 (request)
+ *        F0 7D 42 33 CMD|0x40 SEQ STATUS payload... F7 (reply)
+ * Integers are five 7-bit groups, little-endian. Strings are u8 length + ASCII. */
+const HEAD = [0xf0, 0x7d, 0x42, 0x33];
+const CMD = { HELLO: 0x01, GET_PACKS: 0x09, GET_USER_CATALOG: 0x14,
+              ADD_USER_CATALOG: 0x15, DEL_USER_CATALOG: 0x16,
+              GET_STORE_PAGE: 0x17, SET_STORE_PAGE: 0x18, RELOAD_STORE: 0x19 };
+const STORE_PAGE = 64;
+const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3 };
+
+function encU32(v) {
+  v = v >>> 0;
+  const o = [];
+  for (let i = 0; i < 5; i++) { o.push(v & 0x7f); v >>>= 7; }
+  return o;
+}
+function bytesToHex(b) {
+  let s = "";
+  for (const x of b) s += x.toString(16).padStart(2, "0");
+  return s;
+}
+function hexToBytes(s) {
+  if (!/^[0-9a-fA-F]*$/.test(s) || s.length % 2) throw new Error("data is not valid hex");
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16);
+  return out;
+}
+class Writer {
+  constructor() { this.b = []; }
+  u8(v) { this.b.push(v & 0x7f); }
+  u32(v) { this.b.push(...encU32(v)); }
+  str(s) {
+    const e = new TextEncoder().encode(String(s == null ? "" : s)
+      .replace(/[^\x20-\x7e]/g, "?")).subarray(0, 127);
+    this.u8(e.length);
+    this.b.push(...e);
+  }
+  bytes() { return Uint8Array.from(this.b); }
+}
+class Reader {
+  constructor(bytes) { this.b = bytes; this.at = 0; }
+  u8() {
+    if (this.at >= this.b.length) throw new Error("truncated reply from the box");
+    return this.b[this.at++];
+  }
+  u32() {
+    let v = 0;
+    for (let i = 0; i < 5; i++) v += this.u8() * (2 ** (7 * i));
+    return v >>> 0;
+  }
+  str() {
+    const n = this.u8();
+    if (this.at + n > this.b.length) throw new Error("truncated reply from the box");
+    const s = new TextDecoder().decode(this.b.subarray(this.at, this.at + n));
+    this.at += n;
+    return s;
+  }
+}
+const concat = (...parts) => {
+  const out = [];
+  for (const p of parts) out.push(...p);
+  return Uint8Array.from(out);
+};
+
+class Client {
+  constructor(send) {
+    this.send = send; this.seq = 0; this.waiting = null; this.partial = null;
+    this.chain = Promise.resolve(); this.closed = false;
+  }
+  close() {
+    this.closed = true;
+    if (this.waiting) { clearTimeout(this.waiting.timer); this.waiting.reject(new Error("disconnected")); this.waiting = null; }
+  }
+  handleMessage(data) {
+    let m = data instanceof Uint8Array ? data : Uint8Array.from(data);
+    if (!m.length) return;
+    /* The host may split long SysEx replies into several packets: stash
+     * partial frames (no trailing F7) and concatenate continuations,
+     * mirroring editor/index.html. Replies are up to ~340 bytes here. */
+    if (this.partial) {
+      /* A packet starting a new frame means a fragment was dropped:
+       * discard the stale partial instead of poisoning this reply. */
+      if (m[0] === 0xf0) this.partial = null;
+      else { m = concat(this.partial, m); this.partial = null; }
+    }
+    if (m[0] !== 0xf0) return;
+    if (m[m.length - 1] !== 0xf7) {
+      this.partial = m.length > 1024 ? null : m;
+      return;
+    }
+    if (m.length < 7 || m[1] !== 0x7d || m[2] !== 0x42 || m[3] !== 0x33) return;
+    const cmd = m[4], seq = m[5], status = m[6];
+    if (!(cmd & 0x40)) return;
+    const w = this.waiting;
+    if (!w || w.seq !== seq || w.cmd !== (cmd & 0x3f)) return;
+    this.waiting = null;
+    clearTimeout(w.timer);
+    w.resolve({ status, payload: m.subarray(7, m.length - 1) });
+  }
+  request(cmd, args = [], timeoutMs = 5000) {
+    const run = () => new Promise((resolve, reject) => {
+      if (this.closed) return reject(new Error("disconnected"));
+      this.seq = (this.seq + 1) & 0x7f;
+      const seq = this.seq;
+      const timer = setTimeout(() => {
+        if (this.waiting && this.waiting.seq === seq) this.waiting = null;
+        this.partial = null; /* a late fragment must not poison the next reply */
+        reject(new Error("No reply from the box. Is rbox95 running and connected by USB?"));
+      }, timeoutMs);
+      this.waiting = { cmd, seq, resolve, reject, timer };
+      try { this.send(concat(HEAD, [cmd, seq], args, [0xf7])); }
+      catch (e) { clearTimeout(timer); this.waiting = null; reject(new Error("Sending failed: " + e.message)); }
+    });
+    const p = this.chain.then(run, run);
+    this.chain = p.catch(() => undefined);
+    return p;
+  }
+  async call(cmd, args = []) {
+    const r = await this.request(cmd, args);
+    if (r.status !== ST.OK) throw new Error(r.status === ST.ARG ? "The box refused that ID (check format: letters, digits, '.', '_', '-' and at least one '.')."
+      : "The box could not save that (catalog full, or store full). Delete an entry first.");
+    return new Reader(r.payload);
+  }
+  async hello() {
+    const r = await this.call(CMD.HELLO);
+    const protocol = r.u32();
+    if (protocol !== 1) throw new Error("unsupported box protocol version " + protocol);
+    return { appId: r.str(), version: r.str(), name: r.str() };
+  }
+  async getPacks() {
+    const rows = [];
+    let total0 = -1;
+    for (let start = 0; ; ) {
+      const w = new Writer(); w.u32(start); w.u32(16);
+      const r = await this.call(CMD.GET_PACKS, w.bytes());
+      const st = r.u32(), total = r.u32();
+      if (st !== start) throw new Error("pack page mismatch");
+      if (total0 < 0) total0 = total;
+      else if (total !== total0) throw new Error("pack list changed while reading");
+      let got = 0;
+      while (r.at < r.b.length) { rows.push({ state: r.u8(), label: r.str() }); got++; }
+      start += got; /* advance by rows received, not rows requested */
+      if (start >= total0) return rows;
+      if (!got) throw new Error("short pack page from the box");
+    }
+  }
+  async getCatalog() {
+    const rows = [];
+    let total0 = -1;
+    for (let start = 0; ; ) {
+      const w = new Writer(); w.u32(start); w.u32(4);
+      const r = await this.call(CMD.GET_USER_CATALOG, w.bytes());
+      const st = r.u32(), total = r.u32();
+      if (st !== start) throw new Error("catalog page mismatch");
+      if (total0 < 0) total0 = total;
+      else if (total !== total0) throw new Error("saved-ID list changed while reading");
+      let got = 0;
+      while (r.at < r.b.length) { rows.push({ name: r.str(), id: r.str() }); got++; }
+      start += got;
+      if (start >= total0) return rows;
+      if (!got) throw new Error("short saved-ID page from the box");
+    }
+  }
+  async addCatalog(name, id) {
+    const w = new Writer(); w.str(name); w.str(id);
+    return (await this.call(CMD.ADD_USER_CATALOG, w.bytes())).u8();
+  }
+  async delCatalog(idx) {
+    const w = new Writer(); w.u32(idx);
+    return (await this.call(CMD.DEL_USER_CATALOG, w.bytes())).u8();
+  }
+  async getStorePage(off, count) {
+    const w = new Writer(); w.u32(off); w.u32(count);
+    const r = await this.call(CMD.GET_STORE_PAGE, w.bytes());
+    const o = r.u32(), total = r.u32(), n = r.u8();
+    const hex = new TextDecoder().decode(r.b.subarray(r.at, r.at + 2 * n));
+    const bytes = hexToBytes(hex);
+    if (o !== off || bytes.length !== n) throw new Error("store page mismatch");
+    return { off: o, total, bytes };
+  }
+  async setStorePage(off, bytes) {
+    const w = new Writer(); w.u32(off); w.u8(bytes.length);
+    w.b.push(...new TextEncoder().encode(bytesToHex(bytes)));
+    await this.call(CMD.SET_STORE_PAGE, w.bytes());
+  }
+  async reloadStore() { await this.call(CMD.RELOAD_STORE); }
+}
+
+/* Demo transport (?demo=1): a tiny fake box in the page, no hardware. */
+function demoTransport(onMessage) {
+  const packs = [ { state: 1, label: "mystery rpk" }, { state: 0, label: "digital delay" } ];
+  const catalog = [];
+  const demoStore = new Uint8Array(4096);
+  for (let i = 0; i < demoStore.length; i++) demoStore[i] = i & 0xff;
+  const reply = (cmd, seq, status, w) =>
+    onMessage(concat(HEAD, [cmd | 0x40, seq, status], w ? w.bytes() : [], [0xf7]));
+  return async bytes => {
+    const m = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+    const cmd = m[4], seq = m[5];
+    const r = new Reader(m.subarray(6, m.length - 1));
+    const w = new Writer();
+    let status = ST.OK;
+    if (cmd === CMD.HELLO) { w.u32(1); w.str("org.tonio.rbox95"); w.str("demo"); w.str("rbox95"); }
+    else if (cmd === CMD.GET_PACKS) {
+      const start = r.u32(), count = Math.min(r.u32(), 16);
+      w.u32(start); w.u32(packs.length);
+      for (let i = start; i < Math.min(packs.length, start + count); i++) { w.u8(packs[i].state); w.str(packs[i].label); }
+    } else if (cmd === CMD.GET_USER_CATALOG) {
+      const start = r.u32(), count = Math.min(r.u32(), 4);
+      w.u32(start); w.u32(catalog.length);
+      for (let i = start; i < Math.min(catalog.length, start + count); i++) { w.str(catalog[i].name); w.str(catalog[i].id); }
+    } else if (cmd === CMD.ADD_USER_CATALOG) {
+      const name = r.str(), id = r.str();
+      /* Mirror catalog_id_valid on the box. */
+      const idOk = id.length >= 3 && id.length <= 60 && !id.startsWith(".") &&
+        !id.endsWith(".") && !id.includes("..") && /^[A-Za-z0-9._-]+$/.test(id);
+      if (!idOk) status = ST.ARG;
+      else {
+        const at = catalog.findIndex(e => e.name.toLowerCase() === name.toLowerCase());
+        if (at >= 0) catalog[at].id = id;
+        else if (catalog.length < 20) catalog.push({ name, id });
+        else status = ST.FAILED;
+        if (status === ST.OK) {
+          const pk = packs.find(p => p.label.toLowerCase() === name.toLowerCase());
+          if (pk) pk.state = 0; /* taught: the pack now resolves */
+        }
+      }
+      w.u8(catalog.length);
+    } else if (cmd === CMD.DEL_USER_CATALOG) {
+      const idx = r.u32();
+      if (idx < catalog.length) catalog.splice(idx, 1); else status = ST.ARG;
+      w.u8(catalog.length);
+    } else if (cmd === CMD.GET_STORE_PAGE) {
+      const off = r.u32(); let count = Math.min(r.u32(), STORE_PAGE);
+      if (off > demoStore.length) status = ST.ARG;
+      else {
+        count = Math.min(count, demoStore.length - off);
+        w.u32(off); w.u32(demoStore.length); w.u8(count);
+        w.b.push(...new TextEncoder().encode(bytesToHex(demoStore.subarray(off, off + count))));
+      }
+    } else if (cmd === CMD.SET_STORE_PAGE) {
+      const off = r.u32(), n = r.u8();
+      const hex = new TextDecoder().decode(r.b.subarray(r.at, r.at + 2 * n));
+      try {
+        const bytes = hexToBytes(hex);
+        if (bytes.length !== n || off + bytes.length > demoStore.length) status = ST.ARG;
+        else { demoStore.set(bytes, off); w.u32(off); }
+      } catch { status = ST.ARG; }
+    } else if (cmd === CMD.RELOAD_STORE) {
+      /* demo: nothing to reload */
+    } else status = ST.ARG;
+    queueMicrotask(() => reply(cmd, seq, status, w));
+  };
+}
+
+/* ---- .rpk META parsing (pure: file bytes -> {id, name, version}) ---- */
+/* Container (SDK include/resona/pack.h, format 1): 32-byte "RPAK" header, then
+ * sections of {4-byte tag, u32le length, payload}. An ABI2 effect pack's META
+ * payload is a 16-byte header (byte 0 = 2 = RESONA_MODULE_ABI; then state size,
+ * parameter count, flags) followed by three u8-length-prefixed strings:
+ * reverse-DNS ID, display name, version. Box App packs have META byte 0 = 1
+ * (their strings sit at a different offset) and are rejected here. */
+function parseRpkMeta(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const fail = msg => { throw new Error(msg); };
+  if (b.length < 40) fail("that file is too small to be an .rpk pack");
+  const tagAt = o => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+  if (tagAt(0) !== "RPAK") fail("that is not an .rpk pack (missing RPAK header)");
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const format = dv.getUint16(4, true), headerBytes = dv.getUint16(6, true);
+  if (format !== 1 || headerBytes !== 32) fail("unsupported .rpk header (format " + format + ")");
+  let metaOff = -1, metaLen = 0, off = headerBytes;
+  for (let i = 0; i < 16 && off + 8 <= b.length; i++) {
+    const tag = tagAt(off), len = dv.getUint32(off + 4, true);
+    if (tag === "APP1") fail("that .rpk is a Box App, not an effect pack");
+    if (off + 8 + len > b.length) fail("that .rpk is truncated (bad section length)");
+    if (tag === "META") { metaOff = off + 8; metaLen = len; break; }
+    off += 8 + len;
+  }
+  if (metaOff < 0) fail("that .rpk has no META section");
+  if (metaLen < 16) fail("that .rpk has a truncated META section");
+  const end = metaOff + metaLen;
+  if (end > b.length) fail("that .rpk is truncated (META overruns the file)");
+  if (b[metaOff] === 1) fail("that .rpk is a Box App, not an effect pack");
+  if (b[metaOff] !== 2) fail("unsupported effect pack format (META v" + b[metaOff] + "); type its ID by hand instead");
+  let o = metaOff + 16;
+  const rdStr = () => {
+    if (o >= end) fail("truncated META strings in that .rpk");
+    const n = b[o++];
+    if (o + n > end) fail("truncated META strings in that .rpk");
+    const s = new TextDecoder().decode(b.subarray(o, o + n));
+    o += n;
+    return s;
+  };
+  const id = rdStr(), name = rdStr(), version = rdStr();
+  /* Same validity rule the box applies to saved IDs (catalog_id_valid). */
+  if (!/^[A-Za-z0-9._-]{1,60}$/.test(id) || !id.includes("."))
+    fail("the ID inside that pack ('" + id + "') is not a valid reverse-DNS ID");
+  const printable = s => [...s].every(c => c >= " " && c <= "~");
+  if (!name || name.length > 60 || !printable(name)) fail("the name inside that pack is not usable");
+  if (version.length > 20 || !printable(version)) fail("the version inside that pack is not usable");
+  return { id, name, version };
+}
+
+/* ---- page logic ---- */
+const $ = id => document.getElementById(id);
+const status = $("status");
+let client = null, connected = false, midiIn = null;
+let detectedRpk = null; /* {id, name, version} read from the chosen .rpk file, if any */
+
+function setStatus(msg) { status.textContent = msg; }
+
+/* Select the unresolved effect whose label matches the pack's display name. */
+function selectMatchingUnresolved(meta) {
+  const sel = $("pack");
+  for (const opt of sel.options) {
+    if (opt.value && opt.value.toLowerCase() === meta.name.toLowerCase()) { sel.value = opt.value; return true; }
+  }
+  return false;
+}
+
+async function refresh() {
+  if (!client) return;
+  const packs = await client.getPacks();
+  const sel = $("pack");
+  sel.textContent = "";
+  let any = false;
+  packs.forEach((p, i) => {
+    if (p.state === 1) { /* PACK_NO_ID: the ones this page can fix */
+      const o = document.createElement("option");
+      o.value = p.label; o.textContent = p.label;
+      sel.appendChild(o); any = true;
+    }
+  });
+  if (!any) {
+    const o = document.createElement("option");
+    o.value = ""; /* empty: the Save handler falls back to the .rpk name */
+    o.textContent = "All installed effects resolved";
+    sel.appendChild(o);
+  }
+  if (detectedRpk) selectMatchingUnresolved(detectedRpk);
+  const cat = await client.getCatalog();
+  const ul = $("saved");
+  ul.textContent = "";
+  cat.forEach((e, i) => {
+    const li = document.createElement("li");
+    li.textContent = e.name + " → " + e.id;
+    const del = document.createElement("button");
+    del.textContent = "Delete";
+    del.onclick = async () => {
+      try { await client.delCatalog(i); setStatus("Deleted. " + (cat.length - 1) + " saved."); await refresh(); }
+      catch (err) { setStatus(err.message); }
+    };
+    li.appendChild(del);
+    ul.appendChild(li);
+  });
+  if (!cat.length) ul.textContent = "(none yet)";
+  $("add").disabled = !(any || detectedRpk);
+  $("pack").disabled = !any;
+}
+
+async function connect() {
+  const demo = new URLSearchParams(location.search).get("demo") === "1";
+  if (demo) {
+    client = new Client(demoTransport(b => client.handleMessage(b)));
+  } else {
+    if (!navigator.requestMIDIAccess) throw new Error("Web MIDI is not available in this browser. Use Chrome/Edge over HTTPS, or the companion app.");
+    const access = await navigator.requestMIDIAccess({ sysex: true });
+    const outs = [...access.outputs.values()].filter(p => p.state !== "disconnected" && /resona\s*box/i.test(p.name || ""));
+    const ins = [...access.inputs.values()].filter(p => p.state !== "disconnected" && /resona\s*box/i.test(p.name || ""));
+    if (!outs.length || !ins.length) throw new Error("No Resona Box MIDI device found. Connect it by USB first.");
+    const out = outs[0], inp = ins[0];
+    midiIn = inp;
+    client = new Client(bytes => out.send(bytes));
+    inp.onmidimessage = e => { if (client) client.handleMessage(e.data); };
+  }
+  const hello = await client.hello();
+  /* Both IDs accepted: a pre-rename box still answers as org.example.box3. */
+  if (hello.appId !== "org.tonio.rbox95" && hello.appId !== "org.example.box3")
+    throw new Error("This is not rbox95 (got " + hello.appId + ").");
+  connected = true;
+  $("connect").disabled = true;
+  $("refresh").disabled = false;
+  $("backup").disabled = false;
+  $("import").disabled = !$("importFile").files.length;
+  setStatus("Connected to rbox95 " + hello.version + (demo ? " (demo)" : ""));
+  await refresh();
+}
+
+$("connect").onclick = async () => {
+  try { await connect(); }
+  catch (e) {
+    /* Undo a half-finished connect so the page is usable again (retry
+     * Connect) instead of leaving dead buttons wired to a null client. */
+    if (client) { try { client.close(); } catch { } }
+    client = null;
+    connected = false;
+    if (midiIn) { midiIn.onmidimessage = null; midiIn = null; }
+    $("connect").disabled = false;
+    $("refresh").disabled = true;
+    $("backup").disabled = true;
+    $("import").disabled = true;
+    setStatus("Error: " + e.message);
+  }
+};
+$("refresh").onclick = async () => {
+  try { await refresh(); setStatus("Refreshed."); }
+  catch (e) { setStatus("Error: " + e.message); }
+};
+$("add").onclick = async () => {
+  const id = $("effectId").value.trim();
+  let name = $("pack").value;
+  /* No unresolved effect picked (pack not installed yet): teach the box under
+   * the name read from the .rpk file, so it resolves once installed. */
+  if (!name && detectedRpk) name = detectedRpk.name;
+  if (!name || !id) { setStatus("Pick an effect or choose its .rpk file, and make sure the ID is filled in."); return; }
+  if (name.length > 23) { setStatus("'" + name + "' is too long for the box's saved-ID list (23 characters max). Install the pack on the box, Refresh, and pick it from Unresolved effect instead."); return; }
+  if (!client) { setStatus("Connect to the box first."); return; }
+  try {
+    await client.addCatalog(name, id);
+    $("effectId").value = "";
+    detectedRpk = null;
+    $("rpkFile").value = "";
+    $("rpkInfo").textContent = "";
+    setStatus("Saved Effect ID for " + name + ". It is stored on the box now.");
+    await refresh();
+  } catch (e) { setStatus("Error: " + e.message); }
+};
+$("rpkFile").addEventListener("change", async () => {
+  const f = $("rpkFile").files[0];
+  detectedRpk = null;
+  $("rpkInfo").textContent = "";
+  if (!f) return;
+  if (f.size > 0x810000) {
+    $("rpkInfo").textContent = "Could not read that file: file is larger than any effect pack (8 MiB max).";
+    return;
+  }
+  try {
+    const meta = parseRpkMeta(await f.arrayBuffer());
+    detectedRpk = meta;
+    $("effectId").value = meta.id;
+    const matched = selectMatchingUnresolved(meta);
+    $("rpkInfo").textContent = "Read from file: " + meta.name +
+      (meta.version ? " v" + meta.version : "") + " — " + meta.id +
+      (matched ? ". It matches the unresolved effect selected above."
+               : ". No matching unresolved effect yet — if this pack is not installed on the box yet, install it first, Refresh, then Save.");
+    $("add").disabled = !connected;
+  } catch (e) {
+    $("rpkInfo").textContent = "Could not read that file: " + e.message + ".";
+  }
+});
+
+/* ---- backup / restore (whole app_store, hex-paged over WX) ---- */
+function download(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("importFile").addEventListener("change", () => {
+  $("import").disabled = !connected || !$("importFile").files.length;
+});
+$("backup").onclick = async () => {
+  try {
+    let hex = "", total = 0, off = 0;
+    while (true) {
+      const p = await client.getStorePage(off, STORE_PAGE);
+      if (off === 0) total = p.total;
+      else if (p.total !== total) throw new Error("store size changed during backup");
+      hex += bytesToHex(p.bytes);
+      off += p.bytes.length;
+      setStatus("Backing up… " + off + "/" + total);
+      if (off >= total) break;
+      if (!p.bytes.length) throw new Error("short read from the box");
+    }
+    if (hex.length / 2 !== total) throw new Error("backup size mismatch");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    download("rbox95-backup-" + stamp + ".json", JSON.stringify({
+      magic: "rbox95-backup", version: 1, appId: "org.tonio.rbox95",
+      size: total, exportedAt: new Date().toISOString(), data: hex,
+    }, null, 1));
+    setStatus("Backup saved (" + total + " bytes).");
+  } catch (e) { setStatus("Error: " + e.message); }
+};
+$("import").onclick = async () => {
+  const file = $("importFile").files[0];
+  if (!file) { setStatus("Choose a backup file first."); return; }
+  try {
+    let obj;
+    try { obj = JSON.parse(await file.text()); }
+    catch { throw new Error("that file is not an rbox95 backup (bad JSON)"); }
+    /* Accept pre-rename backups (box3-backup / org.example.box3) as well as current ones. */
+    if (!obj || !["rbox95-backup", "box3-backup"].includes(obj.magic) ||
+        !["org.tonio.rbox95", "org.example.box3"].includes(obj.appId) ||
+        typeof obj.data !== "string") {
+      throw new Error("that file is not an rbox95 backup");
+    }
+    const bytes = hexToBytes(obj.data);
+    if (obj.size !== bytes.length) throw new Error("backup size mismatch");
+    /* Refuse a size mismatch up front: writing a different-sized image
+     * would leave a stale tail or fail halfway through flashing. */
+    const probe = await client.getStorePage(0, 1);
+    if (probe.total !== bytes.length)
+      throw new Error("backup is " + bytes.length + " bytes but the box store is " +
+        probe.total + " bytes — refusing a partial import");
+    if (!confirm("Replace ALL presets, settings and saved effect IDs on the box with this backup?"))
+      { setStatus("Import cancelled."); return; }
+    for (let off = 0; off < bytes.length; off += STORE_PAGE) {
+      await client.setStorePage(off, bytes.subarray(off, off + STORE_PAGE));
+      setStatus("Importing… " + Math.min(off + STORE_PAGE, bytes.length) + "/" + bytes.length);
+    }
+    await client.reloadStore();
+    setStatus("Import complete. Load a preset slot to hear it.");
+    await refresh();
+  } catch (e) { setStatus("Error: " + e.message); }
+};
+</script>
+</body>
+</html>

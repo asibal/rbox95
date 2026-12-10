@@ -1,2 +1,142 @@
-# box3
+# RBOX95
 
+RBOX95 is a customizable effect chain for the Resona Box. It starts empty: build your chain from
+the five factory engines (**Gate, Comp, Resona, NAM, Cab** — each at most once) and installed
+RPK effects, up to eight effects in total, turn individual effects off, rearrange the order,
+and save the result to one of twelve preset slots.
+
+## How to use it
+
+The main page shows your chain as pedals, plus the header row: preset, volume, settings and
+**SAVE**. Next to the preset number is a small **S** box that selects a **scene**, handled like
+the preset header: focus it, click it, turn Encoder 1 to choose a scene, click again to apply
+it. Each preset has up to five scenes (**S1**–**S5**): S1 is the preset as saved, and S2–S5 are
+optional variants with the same effects in the same order but different parameter values and
+on/off states — tweak parameters while a scene is active, then SAVE to store them in that scene.
+While any scene S2–S5 exists — whether one is currently active, or the preset was saved
+with scenes while S1 is active — the chain is locked (no adding, moving or removing effects;
+the **+ ADD** tile is also hidden while S2–S5 is active). Trying to edit the chain anyway
+— clicking **+ ADD**, or long-pressing a pedal to move or remove it — shows the message
+*DELETE ALL SCENES TO EDIT THE CHAIN.* Deleting the last scene lifts the lock at once. Long-press the **S** box to open the Scenes screen:
+**ADD SCENE** adds a new scene copying the current one and switches straight to it, back on
+the main page; **DELETE SCENE** (shown only while S2–S5 is active) deletes the current scene,
+switches back to S1 and returns to the main page.
+In Settings, **ENC2 PRESS** can be set to **SCENE** so each Encoder 2 press steps straight to
+the next scene. Switching scenes with unsaved changes (yellow dot) saves the preset first,
+automatically and silently, then switches — no need to press **SAVE** beforehand; scenes
+are stored with the preset and also saved with **SAVE**.
+Over MIDI (honouring the **MIDI CHANNEL** setting, 0 = OMNI): **CC20**/**CC21** step the preset
+up/down, **CC22**/**CC23** step to the next/previous scene, **CC24** with value 0–4 selects
+S1–S5 directly, and **Program Change** 0–11 jumps straight to preset slots 1–12 — all with any
+value triggering.
+
+- **Turn the left encoder** to move across the header and pedals.
+- **Click a pedal** to open its editor. There you can turn it on or off, switch models (Resona,
+  NAM and Cab), switch the Gate between Gate and Auto Gate, and adjust its parameters.
+- **Move pedals** (when no S2–S5 scenes exist; while scenes exist the chain is locked — see
+  above): long-press a pedal, turn to move it, click to finish. While moving, long-press
+  again to remove that effect.
+- **Add an effect**: turn all the way to the **+ ADD** tile at the end of the chain and click it.
+  On the ADD EFFECT page:
+  - **EFFECT** — click to open the list of the five factory engines (one already in the chain
+    shows **IN CHAIN** and cannot be added again) and the installed RPK effects, and pick one;
+  - **ADD EFFECT** — append the effect at the end of the chain (move it afterwards with the
+    long-press gesture if you want it elsewhere).
+- **Save**: click **SAVE** in the header or double-click the left encoder. A small yellow dot next to the preset number means the chain
+  has unsaved changes. Saving over a slot that already holds a preset asks you to confirm: the
+  tile then reads **SAVE?**; click again to overwrite.
+- **Save As**: long-press **SAVE** — the tile then shows the current preset number instead of
+  "SAVE". Turn the left encoder to choose another preset number, then click to save the chain
+  into that slot (replacing whatever was there) and make it the active preset. Long-press
+  again (back/home) cancels.
+- **Load a preset**: click the preset header, turn to a slot (PATCH 1–12), click to load. Loading
+  replaces unsaved changes. Clicking an *empty* slot instead makes it the active slot with the
+  current chain unsaved in it, so you can SAVE into any slot; the yellow dot means unsaved.
+- **Right encoder (Encoder 2)**: turn it to adjust the parameter mapped to it — long-press a
+  parameter in its editor, or a Global EQ row, to map it (long-press again to unmap). When
+  nothing is mapped, turning Encoder 2 adjusts the master volume instead; inside an effect
+  editor it always adjusts the master volume (Encoder 1 edits the parameters there).
+- **Web editor**: the project includes `editor/index.html`, a single-page browser editor for
+  everything above. Plug the Box in over USB-C, open the page in Chrome or Edge (browsers only
+  allow MIDI on secure pages, so serve the folder with any static server such as
+  `python3 -m http.server`, or open it over https), press **Connect**, and every effect's
+  parameters, on/off, model, order, the twelve preset slots, bypass, volume, settings and Global
+  EQ are on one page. Changes are live as you move them; use a slot's **Save** to store them.
+  Add `?demo=1` to the page address to preview it against a simulated Box, no hardware needed.
+  For effects the box cannot yet identify, the separate page in `web/` (`web/index.html`,
+  also hostable via GitHub Pages — see `web/README.md`) reads an effect's ID from its
+  `.rpk` file (or lets you type it in) and saves it on the box: up to 20, saved across
+  reboots — so a newly installed effect can be added without an app update.
+  (The LIVTRA Resona Box Web Editor at livtramusic.com edits the factory preset bank, not this
+  app: it cannot see rbox95's chain or its twelve slots, so use this page instead.)
+- If a preset is saved with an effect that is later uninstalled, its tile shows **MISSING RPK**
+  and the rest of the chain still plays. Reinstall the effect and the chain picks it up again;
+  you can also remove the tile by long-pressing it twice on the main page.
+
+Settings (Global EQ, loopback, Bluetooth/USB volumes, input gain, MIDI channel, and the
+Encoder 2 actions) work as on the factory screen. Settings also holds **SOLO EFFECT**:
+click it and pick any factory engine or installed RPK effect to run that single effect on
+its own — the rest of your chain is unloaded (freeing CPU and memory) and nothing is
+created or used until you pick, so SOLO EFFECT costs nothing at rest. A factory engine
+runs in its editor (long-press Encoder 1 to go back). An RPK effect — for example the
+**Tuner** RPK (`org.example.tuner1`), which needs to be installed — instead reboots the
+Box into that effect alone, exactly as on the factory screen: the effect shows its own
+screen and both encoders belong to it. Long-press Encoder 1 to reboot back into rbox95;
+your chain is restored from a snapshot taken when you left (unsaved scene tweaks revert
+to S1). USB OUT and MUTE MODE do not apply while a solo effect is running. Settings also
+holds **RELOAD EFFECTS**
+(recreates every effect with its current settings — use this if an effect has been disabled by
+CPU overload, the red marker on its tile) and **RESTART DEVICE** (click twice to confirm). The
+last settings rows are read-only: **FIRMWARE** (the platform version), **BOX VERSION** (this
+app's version) and **RESOURCES** (`CPU:…%/MEM:…%`), a snapshot of the chain's current CPU and
+memory usage taken when Settings is opened — CPU is the rolling DSP average against the 100%
+DSP budget, MEM is the fullest of the fast-RAM, PSRAM and code heaps. It is not updated while
+Settings stays open; leave and reopen Settings to refresh it. The read-only **BLE MIDI** row
+shows the Bluetooth MIDI device as far as the box can tell: `NONE` until a Bluetooth MIDI
+device sends something, then `SEEN CH<n>` with the last channel heard (the platform exposes
+no peer identity, and typical BLE MIDI devices do not answer identity inquiries).
+
+- **Recording to a computer/DAW over USB**: set **USB OUT** in Settings (click the row, then
+  turn Encoder 1; clockwise = **WET+DRY**, anticlockwise = **WET ONLY**). **WET+DRY** (the
+  default) splits the USB output for reamping — channel 1 is the wet chain signal tapped
+  directly at the chain output (guitar only, with no USB/Bluetooth monitoring or loopback
+  mixed in, and before Global EQ), channel 2 is the dry guitar input. **WET ONLY** sends the
+  device mix (post-EQ, including any USB monitoring) on both channels, as on the factory
+  screen. In bypass, both channels are dry either way. Record both and reamp the dry track
+  in your DAW while keeping the wet take for reference.
+- **Monitoring DAW effects (VSTs)**: turn **MUTE MODE** in Settings **ON** (with USB OUT =
+  WET+DRY). The box chain's wet signal is then muted at the device output, while the dry
+  guitar still goes to the DAW on USB channel 2 (and the wet chain is still captured on
+  channel 1) and audio returning from the DAW over USB is still heard at the output — so you
+  hear only your DAW/VST processing, and can test and monitor plugins from the DAW through
+  the box. With USB OUT = WET ONLY, muting wet also removes the guitar from the capture (the
+  capture is then the USB/Bluetooth monitoring mix only).
+
+## Controls
+
+| Control | Action |
+| --- | --- |
+| Encoder 1 turn | Move selection; while editing, change the value |
+| Encoder 1 click | Open / confirm / start editing |
+| Encoder 1 double-click | Save the current preset (except on the ADD EFFECT pages) |
+| Encoder 1 long-press | Back / home; on a main-page pedal, start moving it; on **SAVE**, start Save As (turn to pick the preset number, click to save there) |
+| Encoder 2 turn | Adjust the mapped parameter; when nothing is mapped, the master volume. Inside an effect editor, always the master volume |
+| Encoder 2 click / long-press | The actions chosen in Settings (by default: next preset / bypass; or step to the next scene if **ENC2 PRESS** is set to **SCENE**). If **ENC2 PRESS** is set to **NONE**, clicking Encoder 2 acts as Back (returns home / cancels the current mode) |
+| Encoder 2 long-press on a parameter | Map Encoder 2 to that parameter; long-press again to unmap |
+| Solo effect editor (factory engine): Encoder 1 long-press | Back to Settings; the effect chain reloads as it was |
+| Solo effect screen (RPK): both encoders | Belong to the effect (its own screen) |
+| Solo effect screen (RPK): Encoder 1 long-press | Reboot back to rbox95; the chain is restored from its snapshot |
+
+To free up the chain, turn effects off from their editor (**STATE**). Bypass (Encoder 2 action)
+plays the guitar dry around the whole chain.
+
+## Notes
+
+- The chain holds up to 8 effects, built from the 5 factory engines (each at most once) and
+  installed RPK effects.
+- The ADD EFFECT picker lists the factory engines first, then every installed RPK effect on
+  current firmware. On older firmware some packs may show as `ID ?` and cannot be added until
+  the firmware is updated.
+- The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
+
+## Changes

@@ -6,17 +6,17 @@
   },
   "entry": "mobile/index.html",
   "format": "clcontrol",
-  "id": "org.example.box3.controller",
+  "id": "org.tonio.rbox95.controller",
   "interfaces": [
     "web",
     "mobile"
   ],
-  "name": "box3",
+  "name": "rbox95",
   "permissions": [
     "midi"
   ],
   "target": {
-    "appId": "org.example.box3",
+    "appId": "org.tonio.rbox95",
     "appVersion": "0.1.0",
     "protocolVersion": 1
   },

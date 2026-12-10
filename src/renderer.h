@@ -7,20 +7,36 @@
 #define BOX_UI_WIDTH       320U
 #define BOX_UI_HEIGHT      172U
 #define BOX_UI_ROLE_COUNT  5U  /* built-in pedal artworks */
-#define BOX_UI_MAX_EFFECTS 6U  /* tiles: the five-effect factory chain plus the EFFECT tile */
+#define BOX_UI_MAX_EFFECTS 9U  /* the eight chain tiles plus the ADD tile */
 #define BOX_UI_VISIBLE_EFFECTS 5U
-#define BOX_UI_MAX_ROWS    16U
+#define BOX_UI_MAX_ROWS    20U
 
 #define BOX_UI_GLOBAL_EQ_BANDS 5U
-#define BOX_PRESET_COUNT 50U
+#define BOX_PRESET_COUNT 12U
 #define BOX_PRESET_NAME_LEN 16U
+#define BOX_UI_MAIN_PRESET 0U
+#define BOX_UI_MAIN_SCENE 1U
+#define BOX_UI_MAIN_VOLUME 2U
+#define BOX_UI_MAIN_GLOBAL 3U
+#define BOX_UI_MAIN_SAVE 4U
+#define BOX_UI_MAIN_EFFECT0 5U
+/* The second header box beside the preset number: the active scene
+ * (S1..S5), behaving like the preset header (focus, click, turn to scroll
+ * the target, click to apply). See SCENES-SPEC.md. */
+#define BOX_UI_SCENE_COUNT 5U
+#define BOX_UI_SCENE_BOX_X 121U
+#define BOX_UI_SCENE_BOX_Y 32U
+#define BOX_UI_SCENE_BOX_W 50U
+#define BOX_UI_SCENE_BOX_H 27U
 
 typedef enum {
     BOX_VIEW_MAIN = 0,
     BOX_VIEW_EDITOR,
     BOX_VIEW_SETTINGS,
     BOX_VIEW_GLOBAL_EQ,
-    BOX_VIEW_PICKER, /* the preset's effect: rows like Settings, label = name, value = kind */
+    BOX_VIEW_PICKER, /* the RPK list: rows like Settings, label = name, value = kind */
+    BOX_VIEW_ADD,    /* the ADD EFFECT page: effect, position, add, remove, save */
+    BOX_VIEW_SCENES, /* the Scenes page: ADD SCENE / DELETE SCENE rows */
 } box_view_t;
 
 typedef enum {
@@ -41,13 +57,13 @@ typedef struct {
 
 typedef struct {
     box_view_t view;
-    uint8_t selected_main_item; /* 0 preset, 1 volume, 2 settings, 3 + effect index */
+    uint8_t selected_main_item; /* preset, scene, volume, settings, SAVE, then effects */
     uint8_t selected_effect;
     /* The chain: one tile per effect, BOX_UI_VISIBLE_EFFECTS at a time from
      * effect_first. Five effects give the classic five-pedal layout. */
     uint8_t effect_count;
     uint8_t effect_first; /* first tile shown; tiles = effect_count + effect_slot */
-    bool effect_slot;     /* an EFFECT tile (choose the effect) after the last one (item 3 + effect_count) */
+    bool effect_slot;     /* the ADD tile after the last pedal (item BOX_UI_MAIN_EFFECT0 + effect_count) */
     bool effect_enabled[BOX_UI_MAX_EFFECTS];
     bool effect_tripped[BOX_UI_MAX_EFFECTS]; /* bypassed by its time guard */
     const char *effect_pack_name[BOX_UI_MAX_EFFECTS]; /* NULL: built-in engine */
@@ -56,8 +72,10 @@ typedef struct {
     bool preset_browse;
     bool preset_save;
     bool preset_conflict;
+    bool preset_save_as; /* SAVE tile shows the target preset number */
     bool preset_text_visible;
     bool preset_saved;
+    bool preset_dirty;
     uint8_t master_volume;
     uint8_t input_level;
     uint8_t output_level;
@@ -65,6 +83,9 @@ typedef struct {
     uint8_t preset_index;
     bool preset_valid;
     const char *preset_name;
+    uint8_t scene_index; /* displayed scene, 0-based (target while browsing) */
+    bool scene_browse;   /* S box clicked: Encoder 1 turn scrolls the target */
+    uint8_t scene_present_mask; /* bit0..3: S2..S5 present (S1 always present) */
 
     const char *page_title;
     uint8_t selected_block_index;
@@ -73,6 +94,7 @@ typedef struct {
     uint8_t subtype_index;
     uint8_t subtype_count;
     bool selector_is_model;
+    bool selector_hidden; /* user packs: no TYPE/USER PACK selector row */
 
     const box_ui_row_t *rows;
     uint8_t row_count;

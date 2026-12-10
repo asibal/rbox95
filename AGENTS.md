@@ -1,10 +1,40 @@
-# box3 — a box app for the Resona Box
+# rbox95 — a box app for the Resona Box
 
-You are working on a Resona **box app** (`org.example.box3`): the box's whole user interface and
+You are working on a Resona **box app** (`org.tonio.rbox95`): the box's whole user interface and
 operation logic — screen, encoders, presets, MIDI and SysEx handling, settings. The
 platform (closed firmware) keeps audio, drivers, storage and safety; the app reaches
 everything through the function table in the resolved SDK's `include/resona/platform.h`. One app is
 installed on a box at a time.
+
+## Local paths on this machine
+
+These paths are specific to this Mac — quote them in shell commands, as they contain spaces:
+
+- **Resona Lab app / CLI:** the app is `/Applications/ResonaLab.app`; its CLI is
+  `/Applications/ResonaLab.app/Contents/MacOS/resona-lab` (1.0.1 when checked). It is **not on
+  `PATH`** in agent shells, so a bare `resona-lab ...` fails with "command not found" — always
+  invoke the full path for build, preview/simulator, install, `app info`, `sdk status`, and
+  every other Lab command. Below, `resona-lab` is shorthand for that full path.
+- **"The Resona SDK" means the pinned SDK.** Whenever the user says "the Resona SDK" (or "the
+  pinned SDK" / "the project's SDK") with no path or version attached, they mean this project's
+  pinned, resolved SDK — the most up-to-date SDK for this project, and the one builds use. It is
+  pinned in `resona.sdk.lock` (currently 1.1.0) and located with
+  `resona-lab sdk status . --json` (currently the shared cache under
+  `~/Library/Caches/Resona Lab/sdks/`). Resolve its path from `sdk status` rather than assuming
+  a fixed location; it only changes on an explicit `resona-lab sdk sync .`. No path is ever
+  needed in the user's request — "look it up in the Resona SDK" means: run `sdk status`, then
+  read that copy's `include/`, `apps/`, `examples/`, etc.
+- **Sibling Resona projects:** `/Users/asibal/Documents/Resona Lab/` (this repo's parent folder)
+  holds the user's other Resona projects, one folder each: RPK effect/pack projects (e.g.
+  `JClones_*`, `reverb2`, `comp1`, `delay1`, `tremolo1`) and other box apps (`blank1`, `box2`,
+  `minimal1`). Look there when a task involves a related or installed RPK effect's source, or
+  another app's approach. Not every folder there is a Resona project (`resona-web`,
+  `JSFXClones`, … also live there) — check for a `resona.project.json`. Do not edit sibling
+  projects unless the user asks.
+- **"Add support to X effect":** when the user says "add support to \<effect\>", find that
+  effect's folder under `/Users/asibal/Documents/Resona Lab/` (match the folder name to the
+  effect, e.g. `reverb2`, `JClones_*`; confirm with its `resona.project.json`) and work in
+  that project — saying it is the ask to edit that sibling project.
 
 ## Read first
 
@@ -12,7 +42,7 @@ installed on a box at a time.
 - `docs/resona/resona-box.md`: the device (screen, encoders, blocks, flash, limits).
 - `docs/resona/tools.md`: every command, and the MCP tools if your client has them.
 - `docs/resona/recipes.md`: worked changes (a new page, a setting, a MIDI mapping).
-- The resolved SDK's `include/resona/platform.h`: the exact API (read-only); use `resona-lab sdk status . --json` for its location. `ui.h` draws shapes and text,
+- The Resona SDK (= the pinned/resolved SDK, see *Local paths*) `include/resona/platform.h`: the exact API (read-only); use `resona-lab sdk status . --json` for its location. `ui.h` draws shapes and text,
   `libc.h` lists the few C functions an app has.
 
 ## The project
@@ -21,19 +51,29 @@ installed on a box at a time.
 - `src/renderer.c`).
 - C and C++17 sources, built for the Resona device runtime into `build/<id>.rpk`.
 - `build/` is output; never edit it.
+- The standalone web page in `web/` (`web/index.html`, hosted via GitHub Pages) is
+  referred to as the **Web Manager**.
 
 ## The loop
 
 ```sh
-resona-lab app build .        # compile and link for the box (--json for machine output)
-resona-lab app install .      # build and install on a connected box; it reboots into the app
-resona-lab app info           # what the box runs now (the app, or safe mode and why)
-resona-lab app reboot --safe  # one boot in the platform's safe-mode UI
+LAB="/Applications/ResonaLab.app/Contents/MacOS/resona-lab"   # bare `resona-lab` is not on PATH here
+$LAB app build .        # compile and link for the box (--json for machine output)
+$LAB app install .      # build and install on a connected box; it reboots into the app
+$LAB app info           # what the box runs now (the app, or safe mode and why)
+$LAB app reboot --safe  # one boot in the platform's safe-mode UI
 ```
 
 Preview the whole UI with `resona-lab app preview`, and build often (the compiler
-catches most mistakes). Validate device-dependent behavior on a box. If the box comes up in safe mode, your app crashed
-while starting: read `app info`, fix, install again (installing always works in safe mode).
+catches most mistakes). Validate device-dependent behavior on a box.
+
+**Auto-install on a connected box:** after every successful build, check whether a box is
+connected (`resona-lab app info`). If one is, install the latest build automatically — run
+`resona-lab app install .` without asking first (it rebuilds the current tree and reboots into
+the app), so the box always runs the latest build. If no box is connected, skip installing and
+say so in your summary. If the build or install fails, report the error instead of retrying.
+If the box comes up in safe mode after an install, your app crashed while starting: read
+`app info`, fix, and install again (installing always works in safe mode).
 
 ## Hard rules (short version)
 
@@ -54,6 +94,11 @@ Write it for players, not developers; developer notes go in `DEVELOPING.md`.
 - When you add, remove or rename a parameter or control, or change what it does, update the
   **How to use it** and **Controls** sections of `README.md` in the same change.
 - Add a line under **Changes** for each new version (match the version in `resona.project.json`).
+- **Increment the version in `resona.project.json` on every change** (patch-level, e.g.
+  `0.2.1` → `0.2.2`, unless the change is a release-worthy minor/major bump). The Settings
+  **BOX VERSION** row displays `RESONA_APP_VERSION`, which the build injects from that file,
+  so the screen always shows the version that is actually running — never hardcode a version
+  string in `src/`.
 - Images go in `images/` and are linked with a Markdown image link to a relative path such as `images/screen.png`
 - `images/cover.png` (or `.jpg`/`.webp`) is the cover shown on the project card and page; Upload sends it
   (PNG, JPEG, WebP or GIF, at most 8 MB each, up to 20). They are uploaded with the README.
@@ -61,6 +106,10 @@ Write it for players, not developers; developer notes go in `DEVELOPING.md`.
 
 ## Do not
 
+- Do not update the **web editor** (`editor/`) unless the user explicitly asks for an editor
+  change. Leave it untouched even if a Box-side change seems to need a matching editor change;
+  flag the mismatch in your summary instead.
 - Edit cached/bundled SDK files or `docs/resona/`. Use an explicit `resona-lab sdk sync .` to update this project; other projects keep their pins.
 - Commit `build/`.
-- Install on a box or clear its data unless the user asks.
+- Clear a box's data unless the user asks. Installing the latest build on a connected box is
+  automatic (see *The loop*) — do not ask first, and do not skip it when a box is connected.

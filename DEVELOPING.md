@@ -1,61 +1,163 @@
-# Resona (factory app)
+# Developing rbox95
 
-The Resona Box's own UI and operation logic, as a box app on the platform API
-([`resona/platform.h`](../../include/resona/platform.h)). Copy this folder to start your own.
+rbox95 is a Box App (`org.tonio.rbox95`) that owns the whole effect chain. It grew out of the
+SDK's factory app (`apps/resona_factory`); the pixel renderer is reused nearly unchanged, the
+controller was rewritten around an App-owned audio graph. Full design: `IMPLEMENTATION-PLAN.md`;
+milestone status: `PROGRESS.md`.
 
-- `src/factory.c`: pages, encoders, presets, settings, Global EQ, Encoder 2 mapping, status
-  light. Everything the box plays belongs to the platform; this file keeps mirrors of it for
-  drawing and changes it through the platform table.
-- `src/renderer.c`: the pixel-art pages (320 x 172, RGB565) and the meters.
+## Layout
 
-In Creator Lab choose **New Project → Box App → Resona factory UI**. Edit the copied
-sources, use **Build** for an interactive UI preview, and **Install** to update the box
-without a CLI. Desktop preview keeps settings/presets locally and does not process audio.
+- `src/chain.c` — UI controller: pages (main, editor, settings, Global EQ, ADD EFFECT, RPK
+  picker), input, Encoder 2 mapping, rendering glue, boot/`effects_begin`.
+- `src/chain_graph.c` / `.h` — the chain model (`fx_t g_fx[8]`, in play order; the chain starts
+  empty — there is no default chain), instance
+  creation, the parameter cache (there is no `effect_param_get` for a handle, so `fx.values[]`
+  is the source of truth, seeded from `effect_param_info().def`), and the small C graph helper
+  over `effects_graph_set`. Bypass is an App route (`Guitar → Output`), not a platform setting.
+- `src/chain_store.c` / `.h` — App-owned settings + preset slots in `app_store` (magic,
+  version, CRC32; parameters quantized to uint16 in `[min,max]`). 64 B settings + 4 slots of
+  860 B fit the 4 KiB store; the slot count is derived from `app_store_size()`.
+- `src/renderer.c` / `.h` — pixel UI (320×172 RGB565), pedal art in
+  `src/generated/box_ui_pedal_assets.inc`. Header has a fourth item, SAVE (`BOX_UI_MAIN_SAVE`);
+  the last tile is the dashed `+` ADD tile (`BOX_UI_MAX_EFFECTS` 9 = 8 pedals + ADD).
+- `editor/index.html` — the single-page web editor (plain HTML/JS, Web MIDI, `?demo=1` runs a
+  simulated box in-page). It speaks the app-owned SysEx protocol below; edit the two sides
+  together. The `controller/` Creator Lab scaffold is still the untouched CC20/CC21 example —
+  the web editor does not use it.
 
-For scripts:
+## Why App-owned presets
+
+`effects_begin()` suspends platform presets for the App's lifetime, so `program_*` cannot load
+or save this graph. There are deliberately no `program_*` references in `src/` except the
+read-only `program_resources()` snapshot behind the Settings **RESOURCES** row (one call when
+Settings is opened, never polled; it reports the live App-graph counters and touches no preset
+state). The generic
+"don't copy presets into app_store" guidance does not apply here — this App *is* the preset
+system. Transactions follow the plan: create-before-destroy for model/variant changes, commit
+the new graph before destroying a removed instance, roll the array back on rebuild failure.
+
+## Installed-pack enumeration and the SDK 1.1.0 pin
+
+Listing installed RPKs by their reverse-DNS pack ID needs `resona_platform.entry_pack_id`, a
+tail-extension added after `effects_status` in SDK 1.1.0 (`RESONA_PLATFORM_VERSION` stays 1).
+`cg_has_entry_pack_id()` checks `P->size` before touching the tail pointer; on older firmware
+the App falls back to a compiled catalog of the supported workspace pack IDs (Gain
+`org.tonio.gain`, EQ `org.tonio.eq`, Delay `org.tonio.delay` and Reverb `org.tonio.reverb`,
+from the gain1, eq1, delay1 and reverb_freeverb projects) matched by entry name, and marks
+anything else `ID ?`.
+
+The 1.1.0 SDK is installed in the shared cache from a working copy
+(`…/T/opencode/resona-sdk-1.1.0`, hash in `resona.sdk.lock`). **Do not run bare
+`resona-lab sdk sync .`** while 1.1.0 is unpublished: sync moves the pin to Lab's published
+SDK (1.0.0) and rewrites the guides, silently dropping the tail field the App compiles against.
+After changing the SDK source: `sdk install <folder>`, then write the new `version`/`sha256`
+into `resona.sdk.lock` yourself and confirm with `sdk status . --json`. The matching firmware
+implementation (reading the stored pack metadata ID) is a platform-owner deliverable (plan
+§14.5, milestone M0b) and is still pending; until it ships, devices use the fallback.
+
+## Build / preview
 
 ```bash
-resona-lab app build <copied-project>
-resona-lab app install <copied-project>
+resona-lab app build .      # device build → build/org-tonio-rbox95.rpk
+resona-lab app preview . --out shot.png [--event selector:turn:9 --event selector:click ...]
 ```
 
-Encoder 1: turn moves, click confirms or edits, double click saves, long press goes home
-(on an effect of the main page it reorders the factory chain). Encoder 2: turn changes the mapped parameter; press
-and long press run the actions chosen in Settings; long press on a parameter maps Encoder 2
-to it. An RPK with its own screen hands both encoders to the pack, except
-Encoder 1 long press and double click.
+Preview notes: the desktop model has no DSP, models or stored packs, and its platform may lack
+`entry_pack_id` (fallback path). Pack creation returns unsupported there — the ADD page shows
+`UNAVAILABLE`/`PREVIEW: PACKS` and stays usable. Preview storage is temporary per run, so
+save/reboot restore can only be verified on a box.
 
-Settings also holds **BLOCK SIZE** (64, 128, 256 frames): larger blocks give algorithm packs
-more time per call and add latency (2.7 ms at 128, 8 ms at 256, round trip). The box restarts
-its audio for a moment when it changes.
+## Packaging the app + effect packs (one install for users)
 
-A preset is the factory chain (Gate, Comp, Resona, NAM, Cab, each once, any order) or one
-stored RPK effect; the EFFECT choice switches between them
-(Creator Lab's `docs/preset-chains.md`). Saving goes through a program
-job (`program_submit`) and updates only the chosen destination. If storage is full, the UI shows
-STORAGE FULL and leaves the preset unsaved; other presets are kept. Apps should handle
-`RESONA_ERR_FULL` and must not display success on a negative result. Model browsing follows the
-selected effect. The displayed model is adopted only after success; refused changes retain the
-previous selection without an error toast. CPU admission and
-NAM model-memory management stay in the platform firmware, so an App update alone
-does not change them. Built-in effects stay in the platform firmware.
+`resona-lab app bundle` packages the compiled app `.rpk` together with effect pack
+`.rpk` files into a single Community-upload bundle, so users install the app and its
+packs at once. Verified 2026-12-12 with standalone sibling packs (eq1; eq1+reverb2):
 
-## Home screen and effect icons
+```bash
+LAB="/Applications/ResonaLab.app/Contents/MacOS/resona-lab"
+$LAB app build .                          # build/org-tonio-rbox95.rpk
+(cd ../eq1 && $LAB pack build .)          # ../eq1/build/org-example-eq1.rpk
+(cd ../reverb2 && $LAB pack build .)      # ../reverb2/build/org-example-reverb2.rpk
+$LAB app bundle \
+  --algorithm ../eq1/build/org-example-eq1.rpk \
+  --algorithm ../reverb2/build/org-example-reverb2.rpk \
+  --out rbox95-bundle.bin \
+  build/org-tonio-rbox95.rpk
+# Upload rbox95-bundle.bin via Creator Lab (Community upload).
+```
 
-The home screen keeps the meter/preset/volume/settings header and draws pedal artwork for the
-factory chain's effects or the preset's RPK. RPK pedals have filled pixel-art faces; short pack
-names use large lettering and longer names wrap inside the label. Resource counters belong in
-Lab's Device monitor, not the home screen.
+Gotchas (all verified empirically):
 
-This is editable Box App code in [src/renderer.c](src/renderer.c):
+- Arguments are **compiled `.rpk` files** (app last), not project directories —
+  passing a directory fails with `Is a directory (os error 21)`.
+- `--algorithm` is repeatable, one flag per pack. Standalone sibling-pack `.rpk`
+  files are accepted directly; the `app new-algorithm` Flow-algorithm route
+  (`algorithms/<name>` inside the app project) is not required for these.
+- The output is a Lab bundle container, **not a zip**, whatever the filename.
+- Bundling does not embed DSP in the app binary: installs deliver the packs into
+  the device pool and the app still resolves them there at runtime by pack ID.
+- On firmware without `entry_pack_id`, the shipped app build must already contain
+  catalog entries (compiled `catalog[]` in `fallback_pack_id`) for the bundled
+  packs — user-entered IDs are per-device and do not ship. Once the
+  `entry_pack_id` firmware lands, catalog entries become unnecessary.
 
-- `draw_pack_art` draws an RPK effect's pedal and name.
-- `draw_user_pedal` supplies the body, knobs, LED and footswitch.
-- `draw_effect_art` selects the built-in pedal artwork. Its pixel data is in
-  [src/generated/box_ui_pedal_assets.inc](src/generated/box_ui_pedal_assets.inc).
+## Web editor protocol
 
-Change those functions, draw your own pixels or replace the artwork arrays,
-then preview/build/install your Box App. No platform firmware changes are needed.
-An algorithm pack's `ui_draw` controls its editor screen; the module ABI has no home-icon
-callback or icon metadata. A Box App can choose icons itself from the effect's name and source
-in `program_chain` (`resona_chain_view`).
+The LIVTRA Resona Box Web Editor cannot drive rbox95: it speaks the platform management channel
+(`F0 7D 4E 43 70/71`, preset-program ops over the 50-slot platform bank and the five factory
+blocks), which the firmware owns, and those presets are suspended while this app owns the audio
+graph. Reserved frames never reach the app, so there is nothing to hook. rbox95 therefore defines
+its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` in
+`editor/index.html`):
+
+- Request `F0 7D 42 33 CMD SEQ args… F7` (`CMD < 0x40`); reply `F0 7D 42 33 CMD|0x40 SEQ STATUS
+  payload… F7`, `STATUS` 0 ok / 1 bad argument / 2 save needs confirm (resend with force=1) /
+  3 failed. One request, one reply, at most 512 bytes — the editor pages parameters (6/page),
+  models (12) and packs (16).
+- Integers are 7-bit-safe: `u8` is one raw byte (<128 by construction); `u32`/`i32`/`f32` are
+  five 7-bit little-endian groups. Strings are a `u8` length + sanitized ASCII.
+- Commands: `01` hello (protocol/app id/version), `02` chain headers + bypass/slot/dirty/volume,
+  `03` effect parameter page (name/unit/min/max/def/step/flags/value per row), `04` set parameter
+  (replies with the applied value), `05` set effect on/off, `06` set model by bank position
+  (-1 = AUTO), `07` model page, `08` set Gate variant, `09` add-catalog page — the five factory
+  engines first, then installed packs (state 0 = addable, 3 = factory engine already in chain),
+  `0A` add catalog entry at position, `0B` remove effect (any effect, factory included), `0C`
+  move effect, `0D` preset slots,
+  `0E` load preset (an empty slot becomes active keeping the chain, like the Box UI), `0F` save
+  preset (another slot becomes active first, unsaved-in-it, like `activate_empty_slot`), `10`
+  bypass, `11` settings + Global EQ read, `12` set setting (volume/input gain/loopback/BT/USB
+  volume/MIDI channel/USB-out split), `13` set Global EQ (persist 0 while dragging, 1 on release).
+- The handler reuses the UI's own paths (`toggle_effect`, `cg_recreate`, `add_effect_now`,
+  `load_slot`, `save_current_preset`, …) in `app_event`, so dirty flags, toasts and rebuild
+  rollbacks behave exactly as on the Box. Preview does not simulate MIDI transport, so only the
+  `?demo=1` fake exercises the page off-device; the real chain needs a box (USB recommended;
+  replies go back on the port the request arrived on).
+
+## Known limits (v1)
+
+- `MAX_FX` 8 (the 5 factory engines, each at most once, plus RPK effects; the chain starts
+  empty), `MAX_PARAMS` 16. A pack exposing more parameters shows and saves only the first 16.
+- Encoder 2's effect mapping stores a chain *index*, remapped on insert/move/remove
+  (`enc2_on_insert`/`_move`/`_remove` in `chain.c`) and cleared on preset load; the
+  persisted index can still point at a different effect after a raw store import.
+- A missing-pack placeholder retains its stored Q values (`fx_t.missing_q`); on revival
+  they are reapplied like a preset load. A factory placeholder left by a failed
+  create-after-destroy in `cg_recreate` keeps its float cache but not Q values.
+- Double-click-to-save is disabled on the ADD EFFECT and picker pages (they have their own SAVE
+  row); it works on main, editor, settings and Global EQ.
+- Bypass is App-owned routing. Whether `RESONA_SETTING_BYPASS` also applies to App graphs is an
+  open device question (plan §19.3); the App does not write that setting.
+- The web editor is verified against its in-page fake (`?demo=1`) and the protocol loopback
+  test, but not yet against a Box over USB MIDI — preview simulates no MIDI transport.
+- `heap_bytes` is 0; routes use a static buffer, instances are platform-owned.
+
+## Still to verify on a box
+
+Installs are automatic when a box is connected (AGENTS.md, *The loop*). Device checklist (plan §18): factory-parity audio,
+two real RPKs added at position 0/middle/end (needs 1.1.0 firmware for distinct IDs), remove and
+reorder while playing, model/variant changes with changing parameter counts, save/reboot
+restore, missing-pack restore after reinstall, USB/Bluetooth monitoring and capture routing,
+bypass behaviour, block-size changes, CPU-overload fault markers, a long soak of edits and
+rebuilds, and the web editor over USB (`editor/index.html` against the installed app: connect,
+drag every parameter type, add/move/remove, save/load each slot, EQ persist). Install with
+`resona-lab app install .`.

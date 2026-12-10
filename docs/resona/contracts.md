@@ -253,6 +253,11 @@ Use resona_error_string(rc) for a short description or switch on the constants
 for App-local translations. Preview does not load installed packs or simulate
 built-in DSP; valid pack creation remains unsupported there.
 
+To enumerate installed packs by their reverse-DNS ID, use the tail extension
+`entry_pack_id` (SDK 1.1.0). It appends after `effects_status`, leaves
+`RESONA_PLATFORM_VERSION` at 1 and must be feature-detected through `P->size`
+before use; see [Box App storage](box-apps.md#installed-pack-ids).
+
 Stored older targets remain inspectable for ID/version diagnostics but are
 never executed or migrated. Only compatible matches participate in ambiguity
 resolution. Pinning a full-RPK CRC selects one of multiple compatible versions/

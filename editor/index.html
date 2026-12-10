@@ -1,0 +1,1132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rbox95 editor</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 1rem auto; max-width: 880px; padding: 0 1rem 3rem; line-height: 1.35; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  h2 { font-size: 1.05rem; margin: 1.6rem 0 .5rem; border-bottom: 1px solid #8886; padding-bottom: .2rem; }
+  header { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+  header .spacer { flex: 1; }
+  button { font: inherit; padding: .25rem .7rem; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  select, input[type="number"] { font: inherit; }
+  .status { opacity: .8; font-size: .9rem; }
+  .error { color: #c0392b; font-weight: 600; }
+  .fx { border: 1px solid #8886; border-radius: 6px; padding: .6rem .9rem; margin: .6rem 0; }
+  .fx-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
+  .fx-title { font-weight: 700; }
+  .badge { font-size: .75rem; border: 1px solid #8888; border-radius: 3px; padding: 0 .3rem; opacity: .85; }
+  .badge.bad { color: #c0392b; border-color: #c0392b; }
+  .fx-tools { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: .3rem 0 .5rem; font-size: .92rem; }
+  .param { display: grid; grid-template-columns: 9rem 1fr 10.5rem; gap: .4rem; align-items: center; margin: .15rem 0; }
+  .param .val { white-space: nowrap; }
+  .param .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .param .val { text-align: right; font-variant-numeric: tabular-nums; }
+  .param .val input { width: 5.2rem; text-align: right; }
+  .param input[type="range"] { width: 100%; }
+  .presets { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .slot { border: 1px solid #8886; border-radius: 6px; padding: .45rem .6rem; min-width: 10.5rem; }
+  .slot.active { border-color: #e8a800; box-shadow: 0 0 0 1px #e8a800 inset; }
+  .slot .nm { font-weight: 600; }
+  .dot { color: #e8a800; }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .3rem 0; }
+  .row label { display: inline-flex; gap: .35rem; align-items: center; }
+  .eqband { display: grid; grid-template-columns: 7rem 1fr 4rem; gap: .4rem; align-items: center; }
+  .hint { font-size: .88rem; opacity: .75; }
+  @media (max-width: 560px) { .param { grid-template-columns: 7rem 1fr 6rem; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>rbox95 editor</h1>
+  <span id="status" class="status">Not connected.</span>
+  <span class="spacer"></span>
+  <button id="refreshBtn" disabled>Refresh</button>
+  <button id="connectBtn">Connect</button>
+</header>
+<p id="errorBox" class="error" role="alert"></p>
+<div id="portRow" hidden>
+  <label>Box input <select id="inSel"></select></label>
+  <label>Box output <select id="outSel"></select></label>
+  <button id="usePortsBtn">Use these ports</button>
+</div>
+<div id="appInfo" class="hint"></div>
+<main id="content"></main>
+<p class="hint">Open this page in Chrome or Edge (Web MIDI), plug the Box in over USB-C, and press
+Connect. Browsers only allow MIDI on secure pages: serve this folder with any static server
+(for example <code>python3 -m http.server</code> in this folder) or open it over https.
+Add <code>?demo=1</code> to preview the page against a simulated box, no hardware needed.
+Changes are live on the Box as you move controls; press SAVE on a preset slot to store them.</p>
+
+<script>
+"use strict";
+/* ========================================================================
+ * rbox95 web editor protocol (mirror of wx_handle in src/chain.c).
+ *
+ * Frame: F0 7D 42 33 CMD SEQ args... F7                 (request, CMD < 0x40)
+ *        F0 7D 42 33 CMD|0x40 SEQ STATUS payload... F7  (reply)
+ * Integers in requests are u32/i32/f32; in replies u8/u32/i32/f32. All use the
+ * 7-bit-safe encoding below (five 7-bit groups, little-endian). Strings are a
+ * u8 length plus ASCII bytes. Pages of parameters/models/catalog entries are
+ * requested by start+count because one reply is at most ~512 bytes. The add
+ * catalog (GET_PACKS/ADD_PACK) lists the five factory engines first (state 3
+ * = already in chain), then the installed packs; indexes refer to that list.
+ * ====================================================================== */
+const HEAD = [0xf0, 0x7d, 0x42, 0x33];
+const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04,
+  SET_ENABLED: 0x05, SET_MODEL: 0x06, GET_MODELS: 0x07, SET_VARIANT: 0x08,
+  GET_PACKS: 0x09, ADD_PACK: 0x0a, REMOVE_FX: 0x0b, MOVE_FX: 0x0c,
+  GET_PRESETS: 0x0d, LOAD_PRESET: 0x0e, SAVE_PRESET: 0x0f, SET_BYPASS: 0x10,
+  GET_SETTINGS: 0x11, SET_SETTING: 0x12, SET_EQ: 0x13 };
+const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3 };
+const FLAG = { STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 };
+/* Setting ids for SET_SETTING (mirror WX_SET_* in chain.c). */
+const SET = { VOLUME: 0, INPUT_GAIN: 1, LOOPBACK: 2, BT_ENABLE: 3, BT_VOLUME: 4,
+  USB_VOLUME: 5, MIDI_CHANNEL: 6, USB_SPLIT: 7 };
+
+function encU32(v) {
+  v = v >>> 0;
+  const o = [];
+  for (let i = 0; i < 5; i++) { o.push(v & 0x7f); v >>>= 7; }
+  return o;
+}
+function f32bits(v) {
+  const b = new ArrayBuffer(4);
+  new DataView(b).setFloat32(0, v, true);
+  return new DataView(b).getUint32(0, true);
+}
+class Writer {
+  constructor() { this.b = []; }
+  u8(v) { this.b.push(v & 0x7f); }
+  u32(v) { this.b.push(...encU32(v)); }
+  i32(v) { this.u32(v | 0); }
+  f32(v) { this.u32(f32bits(v)); }
+  str(s) {
+    const e = new TextEncoder().encode(String(s == null ? "" : s)
+      .replace(/[^\x20-\x7e]/g, "?")).subarray(0, 127);
+    this.u8(e.length);
+    this.b.push(...e);
+  }
+  bytes() { return Uint8Array.from(this.b); }
+}
+class Reader {
+  constructor(bytes) { this.b = bytes; this.at = 0; }
+  u8() {
+    if (this.at >= this.b.length) throw new Error("truncated reply from the Box");
+    return this.b[this.at++];
+  }
+  u32() {
+    let v = 0;
+    for (let i = 0; i < 5; i++) v += this.u8() * (2 ** (7 * i));
+    return v >>> 0;
+  }
+  i32() { return this.u32() | 0; }
+  f32() {
+    const b = new ArrayBuffer(4);
+    const dv = new DataView(b);
+    dv.setUint32(0, this.u32(), true);
+    return dv.getFloat32(0, true);
+  }
+  str() {
+    const n = this.u8();
+    const s = new TextDecoder().decode(this.b.subarray(this.at, this.at + n));
+    this.at += n;
+    return s;
+  }
+}
+const concat = (...parts) => {
+  const out = [];
+  for (const p of parts) out.push(...p);
+  return Uint8Array.from(out);
+};
+
+class Client {
+  constructor(send) {
+    this.send = send;
+    this.seq = 0;
+    this.waiting = null;
+    this.partial = null;
+    this.chain = Promise.resolve();
+    this.closed = false;
+  }
+  close() {
+    this.closed = true;
+    if (this.waiting) { clearTimeout(this.waiting.timer); this.waiting.reject(new Error("disconnected")); this.waiting = null; }
+  }
+  handleMessage(data) {
+    let m = data instanceof Uint8Array ? data : Uint8Array.from(data);
+    if (!m.length) return;
+    if (this.partial) { m = concat(this.partial, m); this.partial = null; }
+    if (m[0] !== 0xf0) return;
+    if (m[m.length - 1] !== 0xf7) { this.partial = m; return; }
+    if (m.length < 7 || m[1] !== 0x7d || m[2] !== 0x42 || m[3] !== 0x33) return;
+    const cmd = m[4], seq = m[5], status = m[6];
+    if (!(cmd & 0x40)) return;
+    const w = this.waiting;
+    if (!w || w.seq !== seq || w.cmd !== (cmd & 0x3f)) return;
+    this.waiting = null;
+    clearTimeout(w.timer);
+    w.resolve({ status, payload: m.subarray(7, m.length - 1) });
+  }
+  request(cmd, args = [], timeoutMs = 5000) {
+    const run = () => new Promise((resolve, reject) => {
+      if (this.closed) return reject(new Error("disconnected"));
+      this.seq = (this.seq + 1) & 0x7f;
+      const seq = this.seq;
+      const timer = setTimeout(() => {
+        if (this.waiting && this.waiting.seq === seq) this.waiting = null;
+        reject(new Error(`No reply from the Box (command 0x${cmd.toString(16)}). Is rbox95 running?`));
+      }, timeoutMs);
+      this.waiting = { cmd, seq, resolve, reject, timer };
+      try { this.send(concat(HEAD, [cmd, seq], args, [0xf7])); }
+      catch (e) {
+        clearTimeout(timer); this.waiting = null;
+        reject(new Error(`Sending to the Box failed: ${e.message || e}`));
+      }
+    });
+    const p = this.chain.then(run, run);
+    this.chain = p.catch(() => undefined);
+    return p;
+  }
+  async call(cmd, args = []) {
+    const r = await this.request(cmd, args);
+    if (r.status !== ST.OK) {
+      const e = new Error(r.status === ST.ARG ? "The Box refused that (bad argument)."
+        : r.status === ST.CONFIRM ? "That slot already holds a preset."
+        : "The Box could not do that (see the Box screen).");
+      e.status = r.status;
+      throw e;
+    }
+    return new Reader(r.payload);
+  }
+  async hello() {
+    const r = await this.call(CMD.HELLO);
+    return { protocol: r.u32(), appId: r.str(), version: r.str(), name: r.str() };
+  }
+  async getChain() {
+    const r = await this.call(CMD.GET_CHAIN);
+    const out = { count: r.u8(), bypass: !!r.u8(), slot: r.u8(), dirty: !!r.u8(), volume: r.u8(), fx: [] };
+    for (let i = 0; i < out.count; i++) {
+      out.fx.push({ kind: r.u8(), engine: r.u8(), variant: r.u8(), enabled: !!r.u8(),
+        missing: !!r.u8(), fault: !!r.u8(), modelPos: r.i32(), paramCount: r.u8(), title: r.str() });
+    }
+    return out;
+  }
+  async getFxParams(idx) {
+    const rows = [];
+    for (let start = 0; ; ) {
+      const w = new Writer(); w.u32(idx); w.u32(start); w.u32(6);
+      const r = await this.call(CMD.GET_FX_PARAMS, w.bytes());
+      r.u8(); const st = r.u32(); const total = r.u32();
+      if (st !== start) throw new Error("parameter page mismatch");
+      while (r.at < r.b.length) {
+        rows.push({ name: r.str(), unit: r.str(), min: r.f32(), max: r.f32(), def: r.f32(),
+          step: r.f32(), flags: r.u32(), value: r.f32() });
+      }
+      start += 6;
+      if (start >= total) return rows;
+    }
+  }
+  async setParam(idx, pidx, value) {
+    const w = new Writer(); w.u32(idx); w.u32(pidx); w.f32(value);
+    return (await this.call(CMD.SET_PARAM, w.bytes())).f32();
+  }
+  async setEnabled(idx, on) {
+    const w = new Writer(); w.u32(idx); w.u32(on ? 1 : 0);
+    return !!(await this.call(CMD.SET_ENABLED, w.bytes())).u8();
+  }
+  async setModel(idx, pos) {
+    const w = new Writer(); w.u32(idx); w.i32(pos);
+    return (await this.call(CMD.SET_MODEL, w.bytes())).i32();
+  }
+  async getModels(bank) {
+    const rows = [];
+    for (let start = 0; ; ) {
+      const w = new Writer(); w.u32(bank); w.u32(start); w.u32(12);
+      const r = await this.call(CMD.GET_MODELS, w.bytes());
+      r.u32(); const st = r.u32(); const total = r.u32();
+      if (st !== start) throw new Error("model page mismatch");
+      while (r.at < r.b.length) rows.push({ name: r.str(), id: r.u32() });
+      start += 12;
+      if (start >= total) return rows;
+    }
+  }
+  async setVariant(idx, variant) {
+    const w = new Writer(); w.u32(idx); w.u32(variant);
+    return (await this.call(CMD.SET_VARIANT, w.bytes())).u8();
+  }
+  async getPacks() {
+    const rows = [];
+    for (let start = 0; ; ) {
+      const w = new Writer(); w.u32(start); w.u32(16);
+      const r = await this.call(CMD.GET_PACKS, w.bytes());
+      const st = r.u32(); const total = r.u32();
+      if (st !== start) throw new Error("pack page mismatch");
+      while (r.at < r.b.length) rows.push({ state: r.u8(), label: r.str() });
+      start += 16;
+      if (start >= total) return rows;
+    }
+  }
+  async addPack(packPos, pos) {
+    const w = new Writer(); w.u32(packPos); w.u32(pos);
+    return (await this.call(CMD.ADD_PACK, w.bytes())).u8();
+  }
+  async removeFx(idx) {
+    const w = new Writer(); w.u32(idx);
+    return (await this.call(CMD.REMOVE_FX, w.bytes())).u8();
+  }
+  async moveFx(from, to) {
+    const w = new Writer(); w.u32(from); w.u32(to);
+    return (await this.call(CMD.MOVE_FX, w.bytes())).u8();
+  }
+  async getPresets() {
+    const r = await this.call(CMD.GET_PRESETS);
+    const out = { slot: r.u8(), dirty: !!r.u8(), count: r.u8(), slots: [] };
+    for (let i = 0; i < out.count; i++) out.slots.push({ used: !!r.u8(), name: r.str() });
+    return out;
+  }
+  async loadPreset(slot) {
+    const w = new Writer(); w.i32(slot);
+    return (await this.call(CMD.LOAD_PRESET, w.bytes())).u8();
+  }
+  async savePreset(slot, force) {
+    const w = new Writer(); w.i32(slot); w.u32(force ? 1 : 0);
+    const r = await this.request(CMD.SAVE_PRESET, w.bytes());
+    if (r.status === ST.CONFIRM) { const e = new Error("confirm"); e.status = ST.CONFIRM; throw e; }
+    if (r.status !== ST.OK) throw new Error("The Box could not save that preset.");
+    const rd = new Reader(r.payload);
+    return { slot: rd.u8(), dirty: !!rd.u8() };
+  }
+  async setBypass(on) {
+    const w = new Writer(); w.u32(on ? 1 : 0);
+    return !!(await this.call(CMD.SET_BYPASS, w.bytes())).u8();
+  }
+  async getSettings() {
+    const r = await this.call(CMD.GET_SETTINGS);
+    const bands = [];
+    const out = { volume: r.i32(), inputGain: r.i32(), loopback: !!r.u8(), btEnabled: !!r.u8(),
+      btVolume: r.i32(), usbVolume: r.i32(), midiChannel: r.i32(), usbSplit: !!r.u8(),
+      eqEnabled: !!r.u8(), eqLevel: r.i32(), eqBands: bands };
+    for (let i = 0; i < 5; i++) bands.push(r.i32());
+    return out;
+  }
+  async setSetting(id, value) {
+    const w = new Writer(); w.u32(id); w.i32(value);
+    return (await this.call(CMD.SET_SETTING, w.bytes())).i32();
+  }
+  async setEq(enabled, level, bands, persist) {
+    const w = new Writer(); w.u32(enabled ? 1 : 0); w.i32(level);
+    for (const b of bands) w.i32(b);
+    w.u32(persist ? 1 : 0);
+    await this.call(CMD.SET_EQ, w.bytes());
+  }
+}
+
+/* ========================================================================
+ * FakeBox: an in-memory rbox95 for ?demo=1 (and for the node protocol test).
+ * Mirrors the payload layouts in wx_handle; state is plain JS.
+ * ====================================================================== */
+const FP = (name, unit, min, max, def, step = 0, flags = 0) => ({ name, unit, min, max, def, step, flags });
+const FACTORY_PARAMS = {
+  1: v => v ? [FP("Sensitivity", "dB", -60, 60, -40, 1), FP("Release", "ms", 20, 300, 80, 1)]
+           : [FP("Threshold", "dB", -100, 0, -60, 1), FP("Release", "ms", 5, 100, 30, 1)],
+  2: () => [FP("Threshold", "dB", -60, 0, -24, 0.5), FP("Ratio", ":1", 1, 20, 4, 0.1),
+           FP("Knee", "dB", 0, 24, 12, 0.5), FP("Attack", "ms", 0, 200, 10, 1),
+           FP("Release", "ms", 0, 1000, 120, 10), FP("Makeup", "dB", -24, 24, 0, 0.5)],
+  3: () => [FP("Gain", "", 0, 10, 5, 0.1), FP("Bass", "", 0, 10, 5, 0.1), FP("Mid", "", 0, 10, 5, 0.1),
+           FP("Treble", "", 0, 10, 5, 0.1), FP("Presence", "", 0, 10, 5, 0.1),
+           FP("Bright", "", 0, 1, 0, 1, FLAG.TOGGLE), FP("Level", "dB", -12, 12, 0, 0.5)],
+  4: () => [FP("Level", "dB", -10, 10, 0, 0.2), FP("Bass", "", 0, 10, 5, 0.1),
+           FP("Mid", "", 0, 10, 5, 0.1), FP("Treble", "", 0, 10, 5, 0.1)],
+  5: () => [FP("Low Cut", "Hz", 20, 500, 80, 1, FLAG.LOG), FP("High Cut", "Hz", 2000, 20000, 9000, 10, FLAG.LOG),
+           FP("Level", "dB", -12, 12, 0, 0.5)],
+};
+const ENGINE_TITLES = { 1: "GATE", 2: "COMP", 3: "RESONA", 4: "NAM", 5: "CAB" };
+const PACK_PARAMS = [
+  [FP("Time", "ms", 0, 2000, 350, 1), FP("Feedback", "%", 0, 80, 35, 1), FP("Mix", "%", 0, 100, 40, 1)],
+  [FP("Decay", "s", 0.2, 8, 2, 0.1), FP("Tone", "Hz", 800, 9000, 3500, 10, FLAG.LOG), FP("Mix", "%", 0, 100, 30, 1)],
+  [FP("Amount", "%", 0, 100, 50, 1), FP("Rate", "Hz", 0.1, 12, 5, 0.1)],
+];
+const FAKE_MODELS = [
+  ["Glass Drive", "Clean Sky", "British 800", "Blues Combo", "Plexi 68", "Rect Hi", "Jazz 120", "Tweed Lux"],
+  ["JCM Edge", "5150 Ch3", "Dumble OD", "AC Top Booster", "Recto Mod"],
+  ["4x12 V30 57", "2x12 Blue", "1x12 Jensen", "4x12 G12M", "2x10 Tweed", "OD 4x12 121"],
+];
+const FAKE_PACKS = [
+  { state: 0, label: "digital delay" }, { state: 0, label: "spring reverb" },
+  { state: 0, label: "velvet comb" }, { state: 0, label: "reverb2" },
+  { state: 0, label: "JClones_DaTube" }, { state: 0, label: "JClones_DuTape" },
+  { state: 0, label: "JClones_LMC1" }, { state: 0, label: "JClones_RS124" },
+  { state: 0, label: "JClones_TapeHead" }, { state: 0, label: "JClones_TubeDriver" },
+  { state: 1, label: "mystery rpk" },
+];
+function fakeFactoryFx(engine) {
+  const params = FACTORY_PARAMS[engine](0);
+  return { kind: 1, engine, variant: 0, enabled: true, missing: false, fault: false,
+    modelPos: engine >= 3 ? 0 : -1, title: ENGINE_TITLES[engine], params,
+    values: params.map(p => p.def) };
+}
+class FakeBox {
+  constructor() {
+    this.fx = [];
+    this.bypass = false;
+    this.dirty = false;
+    this.volume = 70;
+    this.settings = { inputGain: 0, loopback: false, btEnabled: true, btVolume: 80,
+      usbVolume: 90, midiChannel: 0, usbSplit: true };
+    this.eq = { enabled: true, level: 0, bands: [0, 0, 2, 4, 2] };
+    this.slot = 0;
+    this.presets = [0, 1, 2, 3].map(i => ({ used: i === 0, name: i === 0 ? "GLASS DRIVE" : "", snap: null }));
+    this.presets[0].snap = JSON.stringify({ fx: [1, 2, 3, 4, 5].map(fakeFactoryFx), bypass: false });
+  }
+  /* Add catalog: the five factory engines first (state 3 = already in chain),
+   * then the installed packs. Mirrors g_packs in chain.c. */
+  catalog() {
+    return [1, 2, 3, 4, 5].map(engine => ({
+      state: this.fx.some(x => x.kind === 1 && x.engine === engine) ? 3 : 0,
+      label: ENGINE_TITLES[engine] }))
+      .concat(FAKE_PACKS);
+  }
+  snapshot() { return JSON.stringify({ fx: this.fx, bypass: this.bypass }); }
+  restore(s) { const o = JSON.parse(s); this.fx = o.fx; this.bypass = o.bypass; }
+  reply(cmd, seq, status, writer) {
+    return concat(HEAD, [cmd | 0x40, seq & 0x7f, status], writer ? writer.bytes() : [], [0xf7]);
+  }
+  fxHeader(w, x) {
+    w.u8(x.kind); w.u8(x.engine); w.u8(x.variant); w.u8(x.enabled ? 1 : 0);
+    w.u8(x.missing ? 1 : 0); w.u8(x.fault ? 1 : 0); w.i32(x.modelPos);
+    w.u8(x.params.length); w.str(x.title);
+  }
+  handle(bytes) {
+    const m = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+    if (m.length < 7 || m[0] !== 0xf0 || m[1] !== 0x7d || m[2] !== 0x42 || m[3] !== 0x33 || m[m.length - 1] !== 0xf7) return null;
+    const cmd = m[4], seq = m[5];
+    if (cmd >= 0x40) return null;
+    const r = new Reader(m.subarray(6, m.length - 1));
+    const w = new Writer();
+    const arg = () => { try { return r; } catch { return null; } };
+    try {
+      switch (cmd) {
+        case CMD.HELLO:
+          w.u32(1); w.str("org.tonio.rbox95"); w.str("0.2.8-demo"); w.str("rbox95");
+          return this.reply(cmd, seq, ST.OK, w);
+        case CMD.GET_CHAIN:
+          w.u8(this.fx.length); w.u8(this.bypass ? 1 : 0); w.u8(this.slot);
+          w.u8(this.dirty ? 1 : 0); w.u8(this.volume);
+          for (const x of this.fx) this.fxHeader(w, x);
+          return this.reply(cmd, seq, ST.OK, w);
+        case CMD.GET_FX_PARAMS: {
+          const idx = r.u32(), start = r.u32(), count = Math.min(r.u32(), 6);
+          const x = this.fx[idx];
+          if (!x) return this.reply(cmd, seq, ST.ARG, null);
+          w.u8(idx); w.u32(start); w.u32(x.params.length);
+          for (let i = start; i < Math.min(x.params.length, start + count); i++) {
+            const p = x.params[i];
+            w.str(p.name); w.str(p.unit); w.f32(p.min); w.f32(p.max); w.f32(p.def);
+            w.f32(p.step); w.u32(p.flags); w.f32(x.values[i]);
+          }
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.SET_PARAM: {
+          const idx = r.u32(), pidx = r.u32(), v = r.f32();
+          const x = this.fx[idx], p = x && x.params[pidx];
+          if (!p || !Number.isFinite(v)) return this.reply(cmd, seq, ST.ARG, null);
+          let val = Math.max(p.min, Math.min(p.max, v));
+          if (p.step > 0) val = p.min + Math.round((val - p.min) / p.step) * p.step;
+          x.values[pidx] = Math.max(p.min, Math.min(p.max, Number(val.toFixed(6))));
+          this.dirty = true;
+          w.f32(x.values[pidx]);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.SET_ENABLED: {
+          const idx = r.u32(), on = r.u32() !== 0;
+          const x = this.fx[idx];
+          if (!x) return this.reply(cmd, seq, ST.ARG, null);
+          x.enabled = on; this.dirty = true;
+          w.u8(on ? 1 : 0);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.SET_MODEL: {
+          const idx = r.u32(), pos = r.i32();
+          const x = this.fx[idx];
+          const bank = x && x.engine >= 3 ? x.engine - 3 : -1;
+          if (!x || bank < 0 || pos < -1 || pos >= FAKE_MODELS[bank].length) return this.reply(cmd, seq, ST.ARG, null);
+          x.modelPos = pos; this.dirty = true;
+          w.i32(pos);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.GET_MODELS: {
+          const bank = r.u32(), start = r.u32(), count = Math.min(r.u32(), 12);
+          if (bank > 2) return this.reply(cmd, seq, ST.ARG, null);
+          w.u32(bank); w.u32(start); w.u32(FAKE_MODELS[bank].length);
+          for (let i = start; i < Math.min(FAKE_MODELS[bank].length, start + count); i++) {
+            w.str(FAKE_MODELS[bank][i]); w.u32(1000 + bank * 100 + i);
+          }
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.SET_VARIANT: {
+          const idx = r.u32(), variant = r.u32();
+          const x = this.fx[idx];
+          if (!x || x.engine !== 1 || variant > 1) return this.reply(cmd, seq, ST.ARG, null);
+          const old = x.values;
+          x.variant = variant;
+          x.params = FACTORY_PARAMS[1](variant);
+          x.values = x.params.map((p, i) => old[i] == null ? p.def
+            : Math.max(p.min, Math.min(p.max, old[i])));
+          this.dirty = true;
+          w.u8(variant);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.GET_PACKS: {
+          const start = r.u32(), count = Math.min(r.u32(), 16);
+          const cat = this.catalog();
+          w.u32(start); w.u32(cat.length);
+          for (let i = start; i < Math.min(cat.length, start + count); i++) {
+            w.u8(cat[i].state); w.str(cat[i].label);
+          }
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.ADD_PACK: {
+          const pack = r.u32(), pos = r.u32();
+          const pk = this.catalog()[pack];
+          if (!pk || pk.state !== 0 || this.fx.length >= 9) return this.reply(cmd, seq, ST.FAILED, null);
+          const at = Math.min(pos, this.fx.length);
+          if (pack < 5) {
+            this.fx.splice(at, 0, fakeFactoryFx(pack + 1));
+          } else {
+            const params = PACK_PARAMS[(pack - 5) % PACK_PARAMS.length].map(p => ({ ...p }));
+            this.fx.splice(at, 0, { kind: 2, engine: 0, variant: 0,
+              enabled: true, missing: false, fault: false, modelPos: -1,
+              title: pk.label.toUpperCase(), params, values: params.map(p => p.def) });
+          }
+          this.dirty = true;
+          w.u8(this.fx.length);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.REMOVE_FX: {
+          const idx = r.u32();
+          const x = this.fx[idx];
+          if (!x) { w.u8(this.fx.length); return this.reply(cmd, seq, ST.FAILED, w); }
+          this.fx.splice(idx, 1); this.dirty = true;
+          w.u8(this.fx.length);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.MOVE_FX: {
+          const from = r.u32(), to = r.u32();
+          if (from >= this.fx.length || to >= this.fx.length) return this.reply(cmd, seq, ST.ARG, null);
+          const [x] = this.fx.splice(from, 1);
+          this.fx.splice(to, 0, x);
+          this.dirty = true;
+          w.u8(this.fx.length);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.GET_PRESETS:
+          w.u8(this.slot); w.u8(this.dirty ? 1 : 0); w.u8(4);
+          for (const p of this.presets) { w.u8(p.used ? 1 : 0); w.str(p.name); }
+          return this.reply(cmd, seq, ST.OK, w);
+        case CMD.LOAD_PRESET: {
+          const slot = r.i32();
+          if (slot < 0 || slot > 3) return this.reply(cmd, seq, ST.ARG, null);
+          if (this.presets[slot].used && this.presets[slot].snap) this.restore(this.presets[slot].snap);
+          this.slot = slot;
+          this.dirty = !this.presets[slot].used;
+          w.u8(this.slot);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.SAVE_PRESET: {
+          const slot = r.i32(), force = r.u32() !== 0;
+          if (slot < 0 || slot > 3) return this.reply(cmd, seq, ST.ARG, null);
+          if (slot !== this.slot) { this.slot = slot; this.dirty = true; }
+          if (this.presets[slot].used && this.dirty && !force) {
+            w.u8(this.slot); w.u8(1);
+            return this.reply(cmd, seq, ST.CONFIRM, w);
+          }
+          this.presets[slot].used = true;
+          if (!this.presets[slot].name) this.presets[slot].name = `PATCH ${slot + 1}`;
+          this.presets[slot].snap = this.snapshot();
+          this.dirty = false;
+          w.u8(this.slot); w.u8(0);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.SET_BYPASS:
+          this.bypass = r.u32() !== 0; this.dirty = true;
+          w.u8(this.bypass ? 1 : 0);
+          return this.reply(cmd, seq, ST.OK, w);
+        case CMD.GET_SETTINGS:
+          w.i32(this.volume); w.i32(this.settings.inputGain); w.u8(this.settings.loopback ? 1 : 0);
+          w.u8(this.settings.btEnabled ? 1 : 0); w.i32(this.settings.btVolume);
+          w.i32(this.settings.usbVolume); w.i32(this.settings.midiChannel);
+          w.u8(this.settings.usbSplit ? 1 : 0); w.u8(this.eq.enabled ? 1 : 0); w.i32(this.eq.level);
+          for (const b of this.eq.bands) w.i32(b);
+          return this.reply(cmd, seq, ST.OK, w);
+        case CMD.SET_SETTING: {
+          const id = r.u32(); let val = r.i32(); const st = ST.OK;
+          const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+          switch (id) {
+            case SET.VOLUME: val = clamp(val, 0, 100); this.volume = val; break;
+            case SET.INPUT_GAIN: val = clamp(val, -20, 20); this.settings.inputGain = val; break;
+            case SET.LOOPBACK: val = val !== 0 ? 1 : 0; this.settings.loopback = !!val; break;
+            case SET.BT_ENABLE: val = val !== 0 ? 1 : 0; this.settings.btEnabled = !!val; break;
+            case SET.BT_VOLUME: val = clamp(val, 0, 100); this.settings.btVolume = val; break;
+            case SET.USB_VOLUME: val = clamp(val, 0, 100); this.settings.usbVolume = val; break;
+            case SET.MIDI_CHANNEL: val = clamp(val, 0, 16); this.settings.midiChannel = val; break;
+            case SET.USB_SPLIT: val = val !== 0 ? 1 : 0; this.settings.usbSplit = !!val; break;
+            default: return this.reply(cmd, seq, ST.ARG, null);
+          }
+          w.i32(val);
+          return this.reply(cmd, seq, st, w);
+        }
+        case CMD.SET_EQ: {
+          const enabled = r.u32() !== 0, level = r.i32();
+          const bands = [r.i32(), r.i32(), r.i32(), r.i32(), r.i32()];
+          r.u32();
+          this.eq = { enabled, level: Math.max(-24, Math.min(24, level)),
+            bands: bands.map(b => Math.max(-30, Math.min(30, b))) };
+          return this.reply(cmd, seq, ST.OK, null);
+        }
+        default:
+          return this.reply(cmd, seq, ST.ARG, null);
+      }
+    } catch (e) {
+      return this.reply(cmd, seq, ST.ARG, null);
+    }
+  }
+}
+
+/* Exported for the node protocol test (see DEVELOPING.md); unused in browsers. */
+if (typeof window === "undefined") {
+  globalThis.__RBOX95_EDITOR_TEST__ = { Client, FakeBox, Reader, Writer, CMD, ST, FLAG, SET };
+  globalThis.__BOX3_EDITOR_TEST__ = globalThis.__RBOX95_EDITOR_TEST__; /* pre-rename alias */
+}
+
+/* ========================================================================
+ * Page UI (browser only).
+ * ====================================================================== */
+if (typeof document !== "undefined") {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g,
+    c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const S = { client: null, input: null, output: null, access: null, demo: false,
+    chain: null, fxParams: new Map(), models: new Map(), packs: [], presets: null,
+    settings: null, hello: null, connecting: false };
+  const pendingParams = new Map();
+  let draining = false;
+  let pollTimer = null;
+
+  const ENGINE_BANK = { 3: 0, 4: 1, 5: 2 }; /* Resona/NAM/Cab factory engine -> model bank */
+  const isLog = p => (p.flags & FLAG.LOG) && p.min > 0;
+  const snapVal = (p, v) => {
+    v = Math.max(p.min, Math.min(p.max, v));
+    if (p.step > 0) v = p.min + Math.round((v - p.min) / p.step) * p.step;
+    return Math.max(p.min, Math.min(p.max, Number(v.toFixed(6))));
+  };
+  const decimals = p => {
+    const s = p.step > 0 ? p.step : (p.max - p.min) / 100;
+    return s >= 1 ? 0 : s >= 0.1 ? 1 : 2;
+  };
+  const fmtVal = (p, v) => (p.flags & FLAG.TOGGLE)
+    ? (v >= (p.min + p.max) / 2 ? "On" : "Off")
+    : Number(v).toFixed(decimals(p)).replace(/^-0(\.0+)?$/, "0");
+  const SLIDER = 1000;
+  const toPos = (p, v) => p.max <= p.min ? 0
+    : Math.round(Math.max(0, Math.min(1, isLog(p)
+      ? Math.log(Math.max(v, p.min) / p.min) / Math.log(p.max / p.min)
+      : (v - p.min) / (p.max - p.min))) * SLIDER);
+  const fromPos = (p, pos) => {
+    const t = pos / SLIDER;
+    return snapVal(p, isLog(p) ? p.min * Math.pow(p.max / p.min, t)
+      : p.min + t * (p.max - p.min));
+  };
+  const fmtDb = halves => `${halves >= 0 ? "+" : "-"}${(Math.abs(halves) / 2).toFixed(1)} dB`;
+  const signed = v => (v >= 0 ? "+" : "") + v;
+
+  function setStatus(text, isError) {
+    $("status").textContent = text;
+    $("errorBox").textContent = isError ? text : "";
+  }
+  function toast(text) {
+    $("errorBox").textContent = text;
+    setTimeout(() => { if ($("errorBox").textContent === text) $("errorBox").textContent = ""; }, 5000);
+  }
+
+  async function act(fn, refresh = true) {
+    try {
+      await fn();
+      if (refresh) await refreshAll();
+    } catch (e) {
+      toast(e.message || String(e));
+      if (refresh) await refreshAll().catch(() => undefined);
+    }
+  }
+
+  /* ---- parameter writes (coalesced; one request in flight) ---- */
+  function queueParam(idx, pidx) {
+    const row = S.fxParams.get(idx) && S.fxParams.get(idx)[pidx];
+    if (!row) return;
+    pendingParams.set(idx + ":" + pidx, { idx, pidx, value: row.value });
+    drainParams();
+  }
+  async function drainParams() {
+    if (draining || !S.client) return;
+    draining = true;
+    try {
+      while (pendingParams.size) {
+        const [key, it] = pendingParams.entries().next().value;
+        pendingParams.delete(key);
+        try {
+          const applied = await S.client.setParam(it.idx, it.pidx, it.value);
+          const row = S.fxParams.get(it.idx) && S.fxParams.get(it.idx)[it.pidx];
+          if (row) { row.value = applied; paintParam(it.idx, it.pidx); }
+        } catch (e) {
+          toast(e.message || String(e));
+          await refreshAll().catch(() => undefined);
+        }
+      }
+    } finally { draining = false; }
+  }
+  function paintParam(idx, pidx) {
+    const row = S.fxParams.get(idx) && S.fxParams.get(idx)[pidx];
+    const range = document.getElementById(`pr-${idx}-${pidx}`);
+    const read = document.getElementById(`pv-${idx}-${pidx}`);
+    const num = document.getElementById(`pn-${idx}-${pidx}`);
+    if (!row) return;
+    if (read) read.textContent = fmtVal(row, row.value) + (row.unit ? " " + row.unit : "");
+    if (range && document.activeElement !== range) range.value = toPos(row, row.value);
+    if (num && document.activeElement !== num) num.value = fmtVal(row, row.value);
+  }
+
+  /* ---- rendering ---- */
+  function paramHtml(idx, pidx, p) {
+    const name = esc(p.name || `Parameter ${pidx + 1}`);
+    if (p.flags & FLAG.TOGGLE) {
+      const on = p.value >= (p.min + p.max) / 2;
+      return `<div class="param"><span class="name">${name}</span>
+        <label><input type="checkbox" data-act="toggle" data-fx="${idx}" data-p="${pidx}" ${on ? "checked" : ""}> On</label>
+        <span class="val" id="pv-${idx}-${pidx}">${on ? "On" : "Off"}</span></div>`;
+    }
+    if (p.flags & FLAG.CHOICE) {
+      const step = p.step > 0 ? p.step : 1;
+      let opts = "", i = 0;
+      for (let v = p.min; v <= p.max + 1e-6 && i < 64; v += step, i++) {
+        opts += `<option value="${v}" ${Math.abs(v - p.value) < 1e-6 ? "selected" : ""}>${i + 1}</option>`;
+      }
+      return `<div class="param"><span class="name">${name}</span>
+        <select data-act="choice" data-fx="${idx}" data-p="${pidx}" aria-label="${name}">${opts}</select>
+        <span class="val"></span></div>`;
+    }
+    return `<div class="param"><span class="name">${name}</span>
+      <input type="range" id="pr-${idx}-${pidx}" min="0" max="${SLIDER}" step="1" value="${toPos(p, p.value)}"
+        data-act="range" data-fx="${idx}" data-p="${pidx}" aria-label="${name}">
+      <span class="val"><span id="pv-${idx}-${pidx}">${esc(fmtVal(p, p.value))}${p.unit ? " " + esc(p.unit) : ""}</span>
+      <input type="number" id="pn-${idx}-${pidx}" step="any" value="${esc(fmtVal(p, p.value))}"
+        data-act="number" data-fx="${idx}" data-p="${pidx}" aria-label="${name} value"></span></div>`;
+  }
+
+  function fxHtml(idx, x) {
+    const bank = x.kind === 1 && x.engine in ENGINE_BANK ? ENGINE_BANK[x.engine] : -1;
+    const models = bank >= 0 ? (S.models.get(bank) || []) : [];
+    const badges = [`<span class="badge">${x.kind === 1 ? "FACTORY" : "RPK"}</span>`];
+    if (x.missing) badges.push(`<span class="badge bad">MISSING RPK</span>`);
+    if (x.fault) badges.push(`<span class="badge bad">FAULT — RELOAD EFFECTS on the Box</span>`);
+    let tools = `<label><input type="checkbox" data-act="enabled" data-fx="${idx}" ${x.enabled ? "checked" : ""}> On</label>`;
+    if (bank >= 0) {
+      const opts = [`<option value="-1" ${x.modelPos < 0 ? "selected" : ""}>AUTO</option>`]
+        .concat(models.map((m, i) =>
+          `<option value="${i}" ${x.modelPos === i ? "selected" : ""}>${esc(m.name || `Slot ${i + 1}`)}</option>`)).join("");
+      tools += `<label>Model <select data-act="model" data-fx="${idx}">${opts}</select></label>`;
+    }
+    if (x.kind === 1 && x.engine === 1) {
+      tools += `<label>Type <select data-act="variant" data-fx="${idx}">
+        <option value="0" ${x.variant === 0 ? "selected" : ""}>Gate</option>
+        <option value="1" ${x.variant === 1 ? "selected" : ""}>Auto Gate</option></select></label>`;
+    }
+    tools += `<button data-act="left" data-fx="${idx}" ${idx === 0 ? "disabled" : ""} aria-label="Move earlier">◀</button>`;
+    tools += `<button data-act="right" data-fx="${idx}" ${idx === S.chain.fx.length - 1 ? "disabled" : ""} aria-label="Move later">▶</button>`;
+    tools += `<button data-act="remove" data-fx="${idx}">Remove</button>`;
+    const rows = S.fxParams.get(idx) || [];
+    const params = rows.length
+      ? rows.map((p, pi) => paramHtml(idx, pi, p)).join("")
+      : `<p class="hint">${x.missing ? "No parameters — reinstall the RPK effect." : "No parameters."}</p>`;
+    return `<section class="fx">
+      <div class="fx-head"><span class="fx-title">${idx + 1}. ${esc(x.title)}</span>${badges.join("")}</div>
+      <div class="fx-tools">${tools}</div>${params}</section>`;
+  }
+
+  function presetsHtml() {
+    if (!S.presets) return "";
+    const dirty = S.presets.dirty;
+    const slots = S.presets.slots.map((s, i) => {
+      const active = S.presets.slot === i;
+      return `<div class="slot${active ? " active" : ""}">
+        <div class="nm">PATCH ${i + 1}${active && dirty ? ' <span class="dot" title="Unsaved changes">●</span>' : ""}</div>
+        <div>${s.used ? esc(s.name || "—") : "<i>empty</i>"}</div>
+        <div class="row">
+          <button data-act="load" data-slot="${i}" ${s.used && active && !dirty ? "disabled" : ""}>Load</button>
+          <button data-act="save" data-slot="${i}">Save</button>
+        </div></div>`;
+    }).join("");
+    return `<h2>Presets${dirty ? ' <span class="dot" title="Unsaved changes">●</span>' : ""}</h2>
+      <div class="presets">${slots}</div>
+      <p class="hint">Load replaces the playing chain (unsaved changes are lost). Save stores the
+      playing chain in a slot; saving over a stored preset asks for confirmation.</p>`;
+  }
+
+  function addHtml() {
+    if (!S.packs.length || !S.chain) return "";
+    const opts = S.packs.map((p, i) =>
+      `<option value="${i}" ${p.state === 0 ? "" : "disabled"}>${esc(p.label)}${p.state === 3 ? " (in chain)" : p.state === 0 ? "" : " (unavailable)"}</option>`).join("");
+    return `<h2>Add an effect</h2><div class="row">
+      <label>Effect <select id="addPack">${opts}</select></label>
+      <button data-act="addfx" ${S.chain.fx.length >= 9 ? "disabled" : ""}>Add effect</button></div>`;
+  }
+
+  function settingsHtml() {
+    const s = S.settings;
+    if (!s) return "";
+    const chOpts = [...Array(17).keys()].map(i =>
+      `<option value="${i}" ${s.midiChannel === i ? "selected" : ""}>${i === 0 ? "OMNI" : i}</option>`).join("");
+    const bandHtml = s.eqBands.map((b, i) => `
+      <div class="eqband"><span>Band ${i + 1}</span>
+        <input type="range" min="-30" max="30" step="1" value="${b}" data-act="eqband" data-band="${i}" aria-label="EQ band ${i + 1}">
+        <span class="val" id="eqb-${i}">${fmtDb(b)}</span></div>`).join("");
+    return `<h2>Settings</h2>
+      <div class="row">
+        <label>Bypass <input type="checkbox" data-act="bypass" ${S.chain && S.chain.bypass ? "checked" : ""}></label>
+        <label>Volume <input type="range" min="0" max="100" value="${s.volume}" data-act="setting" data-id="${SET.VOLUME}"> <span id="sv-${SET.VOLUME}">${s.volume}</span></label>
+        <label>Input gain <input type="range" min="-20" max="20" value="${s.inputGain}" data-act="setting" data-id="${SET.INPUT_GAIN}"> <span id="sv-${SET.INPUT_GAIN}">${signed(s.inputGain)} dB</span></label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" data-act="setting" data-id="${SET.LOOPBACK}" ${s.loopback ? "checked" : ""}> Loopback</label>
+        <label><input type="checkbox" data-act="setting" data-id="${SET.BT_ENABLE}" ${s.btEnabled ? "checked" : ""}> Bluetooth</label>
+        <label>BT volume <input type="range" min="0" max="100" value="${s.btVolume}" data-act="setting" data-id="${SET.BT_VOLUME}"> <span id="sv-${SET.BT_VOLUME}">${s.btVolume}</span></label>
+        <label>USB volume <input type="range" min="0" max="100" value="${s.usbVolume}" data-act="setting" data-id="${SET.USB_VOLUME}"> <span id="sv-${SET.USB_VOLUME}">${s.usbVolume}</span></label>
+        <label>MIDI channel <select data-act="setting" data-id="${SET.MIDI_CHANNEL}">${chOpts}</select></label>
+        <label>USB out <select data-act="setting" data-id="${SET.USB_SPLIT}">
+          <option value="1" ${s.usbSplit ? "selected" : ""}>WET+DRY</option>
+          <option value="0" ${!s.usbSplit ? "selected" : ""}>STEREO</option></select></label>
+      </div>
+      <h2>Global EQ</h2>
+      <div class="row"><label><input type="checkbox" data-act="eqenabled" ${s.eqEnabled ? "checked" : ""}> Enabled</label>
+      <label>Level <input type="range" min="-24" max="24" value="${s.eqLevel}" data-act="eqlevel"> <span id="eqlevel-v">${fmtDb(s.eqLevel)}</span></label></div>
+      ${bandHtml}
+      <p class="hint">Encoder 2 actions, reload-effects and device restart stay on the Box itself (Settings page).</p>`;
+  }
+
+  function render() {
+    const c = $("content");
+    if (!S.client || !S.chain) { c.innerHTML = ""; return; }
+    c.innerHTML = presetsHtml()
+      + `<h2>Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
+      + addHtml() + settingsHtml();
+  }
+
+  async function refreshAll() {
+    if (!S.client) return;
+    S.chain = await S.client.getChain();
+    S.fxParams = new Map();
+    for (let i = 0; i < S.chain.fx.length; i++) {
+      S.fxParams.set(i, await S.client.getFxParams(i));
+      const bank = S.chain.fx[i].kind === 1 ? ENGINE_BANK[S.chain.fx[i].engine] : undefined;
+      if (bank != null && !S.models.has(bank)) S.models.set(bank, await S.client.getModels(bank));
+    }
+    S.packs = await S.client.getPacks();
+    S.presets = await S.client.getPresets();
+    S.settings = await S.client.getSettings();
+    render();
+  }
+
+  /* ---- events ---- */
+  document.addEventListener("input", e => {
+    const el = e.target;
+    const act = el.dataset && el.dataset.act;
+    if (!act || !S.client) return;
+    const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
+    if (act === "range") {
+      const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
+      if (!row) return;
+      row.value = fromPos(row, Number(el.value));
+      paintParam(fx, pidx);
+      queueParam(fx, pidx);
+    } else if (act === "setting" && el.type === "range") {
+      const id = Number(el.dataset.id);
+      const v = Number(el.value);
+      const label = document.getElementById("sv-" + id);
+      if (label) label.textContent = id === SET.INPUT_GAIN ? `${signed(v)} dB` : String(v);
+      S.client.setSetting(id, v).catch(err => toast(err.message));
+    } else if (act === "eqband" || act === "eqlevel") {
+      const s = S.settings;
+      if (!s) return;
+      if (act === "eqband") {
+        s.eqBands[Number(el.dataset.band)] = Number(el.value);
+        document.getElementById("eqb-" + el.dataset.band).textContent = fmtDb(Number(el.value));
+      } else {
+        s.eqLevel = Number(el.value);
+        document.getElementById("eqlevel-v").textContent = fmtDb(Number(el.value));
+      }
+      S.client.setEq(s.eqEnabled, s.eqLevel, s.eqBands, false).catch(err => toast(err.message));
+    }
+  });
+
+  document.addEventListener("change", e => {
+    const el = e.target;
+    const act = el.dataset && el.dataset.act;
+    if (!act || !S.client) return;
+    const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
+    const row = () => S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
+    if (act === "number") {
+      const r = row(); if (!r) return;
+      const v = parseFloat(el.value);
+      if (Number.isNaN(v)) { paintParam(fx, pidx); return; }
+      r.value = snapVal(r, v);
+      paintParam(fx, pidx);
+      queueParam(fx, pidx);
+    } else if (act === "toggle") {
+      const r = row(); if (!r) return;
+      r.value = el.checked ? r.max : r.min;
+      paintParam(fx, pidx);
+      queueParam(fx, pidx);
+    } else if (act === "choice") {
+      const r = row(); if (!r) return;
+      r.value = Number(el.value);
+      queueParam(fx, pidx);
+    } else if (act === "eqband" || act === "eqlevel") {
+      const s = S.settings;
+      if (s) S.client.setEq(s.eqEnabled, s.eqLevel, s.eqBands, true).catch(err => toast(err.message));
+    } else if (act === "eqenabled") {
+      const s = S.settings; if (!s) return;
+      s.eqEnabled = el.checked;
+      act2(() => S.client.setEq(s.eqEnabled, s.eqLevel, s.eqBands, true));
+    } else if (act === "setting") {
+      const id = Number(el.dataset.id);
+      const v = el.type === "checkbox" ? (el.checked ? 1 : 0) : Number(el.value);
+      act2(() => S.client.setSetting(id, v));
+    } else if (act === "bypass") {
+      act2(() => S.client.setBypass(el.checked));
+    } else if (act === "enabled") {
+      act2(() => S.client.setEnabled(fx, el.checked));
+    } else if (act === "model") {
+      act2(() => S.client.setModel(fx, Number(el.value)));
+    } else if (act === "variant") {
+      act2(() => S.client.setVariant(fx, Number(el.value)));
+    }
+  });
+
+  function act2(fn) { act(fn); }
+
+  document.addEventListener("click", e => {
+    const el = e.target.closest && e.target.closest("[data-act]");
+    if (!el || !S.client) return;
+    const act = el.dataset.act;
+    const fx = Number(el.dataset.fx);
+    if (act === "left" || act === "right") {
+      const to = act === "left" ? fx - 1 : fx + 1;
+      if (to >= 0 && to < S.chain.fx.length) act2(() => S.client.moveFx(fx, to));
+    } else if (act === "remove") {
+      if (confirm("Remove this effect from the chain?")) act2(() => S.client.removeFx(fx));
+    } else if (act === "load") {
+      const slot = Number(el.dataset.slot);
+      if (S.presets.dirty && !confirm("Loading this preset discards unsaved changes. Continue?")) return;
+      act2(() => S.client.loadPreset(slot));
+    } else if (act === "save") {
+      const slot = Number(el.dataset.slot);
+      (async () => {
+        try {
+          await S.client.savePreset(slot, false);
+          await refreshAll();
+        } catch (err) {
+          if (err.status === ST.CONFIRM) {
+            if (confirm(`PATCH ${slot + 1} already holds a preset. Replace it?`)) {
+              try { await S.client.savePreset(slot, true); await refreshAll(); }
+              catch (e2) { toast(e2.message); }
+            }
+          } else toast(err.message);
+        }
+      })();
+    } else if (act === "addfx") {
+      const pack = Number($("addPack").value), pos = S.chain ? S.chain.fx.length : 0; // always append at end
+      act2(() => S.client.addPack(pack, pos));
+    }
+  });
+
+  document.addEventListener("dblclick", e => {
+    const el = e.target;
+    if (el.dataset && el.dataset.act === "range") {
+      const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
+      const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
+      if (row) { row.value = row.def; paintParam(fx, pidx); queueParam(fx, pidx); }
+    }
+  });
+
+  /* ---- connection ---- */
+  function disconnect(text) {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    if (S.input) S.input.onmidimessage = null;
+    if (S.client) S.client.close();
+    Object.assign(S, { client: null, input: null, output: null, chain: null,
+      fxParams: new Map(), models: new Map(), packs: [], presets: null, settings: null, hello: null });
+    pendingParams.clear();
+    $("connectBtn").textContent = "Connect";
+    $("connectBtn").disabled = false;
+    $("refreshBtn").disabled = true;
+    render();
+    setStatus(text || "Not connected.");
+  }
+
+  async function tryConnect(input, output, label) {
+    const client = new Client(bytes => output.send(bytes));
+    input.onmidimessage = e => client.handleMessage(e.data);
+    let hello;
+    try {
+      hello = await client.hello();
+    } catch (e) {
+      input.onmidimessage = null;
+      client.close();
+      throw new Error(`The selected port did not answer as rbox95 (${e.message})`);
+    }
+    /* Both IDs accepted: a pre-rename box still answers as org.example.box3. */
+    if (hello.appId !== "org.tonio.rbox95" && hello.appId !== "org.example.box3") {
+      input.onmidimessage = null;
+      client.close();
+      throw new Error(`A device answered claiming to be "${hello.appId || "unknown"}", not rbox95. Is the rbox95 app running?`);
+    }
+    Object.assign(S, { client, input, output, hello });
+    $("connectBtn").textContent = "Disconnect";
+    $("connectBtn").disabled = false;
+    $("refreshBtn").disabled = false;
+    $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · ${label}`;
+    await refreshAll();
+    setStatus(`Connected · ${label}`);
+    startPolling();
+  }
+
+  function startPolling() {
+    if (pollTimer) clearInterval(pollTimer);
+    let lastSig = "";
+    pollTimer = setInterval(async () => {
+      if (!S.client || document.hidden || draining || pendingParams.size || S.connecting) return;
+      try {
+        const chain = await S.client.getChain();
+        const sig = JSON.stringify(chain);
+        if (sig !== lastSig) {
+          if (lastSig !== "") { lastSig = sig; await refreshAll(); return; }
+          lastSig = sig;
+        }
+        /* Same shape: reflect knob turns on the Box in the sliders (unless focused). */
+        for (const x of chain.fx) {
+          const idx = chain.fx.indexOf(x);
+          const rows = await S.client.getFxParams(idx);
+          rows.forEach((r2, pi) => {
+            const local = S.fxParams.get(idx) && S.fxParams.get(idx)[pi];
+            if (local && local.value !== r2.value
+                && !pendingParams.has(idx + ":" + pi)) {
+              local.value = r2.value;
+              paintParam(idx, pi);
+            }
+          });
+        }
+      } catch (e) { /* transient; next tick retries */ }
+    }, 2000);
+  }
+
+  function fillPortSelects(inputs, outputs) {
+    const fill = (sel, ports) => {
+      sel.replaceChildren(...ports.map(p => {
+        const o = document.createElement("option");
+        o.value = p.id;
+        o.textContent = p.name || p.id;
+        return o;
+      }));
+    };
+    fill($("inSel"), inputs);
+    fill($("outSel"), outputs);
+    $("portRow").hidden = false;
+  }
+
+  async function connect() {
+    if (S.client) { disconnect("Disconnected."); return; }
+    if (S.connecting) return;
+    S.connecting = true;
+    $("connectBtn").disabled = true;
+    try {
+      if (S.demo) {
+        const fake = new FakeBox();
+        const client = new Client(bytes => {
+          const copy = Uint8Array.from(bytes);
+          setTimeout(() => { const r = fake.handle(copy); if (r) client.handleMessage(r); }, 4);
+        });
+        const hello = await client.hello();
+        Object.assign(S, { client, hello, input: null, output: null });
+        $("connectBtn").textContent = "Disconnect";
+        $("refreshBtn").disabled = false;
+        $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · demo (simulated Box)`;
+        await refreshAll();
+        setStatus("Demo connected.");
+        startPolling();
+        return;
+      }
+      if (!navigator.requestMIDIAccess) {
+        throw new Error("This browser has no Web MIDI. Open this page in Chrome or Edge on a computer.");
+      }
+      let access;
+      try {
+        access = await navigator.requestMIDIAccess({ sysex: true });
+      } catch (e) {
+        throw new Error("MIDI access was blocked. Allow MIDI devices (with SysEx) for this site, then try again.");
+      }
+      S.access = access;
+      access.onstatechange = e => {
+        if (e.port.state === "disconnected" && (e.port === S.input || e.port === S.output)) {
+          disconnect("The Box was unplugged.");
+        }
+      };
+      const inputs = [...access.inputs.values()].filter(p => p.state !== "disconnected");
+      const outputs = [...access.outputs.values()].filter(p => p.state !== "disconnected");
+      const likely = p => /resona\s*box/i.test(`${p.name || ""} ${p.manufacturer || ""}`);
+      const inLikely = inputs.filter(likely), outLikely = outputs.filter(likely);
+      if (inLikely.length === 1 && outLikely.length === 1) {
+        await tryConnect(inLikely[0], outLikely[0], outLikely[0].name || "Resona Box");
+      } else if (!inputs.length || !outputs.length) {
+        throw new Error("No MIDI device found. Plug the Box in over USB-C and press Connect again.");
+      } else {
+        fillPortSelects(inputs, outputs);
+        setStatus("More than one MIDI device — choose the Resona Box ports above.");
+        return;
+      }
+      $("portRow").hidden = true;
+    } catch (e) {
+      setStatus(e.message || String(e), true);
+    } finally {
+      S.connecting = false;
+      $("connectBtn").disabled = false;
+    }
+  }
+
+  $("connectBtn").addEventListener("click", connect);
+  $("refreshBtn").addEventListener("click", () => act(async () => undefined));
+  $("usePortsBtn").addEventListener("click", async () => {
+    const input = S.access.inputs.get($("inSel").value);
+    const output = S.access.outputs.get($("outSel").value);
+    if (!input || !output) return;
+    S.connecting = true;
+    try {
+      await tryConnect(input, output, output.name || "Resona Box");
+      $("portRow").hidden = true;
+    } catch (e) {
+      setStatus(e.message || String(e), true);
+    } finally { S.connecting = false; }
+  });
+
+  const params = new URLSearchParams(location.search);
+  if (params.get("demo") === "1") {
+    S.demo = true;
+    $("connectBtn").textContent = "Connect demo Box";
+    connect();
+  }
+}
+</script>
+</body>
+</html>

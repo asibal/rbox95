@@ -230,6 +230,29 @@ SDK headers alone cannot update an older device. Put a magic
 number and version at the start and validate on read. Presets, models and settings are
 stored by the platform; do not copy them here.
 
+## Installed pack IDs
+
+`entry_count`/`entry_info` list the stored entries, but `resona_entry_info.name` is a display or
+file name, not the reverse-DNS ID that `effect_create` needs for a pack. On SDK 1.1.0 firmware,
+call `entry_pack_id(RESONA_ENTRY(RESONA_ENTRY_PACK, pool), id, sizeof id)` to read the ID from the
+pack metadata. The call returns `RESONA_ERR_PACK_FORMAT` for a corrupt pack and `RESONA_ERR_ARG`
+for a non-pack entry or a buffer that cannot hold the whole ID. A pack for another target still
+reports its ID; `effect_create` later returns `RESONA_ERR_PACK_TARGET`.
+
+The field is a tail extension: `RESONA_PLATFORM_VERSION` stays 1. Before calling, check
+`P->entry_pack_id` and that `P->size` reaches the field:
+
+```c
+if (P->entry_pack_id &&
+    P->size >= offsetof(resona_platform, entry_pack_id) + sizeof(P->entry_pack_id)) {
+    int rc = P->entry_pack_id(entry, id, sizeof id);
+}
+```
+
+Older firmware has a smaller `size` and no pointer there; do not read past it. An App that does
+not need installed-pack enumeration should keep using a minimum-size check that only covers the
+calls it makes.
+
 ## Not available yet
 
 `ctrl_send` (custom wireless controller packets) returns `RESONA_ERR_UNSUPPORTED`; renaming, recolouring and
