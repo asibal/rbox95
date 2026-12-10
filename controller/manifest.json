@@ -1,0 +1,24 @@
+{
+  "enabled": false,
+  "entries": {
+    "mobile": "mobile/index.html",
+    "web": "web/index.html"
+  },
+  "entry": "mobile/index.html",
+  "format": "clcontrol",
+  "id": "org.example.box3.controller",
+  "interfaces": [
+    "web",
+    "mobile"
+  ],
+  "name": "box3",
+  "permissions": [
+    "midi"
+  ],
+  "target": {
+    "appId": "org.example.box3",
+    "appVersion": "0.1.0",
+    "protocolVersion": 1
+  },
+  "version": 1
+}

@@ -1,0 +1,12 @@
+{
+  "name": "box3",
+  "id": "org.example.box3",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "",
+  "kind": "app",
+  "sources": [
+    "src/factory.c",
+    "src/renderer.c"
+  ]
+}
