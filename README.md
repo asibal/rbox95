@@ -192,7 +192,7 @@ no peer identity, and typical BLE MIDI devices do not answer identity inquiries)
 | Encoder 1 double-click | Save the current preset (except on the ADD EFFECT pages) |
 | Encoder 1 long-press | Back / home; on a main-page pedal, start moving it; on **SAVE**, start Save As (turn to pick the preset number, click to save there) |
 | Encoder 2 turn | Adjust the mapped parameter; when nothing is mapped, the master volume. Inside an effect editor, always the master volume |
-| Encoder 2 click / long-press | The actions chosen in Settings (by default: next preset / bypass; or step to the next scene if **ENC2 PRESS** is set to **SCENE**). If **ENC2 PRESS** is set to **NONE**, clicking Encoder 2 acts as Back (returns home / cancels the current mode) |
+| Encoder 2 click / long-press | The actions chosen in Settings (by default: next preset / bypass; or step to the next scene if **ENC2 PRESS** is set to **SCENE**) |
 | Encoder 2 long-press on a parameter | Map Encoder 2 to that parameter; long-press again to unmap |
 | Solo effect editor (factory engine): Encoder 1 long-press | Back to Settings; the effect chain reloads as it was |
 | Solo effect screen (RPK): both encoders | Belong to the effect (its own screen) |
@@ -211,6 +211,11 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.72
+
+- Setting **ENC2 PRESS** to **NONE** no longer makes clicking Encoder 2 act as the Back
+  button; it now does nothing, as it did before that behaviour was added.
 
 ### 0.2.71
 

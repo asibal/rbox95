@@ -15,8 +15,8 @@
  * starts a pedal move on the main page; on SAVE it starts Save As: the tile shows the target
  * preset number, turn changes it, click saves there). Encoder 2: turn changes the mapped parameter (or the
  * master volume when nothing is mapped; in an effect editor it always turns the master volume),
- * press and long press run the actions chosen in Settings (press set to NONE makes click act
- * as Back/home); long press on a parameter maps Encoder 2.
+ * press and long press run the actions chosen in Settings; long press on a parameter maps
+ * Encoder 2.
  */
 #include <resona/libc.h>
 #include <resona/math.h>
@@ -2676,12 +2676,6 @@ static void delete_current_scene(void)
 static void scenes_input(const resona_event *e)
 {
     if (e->input != RESONA_INPUT_SELECTOR) {
-        /* Encoder 2 set to NONE: click is Back (to the main page here). */
-        if (e->kind == RESONA_EVENT_CLICK &&
-            g_gesture_actions[GESTURE_PRESS] == ACTION_NONE) {
-            g_view = BOX_VIEW_MAIN;
-            g_dirty = true;
-        }
         return;
     }
     if (e->kind == RESONA_EVENT_TURN) {
@@ -2759,14 +2753,6 @@ static void picker_choose(void)
 static void picker_input(const resona_event *e)
 {
     if (e->input != RESONA_INPUT_SELECTOR) {
-        /* Encoder 2 set to NONE: click is Back (to the ADD EFFECT page here,
-         * or Settings when the picker was opened for SOLO EFFECT). */
-        if (e->kind == RESONA_EVENT_CLICK &&
-            g_gesture_actions[GESTURE_PRESS] == ACTION_NONE) {
-            g_view = g_picker_solo ? BOX_VIEW_SETTINGS : BOX_VIEW_ADD;
-            g_picker_solo = false;
-            g_dirty = true;
-        }
         return;
     }
     if (e->kind == RESONA_EVENT_TURN) {
@@ -3975,16 +3961,11 @@ static void handle_input(const resona_event *e)
             } else {
                 primary_action();
             }
-        } else if (e->kind == RESONA_EVENT_CLICK) {
-            if (g_gesture_actions[GESTURE_PRESS] == ACTION_NONE) {
-                /* Encoder 2 set to NONE: click is the Back button (home), on every page. */
-                home_action();
-            } else if (g_view == BOX_VIEW_MAIN) {
-                if (g_gesture_actions[GESTURE_PRESS] != ACTION_BYPASS) {
-                    led_pulse(GESTURE_PRESS);
-                }
-                perform_action(g_gesture_actions[GESTURE_PRESS]);
+        } else if (g_view == BOX_VIEW_MAIN && e->kind == RESONA_EVENT_CLICK) {
+            if (g_gesture_actions[GESTURE_PRESS] != ACTION_BYPASS) {
+                led_pulse(GESTURE_PRESS);
             }
+            perform_action(g_gesture_actions[GESTURE_PRESS]);
         }
     } else if (e->kind == RESONA_EVENT_LONG) {
         if (e->input == RESONA_INPUT_SELECTOR) {
