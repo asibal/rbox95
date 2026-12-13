@@ -55,7 +55,7 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 - The Web Manager can also backup/restore your data.
 
 ## CPU/DSP/memory limit
-If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU and MEMORY rows at the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). 
+If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). 
 
 ## Midi CC (Bluetooth & USB)
 - 20 = Preset up
@@ -166,12 +166,13 @@ your chain is restored from a snapshot taken when you left (unsaved scene tweaks
 to S1). USB OUT and MUTE MODE do not apply while a solo effect is running. Settings also
 holds **RELOAD EFFECTS**
 (recreates every effect with its current settings — use this if an effect has been disabled by
-CPU overload, the red marker on its tile) and **RESTART DEVICE** (click twice to confirm). The
-last settings rows are read-only: **FIRMWARE** (the platform version), **BOX VERSION** (this
-app's version), **CPU** (a percentage) and **MEMORY** (a percentage) — a snapshot of the chain's
-current CPU and memory usage taken when Settings is opened — CPU is the rolling DSP average
-against the 100% DSP budget, MEMORY is the fullest of the fast-RAM, PSRAM and code heaps. It is
-not updated while Settings stays open; leave and reopen Settings to refresh it. The read-only **BLE MIDI** row
+CPU overload, the red marker on its tile) and **RESTART DEVICE** (click twice to confirm); these
+two are the last rows, after the read-only **BLE MIDI** row. The other read-only rows near the
+end are **FIRMWARE** (the platform version), **BOX VERSION** (this app's version) and **CPU/MEM**
+(`99% 99%`) — a snapshot of the chain's current CPU and memory usage taken when Settings is
+opened: CPU is the rolling DSP average against the 100% DSP budget, and the memory percentage is
+the fullest of the fast-RAM, PSRAM and code heaps. It is not updated while Settings stays open;
+leave and reopen Settings to refresh it. The read-only **BLE MIDI** row
 shows the Bluetooth MIDI device as far as the box can tell: `NONE` until a Bluetooth MIDI
 device sends something, then `SEEN CH<n>` with the last channel heard (the platform exposes
 no peer identity, and typical BLE MIDI devices do not answer identity inquiries).
@@ -220,6 +221,11 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.77
+
+- Settings **CPU** and **MEMORY** rows are combined into one **CPU/MEM** row (`99% 99%`).
+  **BLE MIDI**, **RELOAD EFFECTS** and **RESTART DEVICE** moved to the last three Settings rows.
 
 ### 0.2.76
 

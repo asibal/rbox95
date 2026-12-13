@@ -49,10 +49,11 @@ enum {
 };
 enum {
     SETTING_GLOBAL_EQ, SETTING_LOOPBACK, SETTING_BLUETOOTH, SETTING_BT_VOLUME,
-    SETTING_BLE_MIDI, SETTING_USB_VOLUME,
+    SETTING_USB_VOLUME,
     SETTING_INPUT_GAIN, SETTING_MIDI_CHANNEL, SETTING_ENC2_PRESS, SETTING_ENC2_LONG,
-    SETTING_USB_OUT, SETTING_MUTE_WET, SETTING_SOLO, SETTING_RELOAD, SETTING_RESTART, SETTING_FIRMWARE,
-    SETTING_BOX_VERSION, SETTING_CPU, SETTING_MEMORY,
+    SETTING_USB_OUT, SETTING_MUTE_WET, SETTING_SOLO, SETTING_FIRMWARE,
+    SETTING_BOX_VERSION, SETTING_CPU_MEM,
+    SETTING_BLE_MIDI, SETTING_RELOAD, SETTING_RESTART,
     SETTING_COUNT
 };
 enum { MAP_EFFECT = 0, MAP_GLOBAL_EQ = 1 };
@@ -67,10 +68,10 @@ enum { PACK_OK, PACK_NO_ID, PACK_INVALID, PACK_PRESENT };
 static const char *const g_engine_titles[ENGINES] = {"GATE", "COMP", "RESONA", "NAM", "CAB"};
 static const uint8_t g_engine_rows[ENGINES] = {2U, 6U, 7U, 4U, 3U};
 static const char *const g_setting_names[SETTING_COUNT] = {
-    "GLOBAL EQ", "LOOPBACK", "BT", "BT VOLUME", "BLE MIDI", "USB VOLUME",
+    "GLOBAL EQ", "LOOPBACK", "BT", "BT VOLUME", "USB VOLUME",
     "INPUT GAIN", "MIDI CHANNEL", "ENC2 PRESS", "ENC2 LONG", "USB OUT", "MUTE MODE",
-    "SOLO EFFECT", "RELOAD EFFECTS",
-    "RESTART DEVICE", "FIRMWARE", "BOX VERSION", "CPU", "MEMORY",
+    "SOLO EFFECT", "FIRMWARE", "BOX VERSION", "CPU/MEM",
+    "BLE MIDI", "RELOAD EFFECTS", "RESTART DEVICE",
 };
 static const char *const g_action_names[ACTION_COUNT] = {
     "PRESET +", "PRESET -", "GATE", "COMP", "RESONA", "NAM", "CAB", "BYPASS", "NONE", "GLOBAL EQ",
@@ -779,7 +780,7 @@ static uint8_t build_editor_rows(uint8_t e, box_ui_row_t rows[BOX_UI_MAX_ROWS],
     }
 }
 
-/* Settings CPU/MEMORY snapshot (two rows, each a percentage). Captured once,
+/* Settings CPU/MEM snapshot (one row, "99% 99%"). Captured once,
  * when the Settings screen is opened (see primary_action), and reused for
  * every redraw while it stays open: never polled from frame() or a timer. The
  * capture is a single read-only program_resources() call that copies live
@@ -787,7 +788,7 @@ static uint8_t build_editor_rows(uint8_t e, box_ui_row_t rows[BOX_UI_MAX_ROWS],
  * bounded native call per Settings visit. CPU is the rolling DSP mean
  * (reserved_ticks, falling back to the last block) against the DSP budget
  * (budget_ticks, falling back to the block period): 100% is the budget limit,
- * as in Creator Lab's chain status. MEMORY is the fullest of the fast-RAM,
+ * as in Creator Lab's chain status. The memory percentage is the fullest of the fast-RAM,
  * PSRAM and instruction-memory heaps, the one that limits adding effects. A
  * value the platform does not report (the desktop preview reports neither)
  * shows as "--". Only the two percentages and their valid flags are cached;
@@ -858,6 +859,8 @@ static void capture_resources_snapshot(void)
 static void format_setting_values(char values[BOX_UI_MAX_ROWS][16])
 {
     int32_t v = 0;
+    char cpu_text[16];
+    char mem_text[16];
 
     P->setting_get(RESONA_SETTING_LOOPBACK, &v);
     snprintf(values[SETTING_LOOPBACK], 16, "%s", v ? "ON" : "OFF");
@@ -892,8 +895,9 @@ static void format_setting_values(char values[BOX_UI_MAX_ROWS][16])
     snprintf(values[SETTING_RESTART], 16, "%s", g_restart_confirm ? "RESTART?" : "RESTART");
     snprintf(values[SETTING_FIRMWARE], 16, "%s", g_dev.platform_version);
     snprintf(values[SETTING_BOX_VERSION], 16, "%s", RESONA_APP_VERSION);
-    format_snapshot_percent(values[SETTING_CPU], g_cpu_pct_valid, g_cpu_pct);
-    format_snapshot_percent(values[SETTING_MEMORY], g_mem_pct_valid, g_mem_pct);
+    format_snapshot_percent(cpu_text, g_cpu_pct_valid, g_cpu_pct);
+    format_snapshot_percent(mem_text, g_mem_pct_valid, g_mem_pct);
+    snprintf(values[SETTING_CPU_MEM], 16, "%s %s", cpu_text, mem_text);
 }
 
 static uint8_t build_settings_rows(box_ui_row_t rows[BOX_UI_MAX_ROWS],
@@ -903,7 +907,7 @@ static uint8_t build_settings_rows(box_ui_row_t rows[BOX_UI_MAX_ROWS],
     for (uint8_t i = 0U; i < SETTING_COUNT; ++i) {
         set_row(rows, i, g_setting_names[i], values[i],
                 i != SETTING_FIRMWARE && i != SETTING_BOX_VERSION &&
-                i != SETTING_BLE_MIDI && i != SETTING_CPU && i != SETTING_MEMORY &&
+                i != SETTING_BLE_MIDI && i != SETTING_CPU_MEM &&
                 i != SETTING_SOLO);
     }
     return SETTING_COUNT;
@@ -3362,8 +3366,7 @@ static void primary_action(void)
         } else if (g_settings_selected != SETTING_FIRMWARE &&
                    g_settings_selected != SETTING_BOX_VERSION &&
                    g_settings_selected != SETTING_BLE_MIDI &&
-                   g_settings_selected != SETTING_CPU &&
-                   g_settings_selected != SETTING_MEMORY) {
+                   g_settings_selected != SETTING_CPU_MEM) {
             g_editing = !g_editing;
         }
         break;
