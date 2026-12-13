@@ -5,12 +5,12 @@ RBOX95 is a Resona "Box App" that adds a multi effects chain with 8 slots. Suppo
 ## Main Features
 - Up to 8 effects in chain
 - Includes factory effects (gate, compressor, resona, NAM, cab)
-- 4 additional Micro effects that is installed individually: Micro Delay, Micro Reverb, Micro EQ, Micro Gain.
+- 4 additional Micro effects. Needs to be installed separately: Micro Delay, Micro Reverb, Micro EQ, Micro Gain.
 - Supports installed RPK effects
-- 12 Presets
-- 5 Scenes (gapless switching within scenes)
-- Midi integration (USB & bluetooth)
-- Wet+Dry recording on USB interface
+- 12 Presets + 5 scenes per preset
+- Gapless switching within scenes
+- Midi support (USB & bluetooth)
+- Wet+dry channel on USB interface
 
 ## Install additional Micro effects (Delay, Reverb, EQ, Gain)
 - After installing RBOX95 on your device, install these additional effects individually from [Creator Lab > Sound Modules](https://livtramusic.com/community/creator-lab):
@@ -19,52 +19,52 @@ RBOX95 is a Resona "Box App" that adds a multi effects chain with 8 slots. Suppo
 - Micro EQ
 - Micro Gain
 
-After installing the micro effects, restart the device (Settings > Restart Device). These micro effects uses minimal CPU. It will allow you to use a complete chain without hitting the DSP limit.
+After installing the micro effects, restart the device (Settings > Restart Device). These micro effects uses minimal CPU. Allowing you to use a complete chain without hitting the CPU limit.
 
 ## Controls
-- Controls are the same as the factory effect chain.
-- Rotate top button (encoder 1) to navigate through the interface.
+- Controls are same as the factory effect chain.
+- Rotate Encoder 1 (top encoder) to navigate through the interface.
 - Press to select a section, then rotate to change the value.
 - Long press to go back.
-- Rotate bottom button (encoder 2) to adjust master volume.
+- Rotate Encoder 2 (bottom encoder) to adjust master volume.
 
 ## Effects Chain
-- To add an effect, press the Add button, select an effect, then select Add
+- Add an effect: press Add button > select an effect > select Add.
+- Move an effect in chain: long press an effect > move it > press again.
+- Delete an effect in chain: long press an effect > long press again.
 - If an effect cannot be added (unrecognized effect ID), use the Web Manager to save the effect ID for that effect.
-- To move an effect in chain, long press an effect, move it then press again.
-- To delete an effect in chain, long press an effect, then long press again.
 
 ## Scenes
 - Create a scene: long press S1 > Add Scene
-- Delete a scene: long press on S2 > Delete Scene
-- Duplicate a scene: long press on the scene you want to duplicate > Add Scene. The new scene will be based on the current scene
+- Delete a scene: long press on S2/S3/S4/S5 > Delete Scene
+- Duplicate a scene: long press on the scene you want to duplicate > Add Scene. The scene will be duplicated.
 - You can use Encoder 2 to switch scenes. Go to Settings > ENC 2 Press > Scene.
-- NOTE: once you create a scene, your current chain will be fixed (you cannot add, delete, move effects). To edit your chain again, delete scenes S2 to S5 first.
+- NOTE: once you create a scene, your effects chain will be fixed (you cannot add, delete, move effects). To edit your chain again, delete S2/S3/S4/S5 first.
 
 ## Installing new effects (RPK) & Web Manager
 - Install a new RPK effect to your device using the Livtra Creator Lab website.
 - After installing, download the package file (RPK file).
-- Restart the device using Settings > Restart Device.
-- Go to the [RBOX95 Web Manager](https://asibal.github.io/rbox95/web/), connect your device, upload the effect RPK file (or type the effect ID manually if you know it), then match it with the effect on your device, then click Save.
+- Restart the device (Settings > Restart Device)
+- Go to the [RBOX95 Web Manager](https://asibal.github.io/rbox95/web/), connect your device, select the installed effect, upload the effect RPK file, click Save.
 - You can now add the new effect to your chain.
-- You can also use the Web Manager to backup/restore your data.
+- The Web Manager can also backup/restore your data.
 
-## DSP/CPU/memory limit
-If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, remove some effects in the chain to free up CPU then go to Settings > Reload Effects. You can see the current CPU/memory usage on Settings > Resources. The CPU/memory info is only polled once when you open Settings (not continuously). 
+## CPU/DSP/memory limit
+If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage on Settings > Resources. The CPU/memory info is only polled once when you open Settings (not continuously). 
 
 ## Midi CC (Bluetooth & USB)
-- 20 = preset up
-- 21 = preset down
-- 22 = scene up
-- 23 = scene down
-- 24 = switch scene based on value (0 = S1, 1 = S2, 2 = S3, 3 = S4, 4 = S5)
-- PC codes = switch to preset number
+- 20 = Preset up
+- 21 = Preset down
+- 22 = Scene up
+- 23 = Scene down
+- 24 = Switch scene based on value (0 = S1, 1 = S2, 2 = S3, 3 = S4, 4 = S5)
+- PC codes = Switch to preset number
 
 ## Solo Effects
-You can play solo effects on its own UI by going to Settings > Solo effect. It will restart the device and use that as a solo effect. When you long press button 1, it will reboot back to RBOX95.
+You can play solo effects on its own UI by going to Settings > Solo effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95.
 
 ## Tuner
-This box app does not have a built in tuner. You need to install a tuner effect (RPK) into the device (e.g. ITG STROBO TUNER). Then go to Settings > Solo effect. It will restart the device and use that as a solo effect. When you long press button 1, it will reboot back to RBOX95. ITG STROBO TUNER is already supported by default. If you use other effects, make sure to add the RPK effect ID using the web manager.
+This box app does not have a built in tuner. You need to install a tuner effect (RPK) into the device. I recommend ITG STROBO TUNER. When a tuner effect is installed, go to Settings > Solo effect > select the tuner effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95. ITG STROBO TUNER is already supported by default, you don't have to add it to the Web Manager. If you installed other effects, make sure to add the RPK file using the web manager.
 
 ## Manual
 
