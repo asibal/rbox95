@@ -1,11 +1,67 @@
 # RBOX95
 
+RBOX95 is a Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK and factory effects: NAM, Cab, Compressor, EQ, delay, reverb, etc. Main features: gapless scenes, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
+
+## Main Features
+- Up to 8 effects in chain
+- Includes factory effects (gate, compressor, resona, NAM, cab)
+- 4 additional Micro effects that is installed individually: Micro Delay, Micro Reverb, Micro EQ, Micro Gain.
+- Supports installed RPK effects
+- 12 Presets
+- 5 Scenes (gapless switching within scenes)
+- Midi integration (USB & bluetooth)
+- Wet+Dry recording on USB interface
+
+## Controls
+- Controls are the same as the factory effect chain.
+- Rotate top button (encoder 1) to navigate through the interface.
+- Press to select a section, then rotate to change the value.
+- Long press to go back.
+- Rotate bottom button (encoder 2) to adjust master volume.
+
+## Effect Chain
+- To add an effect, press the Add button, select an effect, then select Add
+- If an effect cannot be added (unrecognized effect ID), use the Web Manager to save the effect ID for that effect.
+- To move an effect in chain, long press an effect, move it then press again.
+- To delete an effect in chain, long press an effect, then long press again.
+
+## DSP/CPU/memory LIMIT
+If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, remove some effects in the chain to free up CPU then go to Settings > Reload Effects. You can see the current CPU/memory usage on Settings > Resources. The CPU/memory info is only polled once when you open Settings (not continuously). 
+
+## Scenes
+To create a scene: long press S1 > Add Scene
+- Save the preset before you switch to another scene (otherwise, you will lose your edits)
+- To delete scene, long press on S2 > Delete Scene
+- To duplicate a scene, long press on the scene you want to duplicate > Add Scene. The new scene will be based on the current scene
+- You can use Encoder 2 to switch scenes. Go to Settings > Encoder 2 Press > Scene.
+- NOTE: once you create a scene, your current chain will be fixed (you cannot add, delete, move effects). To edit your chain again, delete scenes S2 to S5 first.
+
+## Installing new effects (RPK)
+- Install the new effect to your device using the Livtra Creator Lab website.
+- After installing, download the package (RPK file).
+- Go to the [RBOX95 Web Manager](https://asibal.github.io/rbox95/web/), connect your device, upload the effect RPK file (or type the effect ID manually if you know it), then match it with the effect on your device, then click Save.
+Restart the device using Settings > Restart Device.
+
+## Midi CC (Bluetooth & USB)
+- 20 = preset up
+- 21 = preset down
+- 22 = scene up
+- 23 = scene down
+- 24 = switch scene based on value (0 = S1, 1 = S2, 2 = S3, 3 = S4, 4 = S5)
+- PC codes = switch to preset number
+
+## Solo Effects
+You can play solo effects on its own UI by going to Settings > Solo effect. It will restart the device and use that as a solo effect. When you long press button 1, it will reboot back to RBOX95.
+
+## Tuner
+This box app does not have a built in tuner. You need to install a tuner effect (RPK) into the device (e.g. ITG STROBO TUNER). Then go to Settings > Solo effect. It will restart the device and use that as a solo effect. When you long press button 1, it will reboot back to RBOX95. ITG STROBO TUNER is already supported by default. If you use other effects, make sure to add the RPK effect ID using the web manager.
+
+## How to use it
+
 RBOX95 is a customizable effect chain for the Resona Box. It starts empty: build your chain from
 the five factory engines (**Gate, Comp, Resona, NAM, Cab** — each at most once) and installed
 RPK effects, up to eight effects in total, turn individual effects off, rearrange the order,
 and save the result to one of twelve preset slots.
-
-## How to use it
 
 The main page shows your chain as pedals, plus the header row: preset, volume, settings and
 **SAVE**. Next to the preset number is a small **S** box that selects a **scene**, handled like
