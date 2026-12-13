@@ -3,14 +3,15 @@
 RBOX95 is a Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK and factory effects: NAM, cab, compressor, EQ, delay, reverb, etc. Main features: gapless scenes, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
 
 ## Main Features
-- Up to 8 effects in chain
+- Up to 8 effects in chain (or until the CPU can handle it)
 - Includes factory effects (gate, compressor, resona, NAM, cab)
-- 4 additional Micro effects. Needs to be installed separately: Micro Delay, Micro Reverb, Micro EQ, Micro Gain.
-- Supports installed RPK effects
-- 12 Presets + 5 scenes per preset
+- 4 additional Micro effects that need to be installed separately: Micro Delay, Micro Reverb, Micro EQ, Micro Gain.
+- Supports RPK effects from Livtra Creator Lab
+- 12 presets + 5 scenes per preset
 - Gapless switching within scenes
 - Midi support (USB & bluetooth)
 - Wet+dry channel on USB interface
+- System latency: ~5 ms
 
 ## Install additional Micro effects (Delay, Reverb, EQ, Gain)
 - After installing RBOX95 on your device, install these additional effects individually from [Creator Lab > Sound Modules](https://livtramusic.com/community/creator-lab):
@@ -22,14 +23,14 @@ RBOX95 is a Resona "Box App" that adds a multi effects chain with 8 slots. Suppo
 After installing the micro effects, restart the device (Settings > Restart Device). These micro effects uses minimal CPU. Allowing you to use a complete chain without hitting the CPU limit.
 
 ## Controls
-- Controls are same as the factory effect chain.
+- Same controls as the factory effect chain.
 - Rotate Encoder 1 (top encoder) to navigate through the interface.
-- Press to select a section, then rotate to change the value.
-- Long press to go back.
+- Press Encoder 1 to select a section, then rotate to change the value.
+- Long press Encoder 1 to go back.
 - Rotate Encoder 2 (bottom encoder) to adjust master volume.
 
 ## Effects Chain
-- Add an effect: press Add button > select an effect > select Add.
+- Add an effect: press Add button on the chain > select an effect > select Add.
 - Move an effect in chain: long press an effect > move it > press again.
 - Delete an effect in chain: long press an effect > long press again.
 - If an effect cannot be added (unrecognized effect ID), use the Web Manager to save the effect ID for that effect.
@@ -40,6 +41,9 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 - Duplicate a scene: long press on the scene you want to duplicate > Add Scene. The scene will be duplicated.
 - You can use Encoder 2 to switch scenes. Go to Settings > ENC 2 Press > Scene.
 - NOTE: once you create a scene, your effects chain will be fixed (you cannot add, delete, move effects). To edit your chain again, delete S2/S3/S4/S5 first.
+
+## Presets
+- Duplicate Preset: long press save, rotate Encoder 1 to select new location, press Encoder 1
 
 ## Installing new effects (RPK) & Web Manager
 - Install a new RPK effect to your device using the Livtra Creator Lab website.
