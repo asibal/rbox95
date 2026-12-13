@@ -3,9 +3,10 @@
 RBOX95 is a Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK and factory effects: NAM, cab, compressor, EQ, delay, reverb, etc. Main features: gapless scenes, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
 
 ## Main Features
-- Up to 8 effects in chain (or until the CPU can handle it)
+- Up to 8 effects in chain (or until CPU is maxed out)
 - Includes factory effects (gate, compressor, resona, NAM, cab)
 - 4 additional Micro effects that need to be installed separately: Micro Delay, Micro Reverb, Micro EQ, Micro Gain.
+- Can run Resona Capture + NAM A2 Lite Native + IR Cab on a single chain
 - Supports RPK effects from Livtra Creator Lab
 - 12 presets + 5 scenes per preset
 - Gapless switching within scenes
