@@ -39,6 +39,69 @@ static uint16_t g_ent_len[CS_DIR_ENTRIES_MAX];
 static uint32_t g_ent_crc[CS_DIR_ENTRIES_MAX];
 static uint8_t g_ent_state[CS_DIR_ENTRIES_MAX]; /* 0 empty, 1 used */
 
+/* ---- stepped store writes ------------------------------------------------------
+ *
+ * One app_store_write takes ~100 ms on the device (a power-safe flash
+ * sector rewrite), but an event/frame call may use only 200 ms of CPU:
+ * a preset save written synchronously in the caller's event (payload +
+ * directory + settings = 3 writes) therefore stops the App with
+ * "event stopped: time limit" — the App Crashed screen on SAVE.
+ *
+ * Every cs_save_* below instead validates and serializes synchronously,
+ * queues the record, and cs_pump() (driven by a periodic timer event in
+ * chain.c) performs ONE write step per call. Write order is unchanged
+ * (payloads first, directory last as the commit point), only spread
+ * across events. The RAM directory is committed only after the queued
+ * directory write lands, so loads during a job keep reading the pre-job
+ * flash state, whose record CRCs reject any torn in-place payload.
+ * Flash write failures are logged and the transaction dropped (the
+ * on-flash directory still matches RAM); all validation errors
+ * (ERR_ARG/ERR_FULL) are still returned synchronously at queue time. */
+#define CS_TXN_QUEUE 4
+
+enum { TXN_FREE = 0, TXN_SLOT, TXN_SETTINGS };
+enum { PH_PREP = 0, PH_PAYLOAD, PH_DIR, PH_SETTINGS };
+
+typedef struct {
+    uint8_t kind; /* TXN_* */
+    uint8_t phase; /* PH_* */
+    int idx; /* TXN_SLOT: directory entry */
+    uint32_t len; /* TXN_SLOT: serialized record length */
+    uint8_t rec[CS_RECORD_BUF];
+    uint8_t settings[CS_SETTINGS_BYTES];
+    uint32_t dest; /* payload write offset (compaction base) */
+    uint32_t img_len; /* compaction image length; 0 = single payload write */
+    uint32_t img_pos; /* compaction bytes written so far */
+    /* Pending directory, committed to g_ent_* once PH_DIR lands. */
+    uint16_t p_off[CS_DIR_ENTRIES_MAX];
+    uint16_t p_len[CS_DIR_ENTRIES_MAX];
+    uint32_t p_crc[CS_DIR_ENTRIES_MAX];
+    uint8_t p_state[CS_DIR_ENTRIES_MAX];
+    int p_entries;
+    uint32_t p_payload;
+} cs_txn_t;
+
+static cs_txn_t g_txns[CS_TXN_QUEUE];
+static int g_txn_count; /* g_txns[0..g_txn_count-1] valid; [0] is current */
+
+bool cs_store_busy(void)
+{
+    return g_txn_count > 0;
+}
+
+static void cs_log_fail(const char *what, int rc)
+{
+    char line[64];
+
+    if (P) {
+        snprintf(line, sizeof(line), "store: %s failed (%d)", what, rc);
+        P->log(line);
+    }
+}
+
+static cs_txn_t *txn_enqueue_slot(int idx);
+static bool txn_enqueue_settings(const uint8_t *image);
+
 /* ---- little-endian helpers ----------------------------------------------------- */
 
 static void put16(uint8_t *b, uint32_t off, uint16_t v)
@@ -114,25 +177,37 @@ static uint32_t payload_end(void)
     return end;
 }
 
-static int write_directory(void)
+static uint32_t build_directory_image(const uint16_t *off, const uint16_t *len,
+                                      const uint32_t *crc, const uint8_t *state,
+                                      int entries)
 {
-    uint32_t dir_bytes = CS_DIR_HDR + (uint32_t)g_entries * CS_ENTRY_BYTES;
+    uint32_t dir_bytes = CS_DIR_HDR + (uint32_t)entries * CS_ENTRY_BYTES;
 
     memset(g_dirimage, 0, sizeof(g_dirimage));
     put32(g_dirimage, 0U, CS_DIR_MAGIC);
     g_dirimage[4] = CS_FORMAT_VERSION;
-    g_dirimage[5] = (uint8_t)g_entries;
-    for (int i = 0; i < g_entries; ++i) {
+    g_dirimage[5] = (uint8_t)entries;
+    for (int i = 0; i < entries; ++i) {
         uint32_t o = CS_DIR_HDR + (uint32_t)i * CS_ENTRY_BYTES;
 
-        put16(g_dirimage, o, g_ent_off[i]);
-        put16(g_dirimage, o + 2U, g_ent_len[i]);
-        put32(g_dirimage, o + 4U, g_ent_crc[i]);
-        g_dirimage[o + 8U] = g_ent_state[i];
+        put16(g_dirimage, o, off[i]);
+        put16(g_dirimage, o + 2U, len[i]);
+        put32(g_dirimage, o + 4U, crc[i]);
+        g_dirimage[o + 8U] = state[i];
         g_dirimage[o + 9U] = CS_FORMAT_VERSION;
     }
     put32(g_dirimage, 12U, crc32_bytes(g_dirimage + CS_DIR_HDR,
-                                       (uint32_t)g_entries * CS_ENTRY_BYTES));
+                                       (uint32_t)entries * CS_ENTRY_BYTES));
+    return dir_bytes;
+}
+
+/* Synchronous directory write, for cs_init only (init has a 2 s budget,
+ * and a blank-store init writes exactly this one record). */
+static int write_directory(void)
+{
+    uint32_t dir_bytes = build_directory_image(g_ent_off, g_ent_len, g_ent_crc,
+                                               g_ent_state, g_entries);
+
     return P->app_store_write(CS_DIR_OFFSET, g_dirimage, dir_bytes);
 }
 
@@ -160,6 +235,9 @@ void cs_init(const resona_platform *platform)
     g_entries = 0;
     g_payload = payload_start_for((int)CS_DIR_ENTRIES_MAX);
     directory_clear();
+    memset(g_txns, 0, sizeof(g_txns));
+    g_txn_count = 0; /* (re-)init drops any queued writes: RAM state is
+                      * reloaded from flash below */
     if (g_store_size < CS_DIR_OFFSET + CS_DIR_HDR + CS_ENTRY_BYTES + 128U) {
         return;
     }
@@ -346,59 +424,121 @@ int cs_save_settings(const cs_settings_t *in)
     put32(buf, 17U, in->solo_entry);
     buf[21] = in->solo_has_snapshot;
     put32(buf, 124U, crc32_bytes(buf, 124U));
-    return P->app_store_write(0U, buf, sizeof(buf));
+    /* Queued, not written here: the caller may already have a slot save
+     * in flight in this same event (save_current_preset), and batching
+     * the writes would exceed the 200 ms event budget (see CS_TXN_*). */
+    return txn_enqueue_settings(buf) ? RESONA_OK : RESONA_ERR_BUSY;
 }
 
 /* ---- generic blob placement (preset slots and the catalog entry) --------------- */
 
-/* Compact: rewrite all payloads back-to-back, then the directory. The
- * target record is copied into the image first (it may live in the same
- * scratch buffer the other reads use). The image is placed past the
- * current payload end when it fits there (so a failed/cut compaction
- * leaves every live payload untouched and the old directory valid);
- * only a nearly-full store falls back to rewriting in place at
- * payload_base, whose power-cut window is then the old behaviour. */
-static int save_compacted(int target, const uint8_t *rec, uint32_t rec_len,
-                          int entries_total, uint32_t payload_base)
+/* Placement is decided when a queued slot transaction starts executing
+ * (PH_PREP in cs_pump), against the directory state left by earlier
+ * transactions: overwrite in place when that entry's record fits,
+ * append at the payload end when there is room, else compact. The
+ * target record lives in the transaction, so compaction preparation
+ * (reads into the g_tx scratch, image in g_compact) cannot clobber it. */
+
+static void txn_pop(void)
 {
-    uint16_t off[CS_DIR_ENTRIES_MAX];
-    uint16_t len[CS_DIR_ENTRIES_MAX];
-    uint32_t crc[CS_DIR_ENTRIES_MAX];
-    uint16_t s_off[CS_DIR_ENTRIES_MAX];
-    uint16_t s_len[CS_DIR_ENTRIES_MAX];
-    uint32_t s_crc[CS_DIR_ENTRIES_MAX];
-    uint8_t s_state[CS_DIR_ENTRIES_MAX];
-    int s_entries, s_slots;
-    uint32_t s_payload;
+    if (g_txn_count > 1) {
+        memmove(&g_txns[0], &g_txns[1],
+                (size_t)(g_txn_count - 1) * sizeof(g_txns[0]));
+    }
+    if (g_txn_count > 0) {
+        --g_txn_count;
+        memset(&g_txns[g_txn_count], 0, sizeof(g_txns[0]));
+    }
+}
+
+static cs_txn_t *txn_enqueue_slot(int idx)
+{
+    /* Coalesce into an already-queued (not yet executing) save of the
+     * same entry: the newest record wins, the older one never lands. */
+    for (int i = 1; i < g_txn_count; ++i) {
+        if (g_txns[i].kind == TXN_SLOT && g_txns[i].idx == idx) {
+            return &g_txns[i];
+        }
+    }
+    if (g_txn_count >= CS_TXN_QUEUE) {
+        return NULL;
+    }
+    cs_txn_t *t = &g_txns[g_txn_count++];
+
+    memset(t, 0, sizeof(*t));
+    t->kind = TXN_SLOT;
+    t->phase = PH_PREP;
+    t->idx = idx;
+    return t;
+}
+
+static bool txn_enqueue_settings(const uint8_t *image)
+{
+    /* Settings images are full snapshots: keep only the newest pending
+     * one (an executing settings transaction has not written yet — its
+     * single write is atomic within one pump call). */
+    for (int i = 0; i < g_txn_count; ++i) {
+        if (g_txns[i].kind == TXN_SETTINGS) {
+            memcpy(g_txns[i].settings, image, CS_SETTINGS_BYTES);
+            return true;
+        }
+    }
+    if (g_txn_count >= CS_TXN_QUEUE) {
+        return false;
+    }
+    cs_txn_t *t = &g_txns[g_txn_count++];
+
+    memset(t, 0, sizeof(*t));
+    t->kind = TXN_SETTINGS;
+    t->phase = PH_SETTINGS;
+    memcpy(t->settings, image, CS_SETTINGS_BYTES);
+    return true;
+}
+
+/* Compact: rewrite all payloads back-to-back into g_compact, then (in
+ * later pump steps) write the image and the directory. The image is
+ * placed past the current payload end when it fits there (so a failed/
+ * cut compaction leaves every live payload untouched and the old
+ * directory valid); only a nearly-full store falls back to rewriting
+ * in place at payload_base, whose power-cut window is then the old
+ * behaviour. Preparation failure is logged; the caller was already
+ * told the save was queued, and no flash byte has been written yet. */
+static bool txn_prep_compact(cs_txn_t *t, int entries_total,
+                             uint32_t payload_base)
+{
     uint32_t img = 0U;
     uint32_t dest;
-    int rc;
+    int target = t->idx;
 
-    memset(off, 0, sizeof(off));
-    memset(len, 0, sizeof(len));
-    memset(crc, 0, sizeof(crc));
-    if (rec_len > CS_RECORD_BUF || rec_len > sizeof(g_compact)) {
-        return RESONA_ERR_FULL;
+    memset(t->p_off, 0, sizeof(t->p_off));
+    memset(t->p_len, 0, sizeof(t->p_len));
+    memset(t->p_crc, 0, sizeof(t->p_crc));
+    memset(t->p_state, 0, sizeof(t->p_state));
+    if (t->len > CS_RECORD_BUF || t->len > sizeof(g_compact)) {
+        cs_log_fail("compact (record too large)", RESONA_ERR_FULL);
+        return false;
     }
-    memcpy(g_compact + img, rec, rec_len);
-    off[target] = (uint16_t)img; /* relative until dest is chosen */
-    len[target] = (uint16_t)rec_len;
-    crc[target] = crc32_bytes(g_compact + img, rec_len - 4U);
-    img += rec_len;
+    memcpy(g_compact + img, t->rec, t->len);
+    t->p_off[target] = (uint16_t)img; /* relative until dest is chosen */
+    t->p_len[target] = (uint16_t)t->len;
+    t->p_crc[target] = crc32_bytes(g_compact + img, t->len - 4U);
+    img += t->len;
     for (int i = 0; i < entries_total; ++i) {
         if (i == target || i >= g_entries || g_ent_state[i] != 1U) {
             continue;
         }
         if (P->app_store_read(g_ent_off[i], g_tx, g_ent_len[i]) != RESONA_OK) {
-            return RESONA_ERR_STORAGE;
+            cs_log_fail("compact (read)", RESONA_ERR_STORAGE);
+            return false;
         }
         if (img + g_ent_len[i] > sizeof(g_compact)) {
-            return RESONA_ERR_FULL;
+            cs_log_fail("compact (image full)", RESONA_ERR_FULL);
+            return false;
         }
         memcpy(g_compact + img, g_tx, g_ent_len[i]);
-        off[i] = (uint16_t)img;
-        len[i] = g_ent_len[i];
-        crc[i] = crc32_bytes(g_compact + img, g_ent_len[i] - 4U);
+        t->p_off[i] = (uint16_t)img;
+        t->p_len[i] = g_ent_len[i];
+        t->p_crc[i] = crc32_bytes(g_compact + img, g_ent_len[i] - 4U);
         img += g_ent_len[i];
     }
     dest = payload_end();
@@ -409,108 +549,147 @@ static int save_compacted(int target, const uint8_t *rec, uint32_t rec_len,
         dest = payload_base;
     }
     if (dest + img > g_store_size) {
-        return RESONA_ERR_FULL; /* nothing written yet */
+        cs_log_fail("compact (store full)", RESONA_ERR_FULL);
+        return false;
     }
     for (int i = 0; i < entries_total; ++i) {
-        if (len[i] != 0U) {
-            off[i] = (uint16_t)(dest + off[i]);
+        if (t->p_len[i] != 0U) {
+            t->p_off[i] = (uint16_t)(dest + t->p_off[i]);
         }
+        t->p_state[i] = t->p_len[i] != 0U ? 1U : 0U;
     }
-    for (uint32_t o = 0U; o < img; o += CS_WRITE_CHUNK) {
-        uint32_t n = img - o > CS_WRITE_CHUNK ? CS_WRITE_CHUNK : img - o;
-
-        rc = P->app_store_write(dest + o, g_compact + o, n);
-        if (rc != RESONA_OK) {
-            return rc; /* RAM directory untouched; flash directory still old */
-        }
-    }
-    memcpy(s_off, g_ent_off, sizeof(s_off));
-    memcpy(s_len, g_ent_len, sizeof(s_len));
-    memcpy(s_crc, g_ent_crc, sizeof(s_crc));
-    memcpy(s_state, g_ent_state, sizeof(s_state));
-    s_entries = g_entries;
-    s_slots = g_slots;
-    s_payload = g_payload;
-    for (int i = 0; i < entries_total; ++i) {
-        g_ent_off[i] = off[i];
-        g_ent_len[i] = len[i];
-        g_ent_crc[i] = crc[i];
-        g_ent_state[i] = len[i] != 0U ? 1U : 0U;
-    }
-    g_entries = entries_total;
-    g_payload = payload_base;
-    if (g_slots > g_entries) {
-        g_slots = g_entries;
-    }
-    rc = write_directory();
-    if (rc != RESONA_OK) {
-        /* Roll the RAM directory back so it matches the on-flash one. */
-        memcpy(g_ent_off, s_off, sizeof(s_off));
-        memcpy(g_ent_len, s_len, sizeof(s_len));
-        memcpy(g_ent_crc, s_crc, sizeof(s_crc));
-        memcpy(g_ent_state, s_state, sizeof(s_state));
-        g_entries = s_entries;
-        g_slots = s_slots;
-        g_payload = s_payload;
-    }
-    return rc;
+    t->p_entries = entries_total;
+    t->p_payload = payload_base;
+    t->dest = dest;
+    t->img_len = img;
+    t->img_pos = 0U;
+    t->phase = PH_PAYLOAD;
+    return true;
 }
 
-/* Place rec (in g_tx) at directory entry idx and commit via the directory. */
-static int save_blob(int idx, uint32_t len)
+static bool txn_prep(cs_txn_t *t)
 {
-    uint32_t crc = crc32_bytes(g_tx, len - 4U); /* matches the record's crc field */
-    int rc;
+    int idx = t->idx;
 
     if (idx >= g_entries) {
         /* First save at a new directory entry (the catalog on a 12-entry
          * store, the solo snapshot afterwards): expand the directory to
          * the maximum by compacting payloads to the new base. */
-        return save_compacted(idx, g_tx, len, (int)CS_DIR_ENTRIES_MAX,
-                              payload_start_for((int)CS_DIR_ENTRIES_MAX));
+        return txn_prep_compact(t, (int)CS_DIR_ENTRIES_MAX,
+                                payload_start_for((int)CS_DIR_ENTRIES_MAX));
     }
-    if (g_ent_state[idx] == 1U && len <= g_ent_len[idx]) {
-        uint16_t s_len = g_ent_len[idx];
-        uint32_t s_crc = g_ent_crc[idx];
-
-        rc = P->app_store_write(g_ent_off[idx], g_tx, len);
-        if (rc != RESONA_OK) {
-            return rc;
-        }
-        g_ent_len[idx] = (uint16_t)len;
-        g_ent_crc[idx] = crc;
-        rc = write_directory();
-        if (rc != RESONA_OK) {
-            g_ent_len[idx] = s_len;
-            g_ent_crc[idx] = s_crc;
-        }
-        return rc;
+    /* Pending directory starts as a copy of the live one; only the
+     * target entry changes, and RAM is committed at PH_DIR. */
+    memcpy(t->p_off, g_ent_off, sizeof(t->p_off));
+    memcpy(t->p_len, g_ent_len, sizeof(t->p_len));
+    memcpy(t->p_crc, g_ent_crc, sizeof(t->p_crc));
+    memcpy(t->p_state, g_ent_state, sizeof(t->p_state));
+    t->p_entries = g_entries;
+    t->p_payload = g_payload;
+    if (g_ent_state[idx] == 1U && t->len <= g_ent_len[idx]) {
+        t->p_len[idx] = (uint16_t)t->len;
+        t->p_crc[idx] = crc32_bytes(t->rec, t->len - 4U);
+        t->dest = g_ent_off[idx];
+        t->img_len = 0U;
+        t->phase = PH_PAYLOAD;
+        return true;
     }
-    if (payload_end() + len <= g_store_size) {
+    if (payload_end() + t->len <= g_store_size) {
         uint32_t off = payload_end();
-        uint16_t s_off = g_ent_off[idx];
-        uint16_t s_len = g_ent_len[idx];
-        uint32_t s_crc = g_ent_crc[idx];
-        uint8_t s_state = g_ent_state[idx];
 
-        rc = P->app_store_write(off, g_tx, len);
-        if (rc != RESONA_OK) {
-            return rc;
-        }
-        g_ent_off[idx] = (uint16_t)off;
-        g_ent_len[idx] = (uint16_t)len;
-        g_ent_crc[idx] = crc;
-        g_ent_state[idx] = 1U;
-        rc = write_directory();
-        if (rc != RESONA_OK) {
-            g_ent_off[idx] = s_off;
-            g_ent_len[idx] = s_len;
-            g_ent_crc[idx] = s_crc;
-            g_ent_state[idx] = s_state;
-        }
-        return rc;
+        t->p_off[idx] = (uint16_t)off;
+        t->p_len[idx] = (uint16_t)t->len;
+        t->p_crc[idx] = crc32_bytes(t->rec, t->len - 4U);
+        t->p_state[idx] = 1U;
+        t->dest = off;
+        t->img_len = 0U;
+        t->phase = PH_PAYLOAD;
+        return true;
     }
-    return save_compacted(idx, g_tx, len, g_entries, g_payload);
+    return txn_prep_compact(t, g_entries, g_payload);
+}
+
+/* Perform ONE store-write step for the oldest queued transaction.
+ * Called from chain.c's periodic timer event: each call is its own
+ * event, so a single ~100 ms flash write stays well inside the 200 ms
+ * event budget. No-op when the queue is empty. */
+void cs_pump(void)
+{
+    cs_txn_t *t;
+    int rc;
+
+    if (!P || g_txn_count == 0) {
+        return;
+    }
+    t = &g_txns[0];
+    if (t->kind == TXN_SETTINGS) {
+        rc = P->app_store_write(0U, t->settings, CS_SETTINGS_BYTES);
+        if (rc != RESONA_OK) {
+            cs_log_fail("settings write", rc);
+        }
+        txn_pop();
+        return;
+    }
+    switch (t->phase) {
+    case PH_PREP:
+        if (!txn_prep(t)) { /* failure already logged */
+            txn_pop();
+        }
+        break;
+    case PH_PAYLOAD:
+        if (t->img_len != 0U) {
+            uint32_t left = t->img_len - t->img_pos;
+            uint32_t n = left > CS_WRITE_CHUNK ? CS_WRITE_CHUNK : left;
+
+            rc = P->app_store_write(t->dest + t->img_pos,
+                                    g_compact + t->img_pos, n);
+            if (rc != RESONA_OK) {
+                cs_log_fail("payload write", rc);
+                txn_pop();
+                break;
+            }
+            t->img_pos += n;
+            if (t->img_pos >= t->img_len) {
+                t->phase = PH_DIR;
+            }
+        } else {
+            rc = P->app_store_write(t->dest, t->rec, t->len);
+            if (rc != RESONA_OK) {
+                cs_log_fail("payload write", rc);
+                txn_pop();
+                break;
+            }
+            t->phase = PH_DIR;
+        }
+        break;
+    case PH_DIR: {
+        uint32_t dir_bytes = build_directory_image(t->p_off, t->p_len,
+                                                   t->p_crc, t->p_state,
+                                                   t->p_entries);
+
+        rc = P->app_store_write(CS_DIR_OFFSET, g_dirimage, dir_bytes);
+        if (rc != RESONA_OK) {
+            cs_log_fail("directory write", rc);
+            txn_pop();
+            break;
+        }
+        /* Commit point: RAM now matches the on-flash directory. */
+        memcpy(g_ent_off, t->p_off, sizeof(g_ent_off));
+        memcpy(g_ent_len, t->p_len, sizeof(g_ent_len));
+        memcpy(g_ent_crc, t->p_crc, sizeof(g_ent_crc));
+        memcpy(g_ent_state, t->p_state, sizeof(g_ent_state));
+        g_entries = t->p_entries;
+        g_payload = t->p_payload;
+        if (g_slots > g_entries) {
+            g_slots = g_entries;
+        }
+        txn_pop();
+        break;
+    }
+    default:
+        txn_pop();
+        break;
+    }
 }
 
 /* ---- preset slot records ------------------------------------------------------- */
@@ -921,7 +1100,16 @@ int cs_save_slot(int slot, const cs_slot_t *in)
     if (!serialize_slot(in, g_tx, sizeof(g_tx), &len)) {
         return RESONA_ERR_FULL;
     }
-    return save_blob(slot, len);
+    {
+        cs_txn_t *t = txn_enqueue_slot(slot);
+
+        if (!t) {
+            return RESONA_ERR_BUSY;
+        }
+        memcpy(t->rec, g_tx, len);
+        t->len = len;
+    }
+    return RESONA_OK;
 }
 
 /* ---- solo snapshot (saved before a reboot-solo launch, applied once on
@@ -937,7 +1125,16 @@ int cs_save_snapshot(const cs_slot_t *in)
     if (!serialize_slot(in, g_tx, sizeof(g_tx), &len)) {
         return RESONA_ERR_FULL;
     }
-    return save_blob((int)CS_SNAPSHOT_IDX, len);
+    {
+        cs_txn_t *t = txn_enqueue_slot((int)CS_SNAPSHOT_IDX);
+
+        if (!t) {
+            return RESONA_ERR_BUSY;
+        }
+        memcpy(t->rec, g_tx, len);
+        t->len = len;
+    }
+    return RESONA_OK;
 }
 
 bool cs_load_snapshot(cs_slot_t *out)
@@ -1100,5 +1297,14 @@ int cs_save_user_catalog(const cs_catalog_entry_t *entries, int count)
         pos += il;
     }
     put32(g_tx, pos, crc32_bytes(g_tx, pos));
-    return save_blob((int)CS_CATALOG_IDX, pos + 4U);
+    {
+        cs_txn_t *t = txn_enqueue_slot((int)CS_CATALOG_IDX);
+
+        if (!t) {
+            return RESONA_ERR_BUSY;
+        }
+        memcpy(t->rec, g_tx, pos + 4U);
+        t->len = pos + 4U;
+    }
+    return RESONA_OK;
 }

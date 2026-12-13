@@ -16,7 +16,12 @@ milestone status: `PROGRESS.md`.
   over `effects_graph_set`. Bypass is an App route (`Guitar → Output`), not a platform setting.
 - `src/chain_store.c` / `.h` — App-owned settings + preset slots in `app_store` (magic,
   version, CRC32; parameters quantized to uint16 in `[min,max]`). 64 B settings + 4 slots of
-  860 B fit the 4 KiB store; the slot count is derived from `app_store_size()`.
+  860 B fit the 4 KiB store; the slot count is derived from `app_store_size()`. Flash writes
+  are stepped: `cs_save_*` validate/serialize and queue, `cs_pump()` does one
+  `app_store_write` per `TIMER_STORE` tick in `chain.c`. One device write takes ~100 ms and
+  the event budget is 200 ms, so writing payload+directory+settings synchronously in the
+  SAVE event crashes the App ("event stopped: time limit") — never batch store writes in
+  an event/frame again. Reboots after a save go through `reboot_when_store_idle()`.
 - `src/renderer.c` / `.h` — pixel UI (320×172 RGB565), pedal art in
   `src/generated/box_ui_pedal_assets.inc`. Header has a fourth item, SAVE (`BOX_UI_MAIN_SAVE`);
   the last tile is the dashed `+` ADD tile (`BOX_UI_MAX_EFFECTS` 9 = 8 pedals + ADD).

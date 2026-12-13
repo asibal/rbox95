@@ -196,6 +196,13 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.69
+
+- Fixed the app crashing ("App Crashed") when saving a preset — especially the first
+  save after a fresh install. Preset saves are now written to storage in steps in the
+  background; the screen shows **PRESET SAVED** as before and the preset is stored a
+  moment later. Saved presets and settings are unchanged in format.
+
 ### 0.2.68
 
 - The app name is now **RBOX95** (was `rbox95`). The app ID (`org.tonio.rbox95`) is

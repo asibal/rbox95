@@ -37,6 +37,7 @@
 #define LED_PULSE_MS 350U
 #define LED_BYPASS_FLASH_MS 200U
 #define TIMER_POLL 1U
+#define TIMER_STORE 2U /* stepped app-store writes (one flash write per tick) */
 #define PACK_MAX 37U /* catalog entries: 5 factory engines + up to 32 installed packs */
 #define TOAST_MS 2500U
 
@@ -2363,12 +2364,25 @@ static void solo_exit(void)
  * the pack draws its own screen. Exiting (Encoder 1 long-press) clears
  * the flag and reboots; the normal init applies the snapshot once. */
 
+/* App-store writes are stepped across timer events (see chain_store.c),
+ * so a reboot requested right after saving must wait until the queue
+ * drains or the just-written snapshot/settings are lost. */
+static bool g_reboot_after_store;
+
+static void reboot_when_store_idle(void)
+{
+    if (!cs_store_busy()) {
+        P->reboot(); /* does not return on the device */
+    }
+    g_reboot_after_store = true;
+}
+
 static void solo_reboot_exit(void)
 {
     g_solo_cfg_active = false;
     store_save_settings();
     P->log("solo: returning to rbox95");
-    P->reboot(); /* does not return on the device */
+    reboot_when_store_idle(); /* does not return on the device once idle */
 }
 
 static void solo_reboot_enter(const pack_item_t *it)
@@ -2403,7 +2417,9 @@ static void solo_reboot_enter(const pack_item_t *it)
     g_solo_cfg_entry = it->entry;
     store_save_settings();
     P->log("solo: rebooting into pack");
-    P->reboot(); /* does not return on the device */
+    /* The snapshot + settings writes above are queued; rebooting now
+     * would lose them, so TIMER_STORE drains the queue first. */
+    reboot_when_store_idle(); /* does not return on the device once idle */
 }
 
 /* Boot-time solo entry: validate the pack still exists, then set it as
@@ -3342,7 +3358,7 @@ static void primary_action(void)
                 g_restart_confirm = true;
             } else {
                 store_save_settings();
-                P->reboot(); /* does not return on the device */
+                reboot_when_store_idle(); /* reboots once the write lands */
                 show_toast("REBOOT REQUESTED");
             }
         } else if (g_settings_selected != SETTING_FIRMWARE &&
@@ -4073,6 +4089,9 @@ static int app_init(void *state, const resona_platform *platform)
     cg_init(P);
     cs_init(P);
     store_load_settings();
+    /* Stepped store writes run from this timer (started before the solo
+     * branch: solo_mode_begin's failure paths also save settings). */
+    (void)P->timer_start(TIMER_STORE, 20U, 0U);
     if (g_solo_cfg_active && solo_mode_begin()) {
         /* Reboot-solo: the picked pack plays as the preset and draws its
          * own screen. The graph is never taken (effects_begin skipped). */
@@ -5055,6 +5074,13 @@ static void wx_handle(const resona_app_event *ev)
             status = WX_ST_ARG;
             break;
         }
+        if (cs_store_busy()) {
+            /* A stepped save is writing the store: a raw page under it
+             * would be overwritten (or tear its directory commit).
+             * The editor should retry once the save lands. */
+            status = WX_ST_FAILED;
+            break;
+        }
         if (P->app_store_write(off, chunk, len) != RESONA_OK) {
             status = WX_ST_FAILED;
         } else {
@@ -5212,6 +5238,17 @@ static void midi_control_handle(const resona_app_event *ev)
 static void app_event(void *state, const resona_app_event *ev)
 {
     (void)state;
+    if (ev->kind == RESONA_APP_EV_TIMER && ev->u.timer.id == TIMER_STORE) {
+        /* One stepped flash write per tick; runs even in solo/tuner
+         * modes (store writes touch no chain state). A deferred reboot
+         * fires as soon as the queue has drained. */
+        cs_pump();
+        if (g_reboot_after_store && !cs_store_busy()) {
+            g_reboot_after_store = false;
+            P->reboot(); /* does not return on the device */
+        }
+        return;
+    }
     if (g_solo_mode) {
         /* Preset-chain solo: the pack owns both encoders (except Encoder 1
          * long-press, which reboots back to rbox95, as on the factory App). */

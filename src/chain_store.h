@@ -101,6 +101,15 @@ typedef struct {
 
 void cs_init(const resona_platform *platform);
 int cs_slot_count(void);
+/* Stepped flash writes: one app_store_write takes ~100 ms on the device
+ * and an event may use 200 ms, so cs_save_* only validate, serialize and
+ * queue; chain.c drives cs_pump() from a periodic timer event, one
+ * write step per call. cs_store_busy() is true while writes are queued
+ * or in flight (reboot-after-save and raw store-page writes must wait
+ * for it to go false). Validation errors (ERR_ARG/ERR_FULL/ERR_BUSY)
+ * are still returned synchronously by the cs_save_* calls. */
+bool cs_store_busy(void);
+void cs_pump(void);
 bool cs_load_settings(cs_settings_t *out);
 int cs_save_settings(const cs_settings_t *in);
 bool cs_load_slot(int slot, cs_slot_t *out);
