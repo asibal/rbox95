@@ -46,7 +46,6 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 - After installing, download the package file (RPK file).
 - Restart the device using Settings > Restart Device.
 - Go to the [RBOX95 Web Manager](https://asibal.github.io/rbox95/web/), connect your device, upload the effect RPK file (or type the effect ID manually if you know it), then match it with the effect on your device, then click Save.
-- Restart the device using Settings > Restart Device.
 - You can now add the new effect to your chain.
 - You can also use the Web Manager to backup/restore your data.
 
