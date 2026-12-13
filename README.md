@@ -19,7 +19,7 @@ RBOX95 is a Resona "Box App" that adds a multi effects chain with 8 slots. Suppo
 - Micro EQ
 - Micro Gain
 
-These are lightweight effects that use minimal CPU. It will allow you to use a complete chain without hitting the DSP limit.
+After installing the micro effects, restart the device (Settings > Restart Device). These micro effects uses minimal CPU. It will allow you to use a complete chain without hitting the DSP limit.
 
 ## Controls
 - Controls are the same as the factory effect chain.
