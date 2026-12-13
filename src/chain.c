@@ -1,5 +1,5 @@
 /*
- * RBOX95: a customizable factory-style effect chain Box App (GPL-3.0 licensed).
+ * rbox95: a customizable factory-style effect chain Box App (GPL-3.0 licensed).
  *
  * The App owns the audio graph. The chain starts empty; effects are added from the ADD EFFECT
  * page (up to CG_MAX_FX): the five factory engines (Gate, Comp, Resona/AMP, NAM, Cab, each at
@@ -2367,7 +2367,7 @@ static void solo_reboot_exit(void)
 {
     g_solo_cfg_active = false;
     store_save_settings();
-    P->log("solo: returning to RBOX95");
+    P->log("solo: returning to rbox95");
     P->reboot(); /* does not return on the device */
 }
 
@@ -4090,7 +4090,7 @@ static int app_init(void *state, const resona_platform *platform)
     g_preset_slot = active;
     int rc = P->effects_begin();
     if (rc != RESONA_OK) {
-        snprintf(line, sizeof(line), "RBOX95: effects_begin failed (%d)", rc);
+        snprintf(line, sizeof(line), "rbox95: effects_begin failed (%d)", rc);
         P->log(line);
         return rc;
     }
@@ -4142,7 +4142,7 @@ static int app_init(void *state, const resona_platform *platform)
     sync_platform();
     sync_input_policy();
     (void)P->timer_start(TIMER_POLL, 500U, 0U);
-    P->log("RBOX95: ready");
+    P->log("rbox95: ready");
     g_dirty = true;
     render_ui();
     return 0;
@@ -4151,9 +4151,9 @@ static int app_init(void *state, const resona_platform *platform)
 /* ---- web editor SysEx ------------------------------------------------------------
  *
  * The platform management channel (F0 7D 4E 43 ...) belongs to the firmware and
- * never reaches the app, so the Resona Box Web Editor cannot drive RBOX95: it edits
+ * never reaches the app, so the Resona Box Web Editor cannot drive rbox95: it edits
  * the platform preset bank (50 slots, five factory blocks), which is suspended
- * while this app owns the audio graph. editor/index.html therefore speaks RBOX95's
+ * while this app owns the audio graph. editor/index.html therefore speaks rbox95's
  * own protocol on a different header. Full spec in DEVELOPING.md.
  *
  * Frame: F0 7D 42 33 CMD SEQ args... F7                 (request, CMD < 0x40)
@@ -4423,7 +4423,7 @@ static void wx_handle(const resona_app_event *ev)
 
     if (!d || len < 7U || d[0] != 0xF0U || d[1] != 0x7DU || d[2] != 0x42U ||
         d[3] != 0x33U || d[len - 1U] != 0xF7U) {
-        return; /* not RBOX95's protocol (reserved/native traffic is not ours) */
+        return; /* not rbox95's protocol (reserved/native traffic is not ours) */
     }
     cmd = d[4];
     if (cmd >= 0x40U) {
@@ -5214,7 +5214,7 @@ static void app_event(void *state, const resona_app_event *ev)
     (void)state;
     if (g_solo_mode) {
         /* Preset-chain solo: the pack owns both encoders (except Encoder 1
-         * long-press, which reboots back to RBOX95, as on the factory App). */
+         * long-press, which reboots back to rbox95, as on the factory App). */
         if (ev->kind == RESONA_APP_EV_INPUT) {
             if (ev->u.input.input == RESONA_INPUT_SELECTOR &&
                 ev->u.input.kind == RESONA_EVENT_LONG) {
