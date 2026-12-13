@@ -41,10 +41,10 @@ the new graph before destroying a removed instance, roll the array back on rebui
 Listing installed RPKs by their reverse-DNS pack ID needs `resona_platform.entry_pack_id`, a
 tail-extension added after `effects_status` in SDK 1.1.0 (`RESONA_PLATFORM_VERSION` stays 1).
 `cg_has_entry_pack_id()` checks `P->size` before touching the tail pointer; on older firmware
-the App falls back to a compiled catalog of the supported workspace pack IDs (Gain
-`org.tonio.gain`, EQ `org.tonio.eq`, Delay `org.tonio.delay` and Reverb `org.tonio.reverb`,
-from the gain1, eq1, delay1 and reverb_freeverb projects) matched by entry name, and marks
-anything else `ID ?`.
+the App falls back to a compiled catalog of the supported workspace pack IDs (Micro Gain
+`org.tonio.gain`, Micro EQ `org.tonio.eq`, Micro Delay `org.tonio.delay` and Micro Reverb
+`org.tonio.reverb`, from the gain1, eq1, delay1 and reverb_freeverb projects) matched by
+entry name, and marks anything else `ID ?`.
 
 The 1.1.0 SDK is installed in the shared cache from a working copy
 (`…/T/opencode/resona-sdk-1.1.0`, hash in `resona.sdk.lock`). **Do not run bare

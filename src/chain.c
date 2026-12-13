@@ -1823,18 +1823,18 @@ static void fallback_pack_id(pack_item_t *it)
 {
     /* Firmware older than entry_pack_id: the entry list carries only display
      * names, so resolve through a compiled catalog of the supported pack IDs
-     * (Gain, EQ, Delay and Reverb from the gain1, eq1, delay1 and
-     * reverb_freeverb projects), then accept a raw entry name that is itself
-     * a reverse-DNS ID. Anything else stays ID ? until the firmware provides
-     * entry_pack_id(). */
+     * (Micro Gain, Micro EQ, Micro Delay and Micro Reverb from the gain1,
+     * eq1, delay1 and reverb_freeverb projects), then accept a raw entry
+     * name that is itself a reverse-DNS ID. Anything else stays ID ? until
+     * the firmware provides entry_pack_id(). */
     static const struct {
         const char *name;
         const char *id;
     } catalog[] = {
-        {"gain", "org.tonio.gain"}, /* simple gain in the gain1 project */
-        {"eq", "org.tonio.eq"}, /* five-band EQ with a reverb tail, in the eq1 project */
-        {"delay", "org.tonio.delay"}, /* digital delay in the delay1 project */
-        {"reverb", "org.tonio.reverb"}, /* freeverb in the reverb_freeverb project */
+        {"micro gain", "org.tonio.gain"}, /* simple gain in the gain1 project */
+        {"micro eq", "org.tonio.eq"}, /* five-band EQ in the eq1 project */
+        {"micro delay", "org.tonio.delay"}, /* digital delay in the delay1 project */
+        {"micro reverb", "org.tonio.reverb"}, /* freeverb in the reverb_freeverb project */
         {"itg strobo tuner", "org.itg.strobo-tuner-dsp"},
     };
     char cand[sizeof(it->raw)];

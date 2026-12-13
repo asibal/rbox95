@@ -140,3 +140,10 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.67
+
+- Renamed the supported RPK effects: **Gain** is now **Micro Gain**, **EQ** is now
+  **Micro EQ**, **Delay** is now **Micro Delay** and **Reverb** is now **Micro Reverb**
+  (from the gain1, eq1, delay1 and reverb_freeverb projects). Pack IDs are unchanged, so
+  saved presets using them keep working; the ADD EFFECT picker now matches the new names.
