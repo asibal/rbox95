@@ -76,7 +76,7 @@ static const char *const g_action_names[ACTION_COUNT] = {
     "PRESET +", "PRESET -", "GATE", "COMP", "RESONA", "NAM", "CAB", "BYPASS", "NONE", "GLOBAL EQ",
     "SCENE",
 };
-static const uint8_t g_default_actions[GESTURE_COUNT] = {ACTION_PRESET_UP, ACTION_BYPASS};
+static const uint8_t g_default_actions[GESTURE_COUNT] = {ACTION_PRESET_UP, ACTION_NONE};
 
 _Static_assert(SETTING_COUNT <= BOX_UI_MAX_ROWS, "settings rows must fit the renderer buffers");
 _Static_assert(CG_MAX_FX + 1U <= BOX_UI_MAX_EFFECTS, "the chain and ADD tile must fit the renderer");
@@ -887,7 +887,7 @@ static void format_setting_values(char values[BOX_UI_MAX_ROWS][16])
     snprintf(values[SETTING_ENC2_LONG], 16, "%s", g_action_names[g_gesture_actions[GESTURE_LONG]]);
     snprintf(values[SETTING_USB_OUT], 16, "%s", g_usb_split ? "WET+DRY" : "WET ONLY");
     snprintf(values[SETTING_MUTE_WET], 16, "%s", g_mute_wet ? "ON" : "OFF");
-    snprintf(values[SETTING_SOLO], 16, "OPEN");
+    snprintf(values[SETTING_SOLO], 16, "SELECT");
     snprintf(values[SETTING_RELOAD], 16, "RELOAD");
     snprintf(values[SETTING_RESTART], 16, "%s", g_restart_confirm ? "RESTART?" : "RESTART");
     snprintf(values[SETTING_FIRMWARE], 16, "%s", g_dev.platform_version);

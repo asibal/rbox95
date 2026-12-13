@@ -126,7 +126,9 @@ value triggering.
 - **Right encoder (Encoder 2)**: turn it to adjust the parameter mapped to it — long-press a
   parameter in its editor, or a Global EQ row, to map it (long-press again to unmap). When
   nothing is mapped, turning Encoder 2 adjusts the master volume instead; inside an effect
-  editor it always adjusts the master volume (Encoder 1 edits the parameters there).
+  editor it always adjusts the master volume (Encoder 1 edits the parameters there). Clicking
+  it steps to the next preset — on press-down by default, because **ENC2 LONG** defaults to
+  **NONE** in Settings (assign it an action there to go back to acting on release).
 - **Web editor**: (EXPERIMENTAL) the project includes `editor/index.html`, a single-page browser editor for
   everything above. Plug the Box in over USB-C, open the page in Chrome or Edge (browsers only
   allow MIDI on secure pages, so serve the folder with any static server such as
@@ -192,7 +194,7 @@ no peer identity, and typical BLE MIDI devices do not answer identity inquiries)
 | Encoder 1 double-click | Save the current preset (except on the ADD EFFECT pages) |
 | Encoder 1 long-press | Back / home; on a main-page pedal, start moving it; on **SAVE**, start Save As (turn to pick the preset number, click to save there) |
 | Encoder 2 turn | Adjust the mapped parameter; when nothing is mapped, the master volume. Inside an effect editor, always the master volume |
-| Encoder 2 click / long-press | The actions chosen in Settings (by default: next preset / bypass; or step to the next scene if **ENC2 PRESS** is set to **SCENE**) |
+| Encoder 2 click / long-press | The actions chosen in Settings (by default: next preset on press-down / none; or step to the next scene if **ENC2 PRESS** is set to **SCENE**) |
 | Encoder 2 long-press on a parameter | Map Encoder 2 to that parameter; long-press again to unmap |
 | Solo effect editor (factory engine): Encoder 1 long-press | Back to Settings; the effect chain reloads as it was |
 | Solo effect screen (RPK): both encoders | Belong to the effect (its own screen) |
@@ -211,6 +213,17 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.74
+
+- **ENC2 LONG** in Settings now defaults to **NONE** (it was **BYPASS**), so by default
+  Encoder 2 press acts on press-down on the main page instead of on release. Settings
+  already saved on a Box keep their chosen values; change **ENC2 LONG** to **NONE** there
+  to get the new default behaviour.
+
+### 0.2.73
+
+- The Settings **SOLO EFFECT** row now reads **SELECT** instead of OPEN.
 
 ### 0.2.72
 
