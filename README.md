@@ -135,6 +135,10 @@ value triggering.
   `python3 -m http.server`, or open it over https), press **Connect**, and every effect's
   parameters, on/off, model, order, the twelve preset slots, bypass, volume, settings and Global
   EQ are on one page. Changes are live as you move them; use a slot's **Save** to store them.
+  In Chrome on Android (or desktop Chrome) you can instead choose **Bluetooth LE** as the
+  connection, enable Bluetooth on the Box, press **Connect** and pick the Box's MIDI device:
+  the page must be served over HTTPS for Bluetooth to be available in the browser. The separate
+  Web Manager page in `web/` offers the same Bluetooth LE choice.
   Add `?demo=1` to the page address to preview it against a simulated Box, no hardware needed.
   For effects the box cannot yet identify, the separate page in `web/` (`web/index.html`,
   also hostable via GitHub Pages — see `web/README.md`) reads an effect's ID from its
@@ -213,6 +217,12 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.75
+
+- The web editor and the Web Manager page can now connect to the Box over **Bluetooth LE**
+  (choose it instead of USB MIDI): in Chrome on Android or desktop, over an HTTPS page, pick
+  the Box's MIDI device. USB MIDI behaviour is unchanged.
 
 ### 0.2.74
 

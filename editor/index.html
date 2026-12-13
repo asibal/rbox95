@@ -46,6 +46,12 @@
   <span id="status" class="status">Not connected.</span>
   <span class="spacer"></span>
   <button id="refreshBtn" disabled>Refresh</button>
+  <label>Connection
+    <select id="transportSel" aria-label="Connection type">
+      <option value="usb">USB MIDI</option>
+      <option value="ble">Bluetooth LE</option>
+    </select>
+  </label>
   <button id="connectBtn">Connect</button>
 </header>
 <p id="errorBox" class="error" role="alert"></p>
@@ -56,9 +62,13 @@
 </div>
 <div id="appInfo" class="hint"></div>
 <main id="content"></main>
-<p class="hint">Open this page in Chrome or Edge (Web MIDI), plug the Box in over USB-C, and press
-Connect. Browsers only allow MIDI on secure pages: serve this folder with any static server
-(for example <code>python3 -m http.server</code> in this folder) or open it over https.
+<p class="hint">Open this page in Chrome or Edge, plug the Box in over USB-C (USB MIDI), or choose
+<b>Bluetooth LE</b>, make sure Bluetooth is enabled on the Box (Settings), press Connect and pick
+the Box's MIDI device (not its Audio device). Browsers only allow MIDI/Bluetooth on secure pages:
+serve this folder with any static server (for example <code>python3 -m http.server</code> in this
+folder, on localhost) or open it over https — on a phone, a plain <code>http://</code> LAN address
+does not expose Bluetooth, so use an https page. Bluetooth LE is slower than USB and only one
+Bluetooth MIDI host can be connected at a time.
 Add <code>?demo=1</code> to preview the page against a simulated box, no hardware needed.
 Changes are live on the Box as you move controls; press SAVE on a preset slot to store them.</p>
 
@@ -144,6 +154,168 @@ const concat = (...parts) => {
   return Uint8Array.from(out);
 };
 
+/* ---- BLE-MIDI transport (Web Bluetooth, e.g. Chrome on Android) ----
+ * The Box already speaks WX over its BLE MIDI port: the app gets complete
+ * SysEx on any port and replies on the same port (wx_handle / midi_send in
+ * chain.c), so this is only the standard BLE-MIDI packet framing between
+ * the Client below (whole SysEx frames) and the GATT characteristic.
+ * Packet layout (MIDI over BLE spec): header byte (0x80 | timestamp high),
+ * a timestamp byte (0x80 | timestamp low) before F0 and before F7, and
+ * header-only continuation packets for the SysEx bytes in between. */
+const BLE_MIDI_SERVICE_UUID = "03b80e5a-ede8-4b33-a751-6ce34ec4c700";
+const BLE_MIDI_CHARACTERISTIC_UUID = "7772e5db-3868-4112-a1a9-f2669d106bf3";
+/* Web Bluetooth exposes no negotiated MTU, so stay at the 20-byte payload
+ * that fits the default ATT MTU (23 - 3) on every stack. Slower than USB,
+ * but always writable; larger chunks can be tried once a stack is known
+ * to negotiate a bigger MTU. */
+const BLE_MIDI_CHUNK_BYTES = 20;
+
+function bleSysExPackets(frame, chunkBytes = BLE_MIDI_CHUNK_BYTES, timestampMs) {
+  const m = frame instanceof Uint8Array ? frame : Uint8Array.from(frame);
+  if (m.length < 2 || m[0] !== 0xf0 || m[m.length - 1] !== 0xf7) {
+    throw new Error("BLE MIDI transport can only send complete SysEx frames");
+  }
+  if (!Number.isInteger(chunkBytes) || chunkBytes < 5) {
+    throw new Error("BLE MIDI chunk size is too small");
+  }
+  const ts = (timestampMs === undefined ? Date.now() : timestampMs) & 0x1fff;
+  const header = 0x80 | ((ts >> 7) & 0x3f);
+  const tsLow = 0x80 | (ts & 0x7f);
+  const packets = [];
+  let pos = 0;
+  let first = true;
+  while (pos < m.length) {
+    const pkt = [header];
+    if (first) { pkt.push(tsLow); first = false; }
+    const remaining = m.length - pos;
+    let take = Math.min(chunkBytes - pkt.length, remaining);
+    let includesEnd = take === remaining;
+    if (includesEnd && pkt.length + take + 1 > chunkBytes) {
+      take--; /* no room for the timestamp byte before F7: leave F7 for the next packet */
+      includesEnd = false;
+    }
+    for (let k = 0; k < take; k++) {
+      if (includesEnd && k === take - 1) pkt.push(tsLow); /* timestamp before EOX */
+      pkt.push(m[pos + k]);
+    }
+    packets.push(Uint8Array.from(pkt));
+    pos += take;
+  }
+  return packets;
+}
+
+class BleMidiDecoder {
+  constructor() { this.sysex = null; }
+  /* Feed one notification; returns the complete SysEx frames it completed.
+   * Timestamps are dropped and channel messages are skipped: the editor
+   * only consumes WX SysEx replies. A timestamp byte before F7 and a bare
+   * F7 are both accepted, so encoders that omit the former still decode. */
+  feed(packet) {
+    let b;
+    if (packet instanceof Uint8Array) b = packet;
+    else if (ArrayBuffer.isView(packet)) b = new Uint8Array(packet.buffer, packet.byteOffset, packet.byteLength);
+    else b = Uint8Array.from(packet);
+    const out = [];
+    if (b.length < 1 || b[0] < 0x80) return out; /* no header byte: not a BLE-MIDI packet */
+    let i = 1; /* skip the header byte */
+    while (i < b.length) {
+      const byte = b[i];
+      if (this.sysex) {
+        if (byte < 0x80) {
+          this.sysex.push(byte); i++;
+          if (this.sysex.length > 8192) this.sysex = null; /* resync rather than buffer forever */
+        } else if (byte === 0xf7) {
+          this.sysex.push(byte); i++;
+          out.push(Uint8Array.from(this.sysex));
+          this.sysex = null;
+        } else {
+          i++; /* timestamp byte before EOX, or an interleaved real-time byte: drop */
+        }
+      } else if (byte < 0x80) {
+        i++; /* continuation data whose F0 was missed: drop */
+      } else {
+        i++; /* timestamp byte preceding the status byte */
+        if (i >= b.length) break;
+        const status = b[i]; i++;
+        if (status === 0xf0) {
+          this.sysex = [0xf0];
+        } else if (status >= 0x80) {
+          while (i < b.length && b[i] < 0x80) i++; /* skip this (non-SysEx) message's data */
+        }
+      }
+    }
+    return out;
+  }
+}
+
+/* Same shape as the USB port pair: assign onMessage(data) to receive
+ * complete SysEx frames, call send(frame) (awaited by Client) to write,
+ * close() to tear down. open() must be reached from a user-gesture handler
+ * because requestDevice() shows the system device chooser. */
+class BleMidiTransport {
+  constructor() {
+    this.onMessage = null;
+    this.onDisconnect = null;
+    this.device = null;
+    this.characteristic = null;
+    this.closed = false;
+    this.decoder = new BleMidiDecoder();
+    this.writeChain = Promise.resolve();
+  }
+  async open() {
+    if (typeof navigator === "undefined" || !navigator.bluetooth) {
+      throw new Error("This browser has no Web Bluetooth. Use Chrome or Edge over HTTPS (Chrome on Android works).");
+    }
+    this.device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [BLE_MIDI_SERVICE_UUID] }],
+    });
+    this.device.addEventListener("gattserverdisconnected", () => {
+      if (!this.closed && this.onDisconnect) this.onDisconnect();
+    });
+    const server = await this.device.gatt.connect();
+    const service = await server.getPrimaryService(BLE_MIDI_SERVICE_UUID);
+    const characteristic = await service.getCharacteristic(BLE_MIDI_CHARACTERISTIC_UUID);
+    this.characteristic = characteristic;
+    characteristic.addEventListener("characteristicvaluechanged", event => {
+      const v = event.target.value;
+      const bytes = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+      for (const msg of this.decoder.feed(bytes)) {
+        if (this.onMessage) this.onMessage(msg);
+      }
+    });
+    await characteristic.startNotifications();
+    try { await characteristic.readValue(); } catch (e) { /* BLE-MIDI read handshake; optional on some stacks */ }
+    return this.device.name || "Bluetooth LE MIDI device";
+  }
+  send(bytes) {
+    const task = async () => {
+      if (this.closed || !this.characteristic) throw new Error("Bluetooth LE MIDI is not connected");
+      const props = this.characteristic.properties || {};
+      for (const packet of bleSysExPackets(bytes)) {
+        if (this.closed) throw new Error("Bluetooth LE MIDI is not connected");
+        if (props.writeWithoutResponse || !props.write) {
+          await this.characteristic.writeValueWithoutResponse(packet);
+        } else {
+          await this.characteristic.writeValueWithResponse(packet);
+        }
+      }
+    };
+    const run = this.writeChain.then(task, task);
+    this.writeChain = run.catch(() => undefined);
+    return run;
+  }
+  close() {
+    this.closed = true;
+    this.onMessage = null;
+    try {
+      if (this.characteristic) void this.characteristic.stopNotifications().catch(() => undefined);
+    } catch (e) { /* already disconnected */ }
+    try {
+      if (this.device && this.device.gatt && this.device.gatt.connected) this.device.gatt.disconnect();
+    } catch (e) { /* already disconnected */ }
+  }
+}
+
 class Client {
   constructor(send) {
     this.send = send;
@@ -152,6 +324,7 @@ class Client {
     this.partial = null;
     this.chain = Promise.resolve();
     this.closed = false;
+    this.timeoutMs = 5000; /* per-request reply timeout; BLE transports raise it */
   }
   close() {
     this.closed = true;
@@ -172,8 +345,12 @@ class Client {
     clearTimeout(w.timer);
     w.resolve({ status, payload: m.subarray(7, m.length - 1) });
   }
-  request(cmd, args = [], timeoutMs = 5000) {
-    const run = () => new Promise((resolve, reject) => {
+  request(cmd, args = [], timeoutMs = this.timeoutMs) {
+    /* send() may be async (BLE writes); awaiting it lets a failed or
+     * fragmented write surface here instead of as a bare timeout. The
+     * chain below already serializes requests, and transports queue
+     * overlapping sends, so at most one frame is on the wire at a time. */
+    const run = () => new Promise(async (resolve, reject) => {
       if (this.closed) return reject(new Error("disconnected"));
       this.seq = (this.seq + 1) & 0x7f;
       const seq = this.seq;
@@ -182,9 +359,10 @@ class Client {
         reject(new Error(`No reply from the Box (command 0x${cmd.toString(16)}). Is rbox95 running?`));
       }, timeoutMs);
       this.waiting = { cmd, seq, resolve, reject, timer };
-      try { this.send(concat(HEAD, [cmd, seq], args, [0xf7])); }
+      try { await this.send(concat(HEAD, [cmd, seq], args, [0xf7])); }
       catch (e) {
-        clearTimeout(timer); this.waiting = null;
+        clearTimeout(timer);
+        if (this.waiting && this.waiting.seq === seq) this.waiting = null;
         reject(new Error(`Sending to the Box failed: ${e.message || e}`));
       }
     });
@@ -599,7 +777,9 @@ class FakeBox {
 
 /* Exported for the node protocol test (see DEVELOPING.md); unused in browsers. */
 if (typeof window === "undefined") {
-  globalThis.__RBOX95_EDITOR_TEST__ = { Client, FakeBox, Reader, Writer, CMD, ST, FLAG, SET };
+  globalThis.__RBOX95_EDITOR_TEST__ = { Client, FakeBox, Reader, Writer, CMD, ST, FLAG, SET,
+    BleMidiTransport, BleMidiDecoder, bleSysExPackets,
+    BLE_MIDI_SERVICE_UUID, BLE_MIDI_CHARACTERISTIC_UUID, BLE_MIDI_CHUNK_BYTES };
   globalThis.__BOX3_EDITOR_TEST__ = globalThis.__RBOX95_EDITOR_TEST__; /* pre-rename alias */
 }
 
@@ -610,7 +790,7 @@ if (typeof document !== "undefined") {
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g,
     c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const S = { client: null, input: null, output: null, access: null, demo: false,
+  const S = { client: null, transport: null, input: null, output: null, access: null, demo: false,
     chain: null, fxParams: new Map(), models: new Map(), packs: [], presets: null,
     settings: null, hello: null, connecting: false };
   const pendingParams = new Map();
@@ -964,43 +1144,88 @@ if (typeof document !== "undefined") {
   /* ---- connection ---- */
   function disconnect(text) {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    if (S.transport) { try { S.transport.close(); } catch (e) { /* already gone */ } }
     if (S.input) S.input.onmidimessage = null;
     if (S.client) S.client.close();
-    Object.assign(S, { client: null, input: null, output: null, chain: null,
+    Object.assign(S, { client: null, transport: null, input: null, output: null, chain: null,
       fxParams: new Map(), models: new Map(), packs: [], presets: null, settings: null, hello: null });
     pendingParams.clear();
     $("connectBtn").textContent = "Connect";
     $("connectBtn").disabled = false;
+    if ($("transportSel")) $("transportSel").disabled = false;
     $("refreshBtn").disabled = true;
+    $("portRow").hidden = true;
     render();
     setStatus(text || "Not connected.");
   }
 
-  async function tryConnect(input, output, label) {
-    const client = new Client(bytes => output.send(bytes));
-    input.onmidimessage = e => client.handleMessage(e.data);
+  /* A transport is { onMessage, send(bytes), close() }: USB-MIDI ports and
+   * BleMidiTransport both fit, so tryConnectTransport is transport-blind. */
+  function usbMidiTransport(input, output) {
+    const transport = {
+      onMessage: null,
+      onDisconnect: null,
+      send(bytes) { output.send(bytes); },
+      close() { input.onmidimessage = null; },
+    };
+    input.onmidimessage = e => { if (transport.onMessage) transport.onMessage(e.data); };
+    return transport;
+  }
+
+  async function tryConnectTransport(transport, label, extra = {}) {
+    const client = new Client(bytes => transport.send(bytes));
+    if (transport instanceof BleMidiTransport) client.timeoutMs = 15000; /* 20-byte BLE chunks are slow */
+    transport.onMessage = data => client.handleMessage(data);
     let hello;
     try {
       hello = await client.hello();
     } catch (e) {
-      input.onmidimessage = null;
+      transport.onMessage = null;
       client.close();
-      throw new Error(`The selected port did not answer as rbox95 (${e.message})`);
+      transport.close();
+      throw new Error(`The selected device did not answer as rbox95 (${e.message})`);
     }
     /* Both IDs accepted: a pre-rename box still answers as org.example.box3. */
     if (hello.appId !== "org.tonio.rbox95" && hello.appId !== "org.example.box3") {
-      input.onmidimessage = null;
+      transport.onMessage = null;
       client.close();
+      transport.close();
       throw new Error(`A device answered claiming to be "${hello.appId || "unknown"}", not rbox95. Is the rbox95 app running?`);
     }
-    Object.assign(S, { client, input, output, hello });
+    Object.assign(S, { client, transport, input: extra.input || null, output: extra.output || null, hello });
     $("connectBtn").textContent = "Disconnect";
     $("connectBtn").disabled = false;
+    if ($("transportSel")) $("transportSel").disabled = true;
     $("refreshBtn").disabled = false;
     $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · ${label}`;
     await refreshAll();
     setStatus(`Connected · ${label}`);
     startPolling();
+  }
+
+  async function tryConnect(input, output, label) {
+    await tryConnectTransport(usbMidiTransport(input, output), label, { input, output });
+  }
+
+  async function tryConnectBle() {
+    if (!window.isSecureContext || !navigator.bluetooth) {
+      throw new Error("Web Bluetooth needs Chrome or Edge on a secure (HTTPS) page. On a phone use Chrome on Android and serve this page over HTTPS.");
+    }
+    const transport = new BleMidiTransport();
+    transport.onDisconnect = () => {
+      if (S.transport === transport) disconnect("Bluetooth LE MIDI device disconnected.");
+    };
+    let label;
+    try {
+      label = await transport.open();
+    } catch (e) {
+      transport.close();
+      if (e && e.name === "NotFoundError") {
+        throw new Error("Bluetooth connection cancelled or no BLE MIDI device was chosen.");
+      }
+      throw new Error(`Could not connect over Bluetooth LE (${e.message || e}). Make sure Bluetooth is enabled on the Box (Settings), pick its MIDI device (not its Audio device), and disconnect any other Bluetooth MIDI host first.`);
+    }
+    await tryConnectTransport(transport, `Bluetooth LE · ${label}`);
   }
 
   function startPolling() {
@@ -1029,7 +1254,7 @@ if (typeof document !== "undefined") {
           });
         }
       } catch (e) { /* transient; next tick retries */ }
-    }, 2000);
+    }, S.transport instanceof BleMidiTransport ? 4000 : 2000);
   }
 
   function fillPortSelects(inputs, outputs) {
@@ -1059,7 +1284,7 @@ if (typeof document !== "undefined") {
           setTimeout(() => { const r = fake.handle(copy); if (r) client.handleMessage(r); }, 4);
         });
         const hello = await client.hello();
-        Object.assign(S, { client, hello, input: null, output: null });
+        Object.assign(S, { client, transport: null, hello, input: null, output: null });
         $("connectBtn").textContent = "Disconnect";
         $("refreshBtn").disabled = false;
         $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · demo (simulated Box)`;
@@ -1068,8 +1293,13 @@ if (typeof document !== "undefined") {
         startPolling();
         return;
       }
+      if ($("transportSel") && $("transportSel").value === "ble") {
+        await tryConnectBle();
+        $("portRow").hidden = true;
+        return;
+      }
       if (!navigator.requestMIDIAccess) {
-        throw new Error("This browser has no Web MIDI. Open this page in Chrome or Edge on a computer.");
+        throw new Error("This browser has no Web MIDI. Open this page in Chrome or Edge on a computer, or choose Bluetooth LE here in Chrome on Android.");
       }
       let access;
       try {
@@ -1119,6 +1349,13 @@ if (typeof document !== "undefined") {
       setStatus(e.message || String(e), true);
     } finally { S.connecting = false; }
   });
+
+  /* On a phone there is usually no USB MIDI, so default to Bluetooth
+   * where it exists; the user can still switch back to USB. */
+  if ($("transportSel") && typeof navigator !== "undefined" && navigator.bluetooth
+      && (/Android/i.test(navigator.userAgent || "") || !navigator.requestMIDIAccess)) {
+    $("transportSel").value = "ble";
+  }
 
   const params = new URLSearchParams(location.search);
   if (params.get("demo") === "1") {
