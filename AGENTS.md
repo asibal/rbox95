@@ -1,4 +1,4 @@
-# rbox95 — a box app for the Resona Box
+# RBOX95 — a box app for the Resona Box
 
 You are working on a Resona **box app** (`org.tonio.rbox95`): the box's whole user interface and
 operation logic — screen, encoders, presets, MIDI and SysEx handling, settings. The

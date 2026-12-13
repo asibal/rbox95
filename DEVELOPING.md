@@ -1,4 +1,4 @@
-# Developing rbox95
+# Developing RBOX95
 
 rbox95 is a Box App (`org.tonio.rbox95`) that owns the whole effect chain. It grew out of the
 SDK's factory app (`apps/resona_factory`); the pixel renderer is reused nearly unchanged, the
@@ -103,10 +103,10 @@ Gotchas (all verified empirically):
 
 ## Web editor protocol
 
-The LIVTRA Resona Box Web Editor cannot drive rbox95: it speaks the platform management channel
+The LIVTRA Resona Box Web Editor cannot drive RBOX95: it speaks the platform management channel
 (`F0 7D 4E 43 70/71`, preset-program ops over the 50-slot platform bank and the five factory
 blocks), which the firmware owns, and those presets are suspended while this app owns the audio
-graph. Reserved frames never reach the app, so there is nothing to hook. rbox95 therefore defines
+graph. Reserved frames never reach the app, so there is nothing to hook. RBOX95 therefore defines
 its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` in
 `editor/index.html`):
 

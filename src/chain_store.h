@@ -1,4 +1,4 @@
-/* rbox95 App-owned settings and preset slots. GPL-3.0 licensed.
+/* RBOX95 App-owned settings and preset slots. GPL-3.0 licensed.
  *
  * On-flash format v2 (fresh start, no migration from v1):
  *   offset 0    settings, 128 bytes at documented byte offsets, crc32 @124

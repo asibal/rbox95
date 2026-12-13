@@ -1,5 +1,5 @@
 /*
- * rbox95 effect chain model and audio graph (GPL-3.0).
+ * RBOX95 effect chain model and audio graph (GPL-3.0).
  *
  * The chain is g_fx[0..g_fx_count-1] in play order. Instances are created through the
  * platform's App-owned effect API; parameters live in the App's own cache because there

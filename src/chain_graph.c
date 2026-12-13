@@ -1,4 +1,4 @@
-/* rbox95 effect chain model and audio graph. GPL-3.0 licensed. No private DSP. */
+/* RBOX95 effect chain model and audio graph. GPL-3.0 licensed. No private DSP. */
 #include "chain_graph.h"
 
 #include <resona/libc.h>

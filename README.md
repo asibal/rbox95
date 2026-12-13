@@ -68,7 +68,7 @@ value triggering.
   `.rpk` file (or lets you type it in) and saves it on the box: up to 20, saved across
   reboots — so a newly installed effect can be added without an app update.
   (The LIVTRA Resona Box Web Editor at livtramusic.com edits the factory preset bank, not this
-  app: it cannot see rbox95's chain or its twelve slots, so use this page instead.)
+  app: it cannot see RBOX95's chain or its twelve slots, so use this page instead.)
 - If a preset is saved with an effect that is later uninstalled, its tile shows **MISSING RPK**
   and the rest of the chain still plays. Reinstall the effect and the chain picks it up again;
   you can also remove the tile by long-pressing it twice on the main page.
@@ -81,7 +81,7 @@ created or used until you pick, so SOLO EFFECT costs nothing at rest. A factory 
 runs in its editor (long-press Encoder 1 to go back). An RPK effect — for example the
 **Tuner** RPK (`org.example.tuner1`), which needs to be installed — instead reboots the
 Box into that effect alone, exactly as on the factory screen: the effect shows its own
-screen and both encoders belong to it. Long-press Encoder 1 to reboot back into rbox95;
+screen and both encoders belong to it. Long-press Encoder 1 to reboot back into RBOX95;
 your chain is restored from a snapshot taken when you left (unsaved scene tweaks revert
 to S1). USB OUT and MUTE MODE do not apply while a solo effect is running. Settings also
 holds **RELOAD EFFECTS**
@@ -125,7 +125,7 @@ no peer identity, and typical BLE MIDI devices do not answer identity inquiries)
 | Encoder 2 long-press on a parameter | Map Encoder 2 to that parameter; long-press again to unmap |
 | Solo effect editor (factory engine): Encoder 1 long-press | Back to Settings; the effect chain reloads as it was |
 | Solo effect screen (RPK): both encoders | Belong to the effect (its own screen) |
-| Solo effect screen (RPK): Encoder 1 long-press | Reboot back to rbox95; the chain is restored from its snapshot |
+| Solo effect screen (RPK): Encoder 1 long-press | Reboot back to RBOX95; the chain is restored from its snapshot |
 
 To free up the chain, turn effects off from their editor (**STATE**). Bypass (Encoder 2 action)
 plays the guitar dry around the whole chain.
@@ -140,6 +140,11 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.68
+
+- The app name is now **RBOX95** (was `rbox95`). The app ID (`org.tonio.rbox95`) is
+  unchanged, so your saved presets and settings carry over.
 
 ### 0.2.67
 

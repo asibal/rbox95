@@ -1,4 +1,4 @@
-/* rbox95 App-owned settings and preset slots. GPL-3.0 licensed.
+/* RBOX95 App-owned settings and preset slots. GPL-3.0 licensed.
  *
  * Format v2 (see chain_store.h): explicit little-endian serialization,
  * a slot directory, and variable-length slot records. The directory is
