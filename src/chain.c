@@ -1165,6 +1165,20 @@ static bool any_scenes_present(void)
     return false;
 }
 
+/* Present-scene bitmask for the web editor: bit0=S2, bit1=S3, bit2=S4,
+ * bit3=S5 (the on-flash present_mask layout, SCENES-SPEC.md §4.1). */
+static uint8_t scene_present_mask(void)
+{
+    uint8_t mask = 0U;
+
+    for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
+        if (g_scene_present[s]) {
+            mask |= (uint8_t)(1U << s);
+        }
+    }
+    return mask;
+}
+
 /* Rows on the Scenes screen: DELETE SCENE is only shown on S2–S5 (§3.6). */
 static uint8_t scenes_row_count(void)
 {
@@ -4187,6 +4201,9 @@ static int app_init(void *state, const resona_platform *platform)
 #define WX_CMD_GET_STORE_PAGE 0x17U
 #define WX_CMD_SET_STORE_PAGE 0x18U
 #define WX_CMD_RELOAD_STORE 0x19U
+#define WX_CMD_SET_SCENE 0x1AU
+#define WX_CMD_ADD_SCENE 0x1BU
+#define WX_CMD_DELETE_SCENE 0x1CU
 
 #define WX_ST_OK 0U
 #define WX_ST_ARG 1U
@@ -4451,6 +4468,10 @@ static void wx_handle(const resona_app_event *ev)
         for (uint8_t i = 0U; i < g_fx_count; ++i) {
             wx_put_fx_header(&out, i);
         }
+        /* Trailing scene fields (web editor): active scene and the
+         * present-scene mask. Older editors simply never read them. */
+        wx_put_u8(&out, g_scene_index);
+        wx_put_u8(&out, scene_present_mask());
         break;
     case WX_CMD_GET_FX_PARAMS: {
         uint32_t idx = wx_get_u32(&r);
@@ -4922,6 +4943,72 @@ static void wx_handle(const resona_app_event *ev)
         if (eq_apply(persist != 0U) != 0) {
             status = WX_ST_FAILED;
         }
+        g_dirty = true;
+        break;
+    }
+    /* Scenes (SCENES-SPEC.md §3.3/§3.6): the same paths as the S box and
+     * the Scenes screen, pending browse modes cancelled first (decision I,
+     * as for MIDI scene selects). Every reply carries the resulting
+     * active scene, present mask, and a command-specific third byte:
+     * SET_SCENE the requested scene, ADD_SCENE the created scene (0 when
+     * full), DELETE_SCENE the deleted scene (0 when there was none). */
+    case WX_CMD_SET_SCENE: {
+        uint32_t no = wx_get_u32(&r);
+        uint8_t aux = 0U;
+
+        if (!r.ok || no < 1U || no > SCENE_COUNT || !scene_is_present((uint8_t)no)) {
+            status = WX_ST_ARG;
+        } else {
+            aux = (uint8_t)no;
+            scene_cancel_pending();
+            apply_scene((uint8_t)no); /* auto-saves a dirty preset first (§3.4) */
+            if (g_scene_index != (uint8_t)no) {
+                status = WX_ST_FAILED; /* auto-save failed, or the switch rolled back */
+            }
+        }
+        wx_put_u8(&out, g_scene_index);
+        wx_put_u8(&out, scene_present_mask());
+        wx_put_u8(&out, aux);
+        g_dirty = true;
+        break;
+    }
+    case WX_CMD_ADD_SCENE: {
+        uint8_t next = scenes_next_number();
+        uint8_t aux = 0U;
+
+        if (next > SCENE_COUNT) {
+            show_toast("SCENES FULL");
+            status = WX_ST_FAILED;
+        } else {
+            aux = next;
+            scene_cancel_pending();
+            add_scene_now(); /* copies the live scene, auto-saves, switches to it */
+        }
+        wx_put_u8(&out, g_scene_index);
+        wx_put_u8(&out, scene_present_mask());
+        wx_put_u8(&out, aux);
+        g_dirty = true;
+        break;
+    }
+    case WX_CMD_DELETE_SCENE: {
+        uint8_t no = g_scene_index;
+        uint8_t aux = 0U;
+
+        if (no <= 1U) {
+            show_toast("CANNOT DELETE S1");
+            status = WX_ST_FAILED;
+        } else {
+            scene_cancel_pending();
+            delete_current_scene(); /* deletes the active scene, falls back to S1 */
+            if (!scene_is_present(no)) {
+                aux = no;
+            } else {
+                status = WX_ST_FAILED;
+            }
+        }
+        wx_put_u8(&out, g_scene_index);
+        wx_put_u8(&out, scene_present_mask());
+        wx_put_u8(&out, aux);
         g_dirty = true;
         break;
     }

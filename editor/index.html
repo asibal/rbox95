@@ -85,13 +85,18 @@ Changes are live on the Box as you move controls; press SAVE on a preset slot to
  * requested by start+count because one reply is at most ~512 bytes. The add
  * catalog (GET_PACKS/ADD_PACK) lists the five factory engines first (state 3
  * = already in chain), then the installed packs; indexes refer to that list.
+ * GET_CHAIN ends with two trailing scene bytes (active scene 1-5, present
+ * mask bit0=S2..bit3=S5) that older Boxes do not send. Scene replies
+ * (SET_SCENE/ADD_SCENE/DELETE_SCENE) are (active scene, mask, aux) where
+ * aux is the requested/created/deleted scene number (0 = none).
  * ====================================================================== */
 const HEAD = [0xf0, 0x7d, 0x42, 0x33];
 const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04,
   SET_ENABLED: 0x05, SET_MODEL: 0x06, GET_MODELS: 0x07, SET_VARIANT: 0x08,
   GET_PACKS: 0x09, ADD_PACK: 0x0a, REMOVE_FX: 0x0b, MOVE_FX: 0x0c,
   GET_PRESETS: 0x0d, LOAD_PRESET: 0x0e, SAVE_PRESET: 0x0f, SET_BYPASS: 0x10,
-  GET_SETTINGS: 0x11, SET_SETTING: 0x12, SET_EQ: 0x13 };
+  GET_SETTINGS: 0x11, SET_SETTING: 0x12, SET_EQ: 0x13,
+  SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c };
 const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3 };
 const FLAG = { STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 };
 /* Setting ids for SET_SETTING (mirror WX_SET_* in chain.c). */
@@ -387,10 +392,18 @@ class Client {
   }
   async getChain() {
     const r = await this.call(CMD.GET_CHAIN);
-    const out = { count: r.u8(), bypass: !!r.u8(), slot: r.u8(), dirty: !!r.u8(), volume: r.u8(), fx: [] };
+    const out = { count: r.u8(), bypass: !!r.u8(), slot: r.u8(), dirty: !!r.u8(), volume: r.u8(), fx: [],
+      scene: 1, presentMask: 0, scenesSupported: false };
     for (let i = 0; i < out.count; i++) {
       out.fx.push({ kind: r.u8(), engine: r.u8(), variant: r.u8(), enabled: !!r.u8(),
         missing: !!r.u8(), fault: !!r.u8(), modelPos: r.i32(), paramCount: r.u8(), title: r.str() });
+    }
+    /* Trailing scene bytes: absent on older Boxes (scene controls stay
+     * disabled there), present from the scene-aware build on. */
+    if (r.at < r.b.length) {
+      out.scene = r.u8();
+      out.presentMask = r.u8();
+      out.scenesSupported = true;
     }
     return out;
   }
@@ -479,6 +492,23 @@ class Client {
     const rd = new Reader(r.payload);
     return { slot: rd.u8(), dirty: !!rd.u8() };
   }
+  /* Scene replies are (active scene, present mask, aux): aux is the
+   * requested scene for setScene, the created scene for addScene (the
+   * Box refuses with FAILED once S5 exists), and the deleted scene for
+   * deleteScene, which deletes the active scene like the Box UI. */
+  async setScene(no) {
+    const w = new Writer(); w.u32(no);
+    const r = await this.call(CMD.SET_SCENE, w.bytes());
+    return { scene: r.u8(), presentMask: r.u8(), requested: r.u8() };
+  }
+  async addScene() {
+    const r = await this.call(CMD.ADD_SCENE);
+    return { scene: r.u8(), presentMask: r.u8(), created: r.u8() };
+  }
+  async deleteScene() {
+    const r = await this.call(CMD.DELETE_SCENE);
+    return { scene: r.u8(), presentMask: r.u8(), deleted: r.u8() };
+  }
   async setBypass(on) {
     const w = new Writer(); w.u32(on ? 1 : 0);
     return !!(await this.call(CMD.SET_BYPASS, w.bytes())).u8();
@@ -560,6 +590,10 @@ class FakeBox {
     this.slot = 0;
     this.presets = [0, 1, 2, 3].map(i => ({ used: i === 0, name: i === 0 ? "GLASS DRIVE" : "", snap: null }));
     this.presets[0].snap = JSON.stringify({ fx: [1, 2, 3, 4, 5].map(fakeFactoryFx), bypass: false });
+    this.scene = 1;
+    this.scenePresent = [false, false, false, false]; /* S2..S5 */
+    this.sceneData = {}; /* scene no -> {enabled:[], values:[[...]]} */
+    this.baseData = null; /* S1's logical values, captured on switch/save */
   }
   /* Add catalog: the five factory engines first (state 3 = already in chain),
    * then the installed packs. Mirrors g_packs in chain.c. */
@@ -569,8 +603,44 @@ class FakeBox {
       label: ENGINE_TITLES[engine] }))
       .concat(FAKE_PACKS);
   }
-  snapshot() { return JSON.stringify({ fx: this.fx, bypass: this.bypass }); }
-  restore(s) { const o = JSON.parse(s); this.fx = o.fx; this.bypass = o.bypass; }
+  snapshot() {
+    return JSON.stringify({ fx: this.fx, bypass: this.bypass, scene: this.scene,
+      scenePresent: this.scenePresent, sceneData: this.sceneData, baseData: this.baseData });
+  }
+  restore(s) {
+    const o = JSON.parse(s);
+    this.fx = o.fx; this.bypass = o.bypass;
+    this.scenePresent = (o.scenePresent || []).slice(0, 4);
+    while (this.scenePresent.length < 4) this.scenePresent.push(false);
+    this.sceneData = o.sceneData || {};
+    this.baseData = o.baseData || null;
+    this.scene = 1; /* loading a preset activates S1 */
+    if (this.baseData) this.restoreValues(1);
+    else this.baseData = this.captureValues();
+  }
+  sceneMask() {
+    let m = 0;
+    this.scenePresent.forEach((p, i) => { if (p) m |= 1 << i; });
+    return m;
+  }
+  anyScenes() { return this.scenePresent.some(Boolean); }
+  captureValues() {
+    return { enabled: this.fx.map(x => x.enabled), values: this.fx.map(x => [...x.values]) };
+  }
+  captureScene(no) {
+    if (no === 1) this.baseData = this.captureValues();
+    else this.sceneData[no] = this.captureValues();
+  }
+  restoreValues(no) {
+    const d = no === 1 ? this.baseData : this.sceneData[no];
+    if (!d) return;
+    this.fx.forEach((x, i) => {
+      if (d.enabled && d.enabled[i] != null) x.enabled = d.enabled[i];
+      if (d.values && d.values[i]) x.values = [...d.values[i]];
+    });
+  }
+  /* While any optional scene exists the chain structure is locked (§3.5). */
+  scenesLocked() { return this.anyScenes(); }
   reply(cmd, seq, status, writer) {
     return concat(HEAD, [cmd | 0x40, seq & 0x7f, status], writer ? writer.bytes() : [], [0xf7]);
   }
@@ -596,6 +666,7 @@ class FakeBox {
           w.u8(this.fx.length); w.u8(this.bypass ? 1 : 0); w.u8(this.slot);
           w.u8(this.dirty ? 1 : 0); w.u8(this.volume);
           for (const x of this.fx) this.fxHeader(w, x);
+          w.u8(this.scene); w.u8(this.sceneMask());
           return this.reply(cmd, seq, ST.OK, w);
         case CMD.GET_FX_PARAMS: {
           const idx = r.u32(), start = r.u32(), count = Math.min(r.u32(), 6);
@@ -632,6 +703,7 @@ class FakeBox {
           const idx = r.u32(), pos = r.i32();
           const x = this.fx[idx];
           const bank = x && x.engine >= 3 ? x.engine - 3 : -1;
+          if (this.scenesLocked()) return this.reply(cmd, seq, ST.FAILED, null);
           if (!x || bank < 0 || pos < -1 || pos >= FAKE_MODELS[bank].length) return this.reply(cmd, seq, ST.ARG, null);
           x.modelPos = pos; this.dirty = true;
           w.i32(pos);
@@ -649,6 +721,7 @@ class FakeBox {
         case CMD.SET_VARIANT: {
           const idx = r.u32(), variant = r.u32();
           const x = this.fx[idx];
+          if (this.scenesLocked()) return this.reply(cmd, seq, ST.FAILED, null);
           if (!x || x.engine !== 1 || variant > 1) return this.reply(cmd, seq, ST.ARG, null);
           const old = x.values;
           x.variant = variant;
@@ -671,6 +744,7 @@ class FakeBox {
         case CMD.ADD_PACK: {
           const pack = r.u32(), pos = r.u32();
           const pk = this.catalog()[pack];
+          if (this.scenesLocked()) return this.reply(cmd, seq, ST.FAILED, null);
           if (!pk || pk.state !== 0 || this.fx.length >= 9) return this.reply(cmd, seq, ST.FAILED, null);
           const at = Math.min(pos, this.fx.length);
           if (pack < 5) {
@@ -682,19 +756,22 @@ class FakeBox {
               title: pk.label.toUpperCase(), params, values: params.map(p => p.def) });
           }
           this.dirty = true;
+          this.baseData = null; this.sceneData = {};
           w.u8(this.fx.length);
           return this.reply(cmd, seq, ST.OK, w);
         }
         case CMD.REMOVE_FX: {
           const idx = r.u32();
           const x = this.fx[idx];
-          if (!x) { w.u8(this.fx.length); return this.reply(cmd, seq, ST.FAILED, w); }
+          if (this.scenesLocked() || !x) { w.u8(this.fx.length); return this.reply(cmd, seq, ST.FAILED, w); }
           this.fx.splice(idx, 1); this.dirty = true;
+          this.baseData = null; this.sceneData = {};
           w.u8(this.fx.length);
           return this.reply(cmd, seq, ST.OK, w);
         }
         case CMD.MOVE_FX: {
           const from = r.u32(), to = r.u32();
+          if (this.scenesLocked()) return this.reply(cmd, seq, ST.FAILED, null);
           if (from >= this.fx.length || to >= this.fx.length) return this.reply(cmd, seq, ST.ARG, null);
           const [x] = this.fx.splice(from, 1);
           this.fx.splice(to, 0, x);
@@ -709,7 +786,15 @@ class FakeBox {
         case CMD.LOAD_PRESET: {
           const slot = r.i32();
           if (slot < 0 || slot > 3) return this.reply(cmd, seq, ST.ARG, null);
-          if (this.presets[slot].used && this.presets[slot].snap) this.restore(this.presets[slot].snap);
+          if (this.presets[slot].used && this.presets[slot].snap) {
+            this.restore(this.presets[slot].snap);
+          } else {
+            /* Activating an empty slot: S1, no scenes, live chain as base. */
+            this.scene = 1;
+            this.scenePresent = [false, false, false, false];
+            this.sceneData = {};
+            this.baseData = this.captureValues();
+          }
           this.slot = slot;
           this.dirty = !this.presets[slot].used;
           w.u8(this.slot);
@@ -723,11 +808,53 @@ class FakeBox {
             w.u8(this.slot); w.u8(1);
             return this.reply(cmd, seq, ST.CONFIRM, w);
           }
+          this.captureScene(this.scene); /* live values belong to the active scene */
           this.presets[slot].used = true;
           if (!this.presets[slot].name) this.presets[slot].name = `PATCH ${slot + 1}`;
           this.presets[slot].snap = this.snapshot();
           this.dirty = false;
           w.u8(this.slot); w.u8(0);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.SET_SCENE: {
+          const no = r.u32();
+          if (no < 1 || no > 5 || (no > 1 && !this.scenePresent[no - 2])) {
+            return this.reply(cmd, seq, ST.ARG, null);
+          }
+          this.captureScene(this.scene); /* switch auto-saves the scene being left */
+          this.restoreValues(no);
+          this.scene = no;
+          this.dirty = false;
+          w.u8(this.scene); w.u8(this.sceneMask()); w.u8(no);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.ADD_SCENE: {
+          let next = 2;
+          this.scenePresent.forEach((p, i) => { if (p) next = i + 3; });
+          if (next > 5) {
+            w.u8(this.scene); w.u8(this.sceneMask()); w.u8(0);
+            return this.reply(cmd, seq, ST.FAILED, w);
+          }
+          this.captureScene(this.scene);
+          this.sceneData[next] = this.captureValues(); /* copy of the current scene */
+          this.scenePresent[next - 2] = true;
+          this.scene = next;
+          this.dirty = false; /* creation auto-saves on the switch */
+          w.u8(this.scene); w.u8(this.sceneMask()); w.u8(next);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.DELETE_SCENE: {
+          if (this.scene <= 1) {
+            w.u8(this.scene); w.u8(this.sceneMask()); w.u8(0);
+            return this.reply(cmd, seq, ST.FAILED, w);
+          }
+          const no = this.scene;
+          delete this.sceneData[no];
+          this.scenePresent[no - 2] = false;
+          this.scene = 1;
+          this.restoreValues(1); /* the deleted scene's live tweaks go with it */
+          this.dirty = true; /* persisted on the next save or scene switch */
+          w.u8(this.scene); w.u8(this.sceneMask()); w.u8(no);
           return this.reply(cmd, seq, ST.OK, w);
         }
         case CMD.SET_BYPASS:
@@ -955,6 +1082,33 @@ if (typeof document !== "undefined") {
       playing chain in a slot; saving over a stored preset asks for confirmation.</p>`;
   }
 
+  /* Scenes live directly below Presets. The dropdown shows the active
+   * scene (greyed-out entries do not exist yet); choosing one switches
+   * scenes on the Box. Add appends the next scene; Delete removes the
+   * active one, exactly as on the Box's Scenes screen. */
+  function scenesHtml() {
+    if (!S.chain) return "";
+    const supported = !!S.chain.scenesSupported;
+    const mask = S.chain.presentMask || 0;
+    const active = S.chain.scene || 1;
+    const present = no => no === 1 || (mask & (1 << (no - 2))) !== 0;
+    const opts = [1, 2, 3, 4, 5].map(no =>
+      `<option value="${no}" ${no === active ? "selected" : ""} ${present(no) ? "" : "disabled"}>S${no}</option>`).join("");
+    const full = (mask & 15) === 15;
+    return `<h2>Scenes</h2>
+      <div class="row">
+        <label>Scene <select data-act="scene" id="sceneSel" ${supported ? "" : "disabled"}>${opts}</select></label>
+        <button data-act="addscene" ${supported && !full ? "" : "disabled"}>Add Scene</button>
+        <button data-act="deletescene" ${supported && active > 1 ? "" : "disabled"}>Delete Scene</button>
+      </div>
+      ${supported
+        ? `<p class="hint">Choosing a scene switches on the Box (unsaved changes are saved first).
+           Add Scene copies the current scene as the next scene and switches to it; Delete Scene
+           deletes the active scene and returns to S1. Scenes are stored with the preset on Save,
+           and while any scene exists the chain structure is locked.</p>`
+        : `<p class="hint">This Box app version does not report scenes — update the Box app to switch, add or delete scenes here.</p>`}`;
+  }
+
   function addHtml() {
     if (!S.packs.length || !S.chain) return "";
     const opts = S.packs.map((p, i) =>
@@ -999,7 +1153,7 @@ if (typeof document !== "undefined") {
   function render() {
     const c = $("content");
     if (!S.client || !S.chain) { c.innerHTML = ""; return; }
-    c.innerHTML = presetsHtml()
+    c.innerHTML = presetsHtml() + scenesHtml()
       + `<h2>Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
       + addHtml() + settingsHtml();
   }
@@ -1092,6 +1246,8 @@ if (typeof document !== "undefined") {
       act2(() => S.client.setModel(fx, Number(el.value)));
     } else if (act === "variant") {
       act2(() => S.client.setVariant(fx, Number(el.value)));
+    } else if (act === "scene") {
+      act2(() => S.client.setScene(Number(el.value)));
     }
   });
 
@@ -1129,6 +1285,13 @@ if (typeof document !== "undefined") {
     } else if (act === "addfx") {
       const pack = Number($("addPack").value), pos = S.chain ? S.chain.fx.length : 0; // always append at end
       act2(() => S.client.addPack(pack, pos));
+    } else if (act === "addscene") {
+      act2(() => S.client.addScene());
+    } else if (act === "deletescene") {
+      const no = S.chain ? S.chain.scene : 1;
+      if (no > 1 && confirm(`Delete scene S${no}? The Box switches back to S1. Save the preset (or switch scene) to keep the deletion.`)) {
+        act2(() => S.client.deleteScene());
+      }
     }
   });
 

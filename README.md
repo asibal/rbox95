@@ -135,6 +135,9 @@ value triggering.
   `python3 -m http.server`, or open it over https), press **Connect**, and every effect's
   parameters, on/off, model, order, the twelve preset slots, bypass, volume, settings and Global
   EQ are on one page. Changes are live as you move them; use a slot's **Save** to store them.
+  Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
+  of the current one) or delete the active scene — the same rules as on the Box, including
+  saving unsaved changes first when switching.
   In Chrome on Android (or desktop Chrome) you can instead choose **Bluetooth LE** as the
   connection, enable Bluetooth on the Box, press **Connect** and pick the Box's MIDI device:
   the page must be served over HTTPS for Bluetooth to be available in the browser. The separate
@@ -217,6 +220,12 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.76
+
+- The web editor gained a **Scenes** row below the presets: pick S1–S5 to switch scenes on
+  the Box, **Add Scene** to copy the current scene as a new one, and **Delete Scene** to
+  remove the active scene (back to S1).
 
 ### 0.2.75
 

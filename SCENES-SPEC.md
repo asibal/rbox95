@@ -1,6 +1,7 @@
 # Scenes — Specification
 
 Status: implemented in 0.2.45; MIDI control (§3.10) implemented in 0.2.46;
+web-editor scene controls over WX (§3.3/§3.6 paths) implemented in 0.2.76;
 chain-lock toast wording (§3.5) updated in 0.2.60; lock widened to
 “any scene exists” in 0.2.61; lock-toast wording, DELETE-row
 visibility (§3.6), and dirty scene-switch block (§3.4) in 0.2.62;
@@ -33,7 +34,7 @@ preset — “a preset within the preset”:
   advances/selects scenes and steps or Program-Change-selects presets.
 
 Out of scope for this specification: scene names (scenes are numbered
-only) and any web-editor UI for scenes.
+only). (A web-editor UI arrived later, in 0.2.76 — see §6.)
 
 ## 2. Terminology and logical model
 
@@ -429,8 +430,12 @@ semantics) is identical.
   expansion reviewers accepted in format v2).
 - **Web Manager backup/import** transports the raw store opaquely, so
   scenes are included automatically.
-- **Web editor protocol:** phase 1 exposes no scene commands; its
+- **Web editor protocol:** phase 1 exposed no scene commands; its
   preset load/save MUST still preserve retained scenes per §3.7.
+  Since 0.2.76 it exposes `SET_SCENE`/`ADD_SCENE`/`DELETE_SCENE`
+  (WX `1A`/`1B`/`1C`) driving the same §3.3/§3.6 paths as the Box UI,
+  and `GET_CHAIN` carries trailing active-scene + present-mask bytes
+  that older editors ignore.
 
 ## 7. Exclusions (confirmed)
 

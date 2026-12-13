@@ -136,7 +136,13 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   `0E` load preset (an empty slot becomes active keeping the chain, like the Box UI), `0F` save
   preset (another slot becomes active first, unsaved-in-it, like `activate_empty_slot`), `10`
   bypass, `11` settings + Global EQ read, `12` set setting (volume/input gain/loopback/BT/USB
-  volume/MIDI channel/USB-out split), `13` set Global EQ (persist 0 while dragging, 1 on release).
+  volume/MIDI channel/USB-out split), `13` set Global EQ (persist 0 while dragging, 1 on release),
+  `1A` switch scene (arg scene 1–5; auto-save-then-apply path), `1B` add scene (append-copy of
+  the current scene, switches to it), `1C` delete the active scene (falls back to S1). `02`
+  ends with two trailing bytes — active scene and present-scene mask (bit0=S2..bit3=S5) —
+  absent on older builds, which the editor detects to disable its scene controls. Scene
+  replies are (active scene, mask, requested/created/deleted aux byte). Commands `14`–`19`
+  are the Web Manager's catalog/store commands.
 - The handler reuses the UI's own paths (`toggle_effect`, `cg_recreate`, `add_effect_now`,
   `load_slot`, `save_current_preset`, …) in `app_event`, so dirty flags, toasts and rebuild
   rollbacks behave exactly as on the Box. Preview does not simulate MIDI transport, so only the
