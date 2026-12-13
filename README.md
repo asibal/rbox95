@@ -1,6 +1,6 @@
 # RBOX95
 
-RBOX95 is a Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK and factory effects: NAM, cab, compressor, EQ, delay, reverb, etc. Main features: gapless scenes, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
+RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK and factory effects: NAM, cab, compressor, EQ, delay, reverb, etc. Main features: gapless scenes, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
 
 ## Main Features
 - Up to 8 effects in chain (or until CPU is maxed out)
@@ -46,7 +46,7 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 ## Presets
 - Duplicate Preset: long press save, rotate Encoder 1 to select new location, press Encoder 1
 
-## Installing new effects (RPK) & Web Manager
+## Installing new effects (RPK)
 - Install a new RPK effect to your device using the Livtra Creator Lab website.
 - After installing, download the package file (RPK file).
 - Restart the device (Settings > Restart Device)
@@ -55,7 +55,7 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 - The Web Manager can also backup/restore your data.
 
 ## CPU/DSP/memory limit
-If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage on Settings > Resources. The CPU/memory info is only polled once when you open Settings (not continuously). 
+If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU and MEMORY rows at the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). 
 
 ## Midi CC (Bluetooth & USB)
 - 20 = Preset up
@@ -159,10 +159,10 @@ holds **RELOAD EFFECTS**
 (recreates every effect with its current settings — use this if an effect has been disabled by
 CPU overload, the red marker on its tile) and **RESTART DEVICE** (click twice to confirm). The
 last settings rows are read-only: **FIRMWARE** (the platform version), **BOX VERSION** (this
-app's version) and **RESOURCES** (`CPU:…%/MEM:…%`), a snapshot of the chain's current CPU and
-memory usage taken when Settings is opened — CPU is the rolling DSP average against the 100%
-DSP budget, MEM is the fullest of the fast-RAM, PSRAM and code heaps. It is not updated while
-Settings stays open; leave and reopen Settings to refresh it. The read-only **BLE MIDI** row
+app's version), **CPU** (a percentage) and **MEMORY** (a percentage) — a snapshot of the chain's
+current CPU and memory usage taken when Settings is opened — CPU is the rolling DSP average
+against the 100% DSP budget, MEMORY is the fullest of the fast-RAM, PSRAM and code heaps. It is
+not updated while Settings stays open; leave and reopen Settings to refresh it. The read-only **BLE MIDI** row
 shows the Bluetooth MIDI device as far as the box can tell: `NONE` until a Bluetooth MIDI
 device sends something, then `SEEN CH<n>` with the last channel heard (the platform exposes
 no peer identity, and typical BLE MIDI devices do not answer identity inquiries).
@@ -212,21 +212,15 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
-### 0.2.69
+### 0.2.71
+
+- The combined Settings **RESOURCES** row is now two read-only rows: **CPU** (`69%`-style,
+  against the DSP budget) and **MEMORY** (the fullest heap). Same once-per-Settings-open
+  snapshot as before.
+
+### 0.2.70
 
 - Fixed the app crashing ("App Crashed") when saving a preset — especially the first
   save after a fresh install. Preset saves are now written to storage in steps in the
   background; the screen shows **PRESET SAVED** as before and the preset is stored a
   moment later. Saved presets and settings are unchanged in format.
-
-### 0.2.68
-
-- The app name is now **RBOX95** (was `rbox95`). The app ID (`org.tonio.rbox95`) is
-  unchanged, so your saved presets and settings carry over.
-
-### 0.2.67
-
-- Renamed the supported RPK effects: **Gain** is now **Micro Gain**, **EQ** is now
-  **Micro EQ**, **Delay** is now **Micro Delay** and **Reverb** is now **Micro Reverb**
-  (from the gain1, eq1, delay1 and reverb_freeverb projects). Pack IDs are unchanged, so
-  saved presets using them keep working; the ADD EFFECT picker now matches the new names.
