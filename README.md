@@ -29,11 +29,10 @@ RBOX95 is a Resona "Box App" that adds a multi effects chain with 8 slots. Suppo
 If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, remove some effects in the chain to free up CPU then go to Settings > Reload Effects. You can see the current CPU/memory usage on Settings > Resources. The CPU/memory info is only polled once when you open Settings (not continuously). 
 
 ## Scenes
-To create a scene: long press S1 > Add Scene
-- Save the preset before you switch to another scene (otherwise, you will lose your edits)
-- To delete scene, long press on S2 > Delete Scene
-- To duplicate a scene, long press on the scene you want to duplicate > Add Scene. The new scene will be based on the current scene
-- You can use Encoder 2 to switch scenes. Go to Settings > Encoder 2 Press > Scene.
+- Create a scene: long press S1 > Add Scene
+- Delete a scene: long press on S2 > Delete Scene
+- Duplicate a scene: long press on the scene you want to duplicate > Add Scene. The new scene will be based on the current scene
+- You can use Encoder 2 to switch scenes. Go to Settings > ENC 2 Press > Scene.
 - NOTE: once you create a scene, your current chain will be fixed (you cannot add, delete, move effects). To edit your chain again, delete scenes S2 to S5 first.
 
 ## Installing new effects (RPK)
