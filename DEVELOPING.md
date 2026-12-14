@@ -27,7 +27,9 @@ milestone status: `PROGRESS.md`.
   the last tile is the dashed `+` ADD tile (`BOX_UI_MAX_EFFECTS` 9 = 8 pedals + ADD).
 - `editor/index.html` — the single-page web editor (plain HTML/JS, Web MIDI over USB or Web
   Bluetooth BLE-MIDI, `?demo=1` runs a simulated box in-page). It speaks the app-owned SysEx
-  protocol below; edit the two sides together. The `controller/` Creator Lab scaffold is still
+  protocol below; edit the two sides together. Device Settings and Global EQ are currently not
+  supported in the web editor (commands `11`–`13` remain in the firmware protocol but are unused
+  by the editor UI) — those stay on the Box's Settings page. The `controller/` Creator Lab scaffold is still
   the untouched CC20/CC21 example — the web editor does not use it. The BLE transport
   (`BleMidiTransport`/`bleSysExPackets`/`BleMidiDecoder`, duplicated in `web/index.html`)
   only adds standard BLE-MIDI framing (service `03B80E5A…`, characteristic `7772E5DB…`,
@@ -136,7 +138,8 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   `0E` load preset (an empty slot becomes active keeping the chain, like the Box UI), `0F` save
   preset (another slot becomes active first, unsaved-in-it, like `activate_empty_slot`), `10`
   bypass, `11` settings + Global EQ read, `12` set setting (volume/input gain/loopback/BT/USB
-  volume/MIDI channel/USB-out split), `13` set Global EQ (persist 0 while dragging, 1 on release),
+  volume/MIDI channel/USB-out split), `13` set Global EQ (persist 0 while dragging, 1 on release;
+  `11`–`13` are not used by the web editor UI — Device Settings/Global EQ are Box-page only),
   `1A` switch scene (arg scene 1–5; auto-save-then-apply path), `1B` add scene (append-copy of
   the current scene, switches to it), `1C` delete the active scene (falls back to S1). `02`
   ends with two trailing bytes — active scene and present-scene mask (bit0=S2..bit3=S5) —
@@ -152,6 +155,7 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
 
 ## Known limits (v1)
 
+- Device Settings and Global EQ are not supported in the web editor; use the Box's Settings page.
 - `MAX_FX` 8 (the 5 factory engines, each at most once, plus RPK effects; the chain starts
   empty), `MAX_PARAMS` 16. A pack exposing more parameters shows and saves only the first 16.
 - Encoder 2's effect mapping stores a chain *index*, remapped on insert/move/remove
@@ -176,5 +180,5 @@ reorder while playing, model/variant changes with changing parameter counts, sav
 restore, missing-pack restore after reinstall, USB/Bluetooth monitoring and capture routing,
 bypass behaviour, block-size changes, CPU-overload fault markers, a long soak of edits and
 rebuilds, and the web editor over USB (`editor/index.html` against the installed app: connect,
-drag every parameter type, add/move/remove, save/load each slot, EQ persist). Install with
+drag every parameter type, add/move/remove, save/load each slot). Install with
 `resona-lab app install .`.

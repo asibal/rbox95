@@ -133,8 +133,9 @@ value triggering.
   everything above. Plug the Box in over USB-C, open the page in Chrome or Edge (browsers only
   allow MIDI on secure pages, so serve the folder with any static server such as
   `python3 -m http.server`, or open it over https), press **Connect**, and every effect's
-  parameters, on/off, model, order, the twelve preset slots, bypass, volume, settings and Global
-  EQ are on one page. Changes are live as you move them; use a slot's **Save** to store them.
+  parameters, on/off, model and order, and the twelve preset slots are on one page. Changes are
+  live as you move them; use a slot's **Save** to store them. Device Settings and Global EQ are
+  currently not supported in the web editor — use the Box's own Settings page for those.
   Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
   of the current one) or delete the active scene — the same rules as on the Box, including
   saving unsaved changes first when switching.

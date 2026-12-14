@@ -99,7 +99,6 @@
   .dot { color: #e8a800; }
   .row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .3rem 0; }
   .row label { display: inline-flex; gap: .35rem; align-items: center; }
-  .eqband { display: grid; grid-template-columns: 7rem 1fr 4rem; gap: .4rem; align-items: center; }
   .hint { font-size: .88rem; opacity: .75; }
   @media (max-width: 560px) { .param { grid-template-columns: 7rem 1fr 6rem; } }
 </style>
@@ -134,7 +133,9 @@ folder, on localhost) or open it over https — on a phone, a plain <code>http:/
 does not expose Bluetooth, so use an https page. Bluetooth LE is slower than USB and only one
 Bluetooth MIDI host can be connected at a time.
 Add <code>?demo=1</code> to preview the page against a simulated box, no hardware needed.
-Changes are live on the Box as you move controls; press SAVE on a preset slot to store them.</p>
+Changes are live on the Box as you move controls; press SAVE on a preset slot to store them.
+Device Settings and Global EQ are currently not supported in this web editor — use the Box's own
+Settings page for those.</p>
 
 <script>
 "use strict";
@@ -983,7 +984,7 @@ if (typeof document !== "undefined") {
     c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const S = { client: null, transport: null, input: null, output: null, access: null, demo: false,
     chain: null, fxParams: new Map(), models: new Map(), packs: [], presets: null,
-    settings: null, hello: null, connecting: false };
+    hello: null, connecting: false };
   const pendingParams = new Map();
   let draining = false;
   let pollTimer = null;
@@ -1595,38 +1596,6 @@ if (typeof document !== "undefined") {
       <button data-act="addfx" ${S.chain.fx.length >= 9 ? "disabled" : ""}>Add effect</button></div>`;
   }
 
-  function settingsHtml() {
-    const s = S.settings;
-    if (!s) return "";
-    const chOpts = [...Array(17).keys()].map(i =>
-      `<option value="${i}" ${s.midiChannel === i ? "selected" : ""}>${i === 0 ? "OMNI" : i}</option>`).join("");
-    const bandHtml = s.eqBands.map((b, i) => `
-      <div class="eqband"><span>Band ${i + 1}</span>
-        <input type="range" min="-30" max="30" step="1" value="${b}" data-act="eqband" data-band="${i}" aria-label="EQ band ${i + 1}">
-        <span class="val" id="eqb-${i}">${fmtDb(b)}</span></div>`).join("");
-    return `<h2>Settings</h2>
-      <div class="row">
-        <label>Bypass <input type="checkbox" data-act="bypass" ${S.chain && S.chain.bypass ? "checked" : ""}></label>
-        <label>Volume <input type="range" min="0" max="100" value="${s.volume}" data-act="setting" data-id="${SET.VOLUME}"> <span id="sv-${SET.VOLUME}">${s.volume}</span></label>
-        <label>Input gain <input type="range" min="-20" max="20" value="${s.inputGain}" data-act="setting" data-id="${SET.INPUT_GAIN}"> <span id="sv-${SET.INPUT_GAIN}">${signed(s.inputGain)} dB</span></label>
-      </div>
-      <div class="row">
-        <label><input type="checkbox" data-act="setting" data-id="${SET.LOOPBACK}" ${s.loopback ? "checked" : ""}> Loopback</label>
-        <label><input type="checkbox" data-act="setting" data-id="${SET.BT_ENABLE}" ${s.btEnabled ? "checked" : ""}> Bluetooth</label>
-        <label>BT volume <input type="range" min="0" max="100" value="${s.btVolume}" data-act="setting" data-id="${SET.BT_VOLUME}"> <span id="sv-${SET.BT_VOLUME}">${s.btVolume}</span></label>
-        <label>USB volume <input type="range" min="0" max="100" value="${s.usbVolume}" data-act="setting" data-id="${SET.USB_VOLUME}"> <span id="sv-${SET.USB_VOLUME}">${s.usbVolume}</span></label>
-        <label>MIDI channel <select data-act="setting" data-id="${SET.MIDI_CHANNEL}">${chOpts}</select></label>
-        <label>USB out <select data-act="setting" data-id="${SET.USB_SPLIT}">
-          <option value="1" ${s.usbSplit ? "selected" : ""}>WET+DRY</option>
-          <option value="0" ${!s.usbSplit ? "selected" : ""}>STEREO</option></select></label>
-      </div>
-      <h2>Global EQ</h2>
-      <div class="row"><label><input type="checkbox" data-act="eqenabled" ${s.eqEnabled ? "checked" : ""}> Enabled</label>
-      <label>Level <input type="range" min="-24" max="24" value="${s.eqLevel}" data-act="eqlevel"> <span id="eqlevel-v">${fmtDb(s.eqLevel)}</span></label></div>
-      ${bandHtml}
-      <p class="hint">Encoder 2 actions, reload-effects and device restart stay on the Box itself (Settings page).</p>`;
-  }
-
   function touchCfgHtml() {
     return `<h2>Touch controls</h2>
       <div class="row">
@@ -1677,7 +1646,7 @@ if (typeof document !== "undefined") {
     if (!S.client || !S.chain) { c.innerHTML = ""; return; }
     c.innerHTML = presetsHtml() + scenesHtml()
       + `<h2>Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
-      + addHtml() + settingsHtml() + touchCfgHtml();
+      + addHtml() + touchCfgHtml();
   }
 
   async function refreshAll() {
@@ -1691,7 +1660,6 @@ if (typeof document !== "undefined") {
     }
     S.packs = await S.client.getPacks();
     S.presets = await S.client.getPresets();
-    S.settings = await S.client.getSettings();
     render();
   }
 
@@ -1707,23 +1675,6 @@ if (typeof document !== "undefined") {
       row.value = fromPos(row, Number(el.value));
       paintParam(fx, pidx);
       queueParam(fx, pidx);
-    } else if (act === "setting" && el.type === "range") {
-      const id = Number(el.dataset.id);
-      const v = Number(el.value);
-      const label = document.getElementById("sv-" + id);
-      if (label) label.textContent = id === SET.INPUT_GAIN ? `${signed(v)} dB` : String(v);
-      S.client.setSetting(id, v).catch(err => toast(err.message));
-    } else if (act === "eqband" || act === "eqlevel") {
-      const s = S.settings;
-      if (!s) return;
-      if (act === "eqband") {
-        s.eqBands[Number(el.dataset.band)] = Number(el.value);
-        document.getElementById("eqb-" + el.dataset.band).textContent = fmtDb(Number(el.value));
-      } else {
-        s.eqLevel = Number(el.value);
-        document.getElementById("eqlevel-v").textContent = fmtDb(Number(el.value));
-      }
-      S.client.setEq(s.eqEnabled, s.eqLevel, s.eqBands, false).catch(err => toast(err.message));
     } else if (act === "touchcfg") {
       const key = el.dataset.key;
       if (key === "popColor") {
@@ -1776,17 +1727,6 @@ if (typeof document !== "undefined") {
       const r = row(); if (!r) return;
       r.value = Number(el.value);
       queueParam(fx, pidx);
-    } else if (act === "eqband" || act === "eqlevel") {
-      const s = S.settings;
-      if (s) S.client.setEq(s.eqEnabled, s.eqLevel, s.eqBands, true).catch(err => toast(err.message));
-    } else if (act === "eqenabled") {
-      const s = S.settings; if (!s) return;
-      s.eqEnabled = el.checked;
-      act2(() => S.client.setEq(s.eqEnabled, s.eqLevel, s.eqBands, true));
-    } else if (act === "setting") {
-      const id = Number(el.dataset.id);
-      const v = el.type === "checkbox" ? (el.checked ? 1 : 0) : Number(el.value);
-      act2(() => S.client.setSetting(id, v));
     } else if (act === "bypass") {
       act2(() => S.client.setBypass(el.checked));
     } else if (act === "enabled") {
@@ -1878,7 +1818,7 @@ if (typeof document !== "undefined") {
     if (S.input) S.input.onmidimessage = null;
     if (S.client) S.client.close();
     Object.assign(S, { client: null, transport: null, input: null, output: null, chain: null,
-      fxParams: new Map(), models: new Map(), packs: [], presets: null, settings: null, hello: null });
+      fxParams: new Map(), models: new Map(), packs: [], presets: null, hello: null });
     pendingParams.clear();
     $("connectBtn").textContent = "Connect";
     $("connectBtn").disabled = false;
