@@ -1052,8 +1052,8 @@ if (typeof document !== "undefined") {
       return;
     }
     if (raw.v !== TOUCH_CFG_VERSION) {
-      /* Older cookie: drop the removed invert-swipe key (direction is now
-       * always inverted); all other tuned settings are kept. */
+      /* Older cookie: drop the removed invert-swipe key (swipe direction is
+       * now fixed); all other tuned settings are kept. */
       delete raw.invertSwipe;
     }
     touchCfgFrom(raw);
@@ -1216,9 +1216,9 @@ if (typeof document !== "undefined") {
     if (!row) return;
     const dx = e.clientX - d.lastX;
     d.lastX = e.clientX;
-    /* Swipe direction is inverted for the value: finger right lowers it,
-     * finger left raises it. The tick lines, however, follow the finger. */
-    const sdx = -dx;
+    /* Swipe direction is normal for the value: finger right raises it,
+     * finger left lowers it. The tick lines follow the finger. */
+    const sdx = dx;
     d.rem += sdx;
     const lines = d.el.querySelector(".swipeCtl-lines");
     if (lines) {
@@ -1473,13 +1473,13 @@ if (typeof document !== "undefined") {
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopFade"
             value="${touchCfg.popFade}" data-act="touchcfg" data-key="popFade" aria-label="Value popup fade out duration in milliseconds"> ms</label>
       </div>
-      <p class="hint">Drag a coloured parameter bar left or right to change it. Swiping is inverted:
-      swipe right to lower the value, swipe left to raise it, one step per the distance above, with
-      the value shown in the popup above the bar and the −/+ edge button for the direction lit blue
-      while swiping. Tapping the − button at the left edge steps down, tapping the + button at the
-      right edge steps up (each flashes blue for 200ms); taps elsewhere on the bar do nothing. A
-      vertical drag still scrolls the page. Double-tap a bar to reset it to its default. Settings are
-      stored in a cookie.</p>`;
+      <p class="hint">Drag a coloured parameter bar left or right to change it: swipe right to raise
+      the value, swipe left to lower it, one step per the distance above, with the value shown in
+      the popup above the bar and the −/+ edge button for the direction lit blue while swiping.
+      Tapping the − button at the left edge steps down, tapping the + button at the right edge steps
+      up (each flashes blue for 200ms); taps elsewhere on the bar do nothing. A vertical drag still
+      scrolls the page. Double-tap a bar to reset it to its default. Settings are stored in a
+      cookie.</p>`;
   }
 
   function render() {
