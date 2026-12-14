@@ -4,35 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web Manager</title>
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
-  body { font-family: system-ui, sans-serif; margin: 1.5em; max-width: 42em; }
+  body { font-family: system-ui, sans-serif; margin: 1.5em auto; max-width: 42em; }
   label { display: block; margin-top: 1em; }
-  input, select, button { font-size: 1em; padding: 0.35em 0.6em; margin-top: 0.25em; }
+  input, select, button, textarea { font-size: 1em; padding: 0.35em 0.6em; margin-top: 0.25em; }
   input[type="text"] { width: 22em; max-width: 90vw; }
+  textarea { display: block; width: 34em; max-width: 90vw; font-family: monospace; }
   li { margin: 0.4em 0; }
   li button { margin-left: 0.8em; }
-  #status, #rpkInfo { color: #555; }
-  #status { min-height: 1.2em; }
+  #rpkInfo { color: #555; }
+  #status { min-height: 1.2em; font-weight: bold; color: #39ff14; background: #000; max-width: 42em;
+    position: fixed; top: 0; left: 0; right: 0; margin: 0 auto; padding: 0.5em 1.5em; z-index: 10; }
+  h1 { margin-top: 1.5em; }
 </style>
 </head>
 <body>
-<h1>RBOX95 Web Manager</h1>
+<h1>RBOX95 Web Manager 💾</h1>
 <p>RBOX95 will only recognize an installed effect on your device once you save the effect ID here.</p>
 
 <p>
-  <label style="display:inline">Connection
-    <select id="transportSel" aria-label="Connection type">
-      <option value="usb">USB MIDI</option>
-      <option value="ble">Bluetooth LE</option>
-    </select>
-  </label>
   <button id="connect">Connect to device</button>
   <button id="refresh" disabled>Refresh</button>
+  <button id="installBtn" hidden>Install app</button>
 </p>
 <p id="status" role="status">Not connected.</p>
-<p style="font-size:.9em;color:#555">USB: plug the Box in over USB-C. Bluetooth LE: enable Bluetooth on
-the Box (Settings), choose Bluetooth LE, then pick the Box's MIDI device (not its Audio device);
-this page must be served over HTTPS, as on GitHub Pages. Only one Bluetooth MIDI host at a time.</p>
+<p style="font-size:.9em;color:#555">Plug the Box in over USB-C (USB MIDI), then press Connect and pick
+the Box's MIDI device (not its Audio device); this page must be served over HTTPS, as on GitHub Pages.</p>
 
 <hr>
 
@@ -59,6 +60,28 @@ this page must be served over HTTPS, as on GitHub Pages. Only one Bluetooth MIDI
 
 <h2>Saved Effect IDs</h2>
 <ul id="saved"></ul>
+
+<hr>
+
+<h2>Batch Import/Export Effect IDs</h2>
+
+<h3>Import effect IDs</h3>
+
+<p><label for="effectIdsImportJson">Effect IDs (JSON)</label>
+<textarea id="effectIdsImportJson" rows="10" cols="60" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea></p>
+<p><button id="importIds" disabled>Import effect IDs (json)</button></p>
+
+<h3>Export effect IDs</h3>
+
+<p><label for="effectIdsExportJson">Effect IDs (JSON)</label>
+<textarea id="effectIdsExportJson" rows="10" cols="60" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea></p>
+<p><button id="exportIds" disabled>Export effect IDs (json)</button></p>
+
+<p style="font-size:.9em;color:#555">Export fills the box with a JSON list of the saved effects, each as a
+<code>{"name","id"}</code> pair — the name is how the box maps the ID to an installed effect.
+Import reads that list back and saves any entries that are not already saved (duplicates are skipped);
+a plain ID string is also accepted and saved with the ID itself as its name.
+If the JSON is invalid, nothing is imported.</p>
 
 <hr>
 
@@ -144,169 +167,11 @@ const concat = (...parts) => {
   return Uint8Array.from(out);
 };
 
-/* ---- BLE-MIDI transport (Web Bluetooth, e.g. Chrome on Android) ----
- * Duplicated from editor/index.html: the Box speaks WX over its BLE MIDI
- * port (replies go back on the port the request arrived on), so this is
- * only the standard BLE-MIDI packet framing between the Client below
- * (whole SysEx frames) and the GATT characteristic. Packet layout:
- * header byte (0x80 | timestamp high), a timestamp byte (0x80 |
- * timestamp low) before F0 and before F7, header-only continuation
- * packets for the SysEx bytes in between. */
-const BLE_MIDI_SERVICE_UUID = "03b80e5a-ede8-4b33-a751-6ce34ec4c700";
-const BLE_MIDI_CHARACTERISTIC_UUID = "7772e5db-3868-4112-a1a9-f2669d106bf3";
-/* Web Bluetooth exposes no negotiated MTU, so stay at the 20-byte payload
- * that fits the default ATT MTU (23 - 3) on every stack. */
-const BLE_MIDI_CHUNK_BYTES = 20;
-
-function bleSysExPackets(frame, chunkBytes = BLE_MIDI_CHUNK_BYTES, timestampMs) {
-  const m = frame instanceof Uint8Array ? frame : Uint8Array.from(frame);
-  if (m.length < 2 || m[0] !== 0xf0 || m[m.length - 1] !== 0xf7) {
-    throw new Error("BLE MIDI transport can only send complete SysEx frames");
-  }
-  if (!Number.isInteger(chunkBytes) || chunkBytes < 5) {
-    throw new Error("BLE MIDI chunk size is too small");
-  }
-  const ts = (timestampMs === undefined ? Date.now() : timestampMs) & 0x1fff;
-  const header = 0x80 | ((ts >> 7) & 0x3f);
-  const tsLow = 0x80 | (ts & 0x7f);
-  const packets = [];
-  let pos = 0;
-  let first = true;
-  while (pos < m.length) {
-    const pkt = [header];
-    if (first) { pkt.push(tsLow); first = false; }
-    const remaining = m.length - pos;
-    let take = Math.min(chunkBytes - pkt.length, remaining);
-    let includesEnd = take === remaining;
-    if (includesEnd && pkt.length + take + 1 > chunkBytes) {
-      take--; /* no room for the timestamp byte before F7: leave F7 for the next packet */
-      includesEnd = false;
-    }
-    for (let k = 0; k < take; k++) {
-      if (includesEnd && k === take - 1) pkt.push(tsLow); /* timestamp before EOX */
-      pkt.push(m[pos + k]);
-    }
-    packets.push(Uint8Array.from(pkt));
-    pos += take;
-  }
-  return packets;
-}
-
-class BleMidiDecoder {
-  constructor() { this.sysex = null; }
-  /* Feed one notification; returns the complete SysEx frames it completed.
-   * Timestamps are dropped and channel messages are skipped: this page
-   * only consumes WX SysEx replies. */
-  feed(packet) {
-    let b;
-    if (packet instanceof Uint8Array) b = packet;
-    else if (ArrayBuffer.isView(packet)) b = new Uint8Array(packet.buffer, packet.byteOffset, packet.byteLength);
-    else b = Uint8Array.from(packet);
-    const out = [];
-    if (b.length < 1 || b[0] < 0x80) return out;
-    let i = 1; /* skip the header byte */
-    while (i < b.length) {
-      const byte = b[i];
-      if (this.sysex) {
-        if (byte < 0x80) {
-          this.sysex.push(byte); i++;
-          if (this.sysex.length > 8192) this.sysex = null;
-        } else if (byte === 0xf7) {
-          this.sysex.push(byte); i++;
-          out.push(Uint8Array.from(this.sysex));
-          this.sysex = null;
-        } else {
-          i++; /* timestamp byte before EOX, or an interleaved real-time byte: drop */
-        }
-      } else if (byte < 0x80) {
-        i++; /* continuation data whose F0 was missed: drop */
-      } else {
-        i++; /* timestamp byte preceding the status byte */
-        if (i >= b.length) break;
-        const status = b[i]; i++;
-        if (status === 0xf0) {
-          this.sysex = [0xf0];
-        } else if (status >= 0x80) {
-          while (i < b.length && b[i] < 0x80) i++;
-        }
-      }
-    }
-    return out;
-  }
-}
-
-/* Assign onMessage(data) to receive complete SysEx frames; send(frame) is
- * awaited by Client; close() tears down. open() must be reached from a
- * user-gesture handler because requestDevice() shows the device chooser. */
-class BleMidiTransport {
-  constructor() {
-    this.onMessage = null;
-    this.onDisconnect = null;
-    this.device = null;
-    this.characteristic = null;
-    this.closed = false;
-    this.decoder = new BleMidiDecoder();
-    this.writeChain = Promise.resolve();
-  }
-  async open() {
-    if (typeof navigator === "undefined" || !navigator.bluetooth) {
-      throw new Error("This browser has no Web Bluetooth. Use Chrome or Edge over HTTPS (Chrome on Android works).");
-    }
-    this.device = await navigator.bluetooth.requestDevice({
-      filters: [{ services: [BLE_MIDI_SERVICE_UUID] }],
-    });
-    this.device.addEventListener("gattserverdisconnected", () => {
-      if (!this.closed && this.onDisconnect) this.onDisconnect();
-    });
-    const server = await this.device.gatt.connect();
-    const service = await server.getPrimaryService(BLE_MIDI_SERVICE_UUID);
-    const characteristic = await service.getCharacteristic(BLE_MIDI_CHARACTERISTIC_UUID);
-    this.characteristic = characteristic;
-    characteristic.addEventListener("characteristicvaluechanged", event => {
-      const v = event.target.value;
-      const bytes = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-      for (const msg of this.decoder.feed(bytes)) {
-        if (this.onMessage) this.onMessage(msg);
-      }
-    });
-    await characteristic.startNotifications();
-    try { await characteristic.readValue(); } catch (e) { /* BLE-MIDI read handshake; optional on some stacks */ }
-    return this.device.name || "Bluetooth LE MIDI device";
-  }
-  send(bytes) {
-    const task = async () => {
-      if (this.closed || !this.characteristic) throw new Error("Bluetooth LE MIDI is not connected");
-      const props = this.characteristic.properties || {};
-      for (const packet of bleSysExPackets(bytes)) {
-        if (this.closed) throw new Error("Bluetooth LE MIDI is not connected");
-        if (props.writeWithoutResponse || !props.write) {
-          await this.characteristic.writeValueWithoutResponse(packet);
-        } else {
-          await this.characteristic.writeValueWithResponse(packet);
-        }
-      }
-    };
-    const run = this.writeChain.then(task, task);
-    this.writeChain = run.catch(() => undefined);
-    return run;
-  }
-  close() {
-    this.closed = true;
-    this.onMessage = null;
-    try {
-      if (this.characteristic) void this.characteristic.stopNotifications().catch(() => undefined);
-    } catch (e) { /* already disconnected */ }
-    try {
-      if (this.device && this.device.gatt && this.device.gatt.connected) this.device.gatt.disconnect();
-    } catch (e) { /* already disconnected */ }
-  }
-}
-
 class Client {
   constructor(send) {
     this.send = send; this.seq = 0; this.waiting = null; this.partial = null;
     this.chain = Promise.resolve(); this.closed = false;
-    this.timeoutMs = 5000; /* per-request reply timeout; BLE raises it */
+    this.timeoutMs = 5000; /* per-request reply timeout */
   }
   close() {
     this.closed = true;
@@ -339,7 +204,7 @@ class Client {
     w.resolve({ status, payload: m.subarray(7, m.length - 1) });
   }
   request(cmd, args = [], timeoutMs = this.timeoutMs) {
-    /* send() may be async (BLE writes); awaiting it lets a failed write
+    /* send() may be async; awaiting it lets a failed write
      * surface here instead of as a bare timeout. */
     const run = () => new Promise(async (resolve, reject) => {
       if (this.closed) return reject(new Error("disconnected"));
@@ -348,7 +213,7 @@ class Client {
       const timer = setTimeout(() => {
         if (this.waiting && this.waiting.seq === seq) this.waiting = null;
         this.partial = null; /* a late fragment must not poison the next reply */
-        reject(new Error("No reply from the box. Is rbox95 running and connected (USB or Bluetooth)?"));
+        reject(new Error("No reply from the box. Is rbox95 running and connected over USB?"));
       }, timeoutMs);
       this.waiting = { cmd, seq, resolve, reject, timer };
       try { await this.send(concat(HEAD, [cmd, seq], args, [0xf7])); }
@@ -552,31 +417,26 @@ function parseRpkMeta(bytes) {
 /* ---- page logic ---- */
 const $ = id => document.getElementById(id);
 const status = $("status");
-let client = null, connected = false, midiIn = null, bleTransport = null, transportLabel = "";
+let client = null, connected = false, midiIn = null, transportLabel = "";
 let detectedRpk = null; /* {id, name, version} read from the chosen .rpk file, if any */
 
 function setStatus(msg) { status.textContent = msg; }
 
-/* Undo a connection (failed connect, or the BLE device went away) so the
+/* Undo a connection (failed connect) so the
  * page stays usable: a fresh Connect tap can retry. */
 function resetConnection(msg) {
   if (client) { try { client.close(); } catch (e) { /* already closed */ } }
   client = null;
   connected = false;
   if (midiIn) { midiIn.onmidimessage = null; midiIn = null; }
-  if (bleTransport) { const t = bleTransport; bleTransport = null; t.onMessage = null; t.close(); }
   transportLabel = "";
   $("connect").disabled = false;
-  $("transportSel").disabled = false;
   $("refresh").disabled = true;
   $("backup").disabled = true;
   $("import").disabled = true;
+  $("exportIds").disabled = true;
+  $("importIds").disabled = true;
   setStatus(msg);
-}
-
-/* On a phone there is usually no USB MIDI, so default to Bluetooth. */
-if (navigator.bluetooth && /Android/i.test(navigator.userAgent || "")) {
-  $("transportSel").value = "ble";
 }
 
 /* Select the unresolved effect whose label matches the pack's display name. */
@@ -632,24 +492,8 @@ async function connect() {
   const demo = new URLSearchParams(location.search).get("demo") === "1";
   if (demo) {
     client = new Client(demoTransport(b => client.handleMessage(b)));
-  } else if ($("transportSel").value === "ble") {
-    if (!window.isSecureContext || !navigator.bluetooth) {
-      throw new Error("Web Bluetooth needs Chrome or Edge on a secure (HTTPS) page. On a phone use Chrome on Android and serve this page over HTTPS.");
-    }
-    bleTransport = new BleMidiTransport();
-    bleTransport.onDisconnect = () => resetConnection("Bluetooth LE MIDI device disconnected.");
-    try {
-      transportLabel = await bleTransport.open();
-    } catch (e) {
-      if (e && e.name === "NotFoundError") throw new Error("Bluetooth connection cancelled or no BLE MIDI device was chosen.");
-      throw new Error("Could not connect over Bluetooth LE (" + (e.message || e) + "). Make sure Bluetooth is enabled on the Box (Settings), pick its MIDI device (not its Audio device), and disconnect any other Bluetooth MIDI host first.");
-    }
-    client = new Client(bytes => bleTransport.send(bytes));
-    client.timeoutMs = 15000; /* 20-byte BLE chunks are slow */
-    bleTransport.onMessage = data => { if (client) client.handleMessage(data); };
-    transportLabel = "Bluetooth LE · " + transportLabel;
   } else {
-    if (!navigator.requestMIDIAccess) throw new Error("Web MIDI is not available in this browser. Use Chrome/Edge over HTTPS with the Box plugged in by USB, or choose Bluetooth LE in Chrome on Android.");
+    if (!navigator.requestMIDIAccess) throw new Error("Web MIDI is not available in this browser. Use Chrome/Edge over HTTPS with the Box plugged in by USB-C.");
     const access = await navigator.requestMIDIAccess({ sysex: true });
     const outs = [...access.outputs.values()].filter(p => p.state !== "disconnected" && /resona\s*box/i.test(p.name || ""));
     const ins = [...access.inputs.values()].filter(p => p.state !== "disconnected" && /resona\s*box/i.test(p.name || ""));
@@ -666,10 +510,11 @@ async function connect() {
     throw new Error("This is not rbox95 (got " + hello.appId + ").");
   connected = true;
   $("connect").disabled = true;
-  $("transportSel").disabled = true;
   $("refresh").disabled = false;
   $("backup").disabled = false;
   $("import").disabled = !$("importFile").files.length;
+  $("exportIds").disabled = false;
+  $("importIds").disabled = false;
   setStatus("Connected to rbox95 " + hello.version + (demo ? " (demo)" : " via " + transportLabel));
   await refresh();
 }
@@ -728,6 +573,97 @@ $("rpkFile").addEventListener("change", async () => {
     $("rpkInfo").textContent = "Could not read that file: " + e.message + ".";
   }
 });
+
+/* ---- export / import saved effect IDs as JSON ---- */
+/* Exported format: a JSON list of {"name": "...", "id": "..."} objects, e.g.
+ * [{"name": "digital delay", "id": "org.example.delay"}]. The box stores
+ * the list as name -> ID pairs and resolves an installed effect by matching
+ * the stored name against the effect's display name (fallback_pack_id), so
+ * the name must travel with the ID. Import also accepts plain ID strings
+ * for convenience: such an entry is saved under the ID itself (truncated
+ * to the box's 23-character name limit) as its name, which only matches a
+ * pack whose own name is that ID. The whole list is parsed and validated
+ * before anything is saved: any problem shows an error and nothing is
+ * imported. Entries already saved (or repeated in the list) are skipped as
+ * duplicates. */
+function parseEffectIdsJson(text) {
+  let parsed;
+  try { parsed = JSON.parse(text); }
+  catch { throw new Error("that is not valid JSON"); }
+  if (!Array.isArray(parsed)) throw new Error("expected a JSON list of effect IDs");
+  return parsed.map((entry, i) => {
+    const where = "entry " + (i + 1);
+    let name = null, id = null;
+    if (typeof entry === "string") {
+      id = entry.trim();
+    } else if (entry && typeof entry === "object" && !Array.isArray(entry) &&
+               typeof entry.id === "string") {
+      id = entry.id.trim();
+      if (entry.name !== undefined) {
+        if (typeof entry.name !== "string") throw new Error(where + " has a name that is not a string");
+        name = entry.name.trim();
+      }
+    } else {
+      throw new Error(where + " is not an effect ID or a {\"name\", \"id\"} object");
+    }
+    /* Same validity rule the box applies to saved IDs (catalog_id_valid). */
+    if (id.length < 3 || id.length > 60 || !id.includes(".") || id.startsWith(".") ||
+        id.endsWith(".") || id.includes("..") || !/^[A-Za-z0-9._-]+$/.test(id)) {
+      throw new Error(where + " ('" + id + "') is not a valid effect ID");
+    }
+    if (!name) name = id.slice(0, 23);
+    if (!name || name.length > 23 || !/^[\x20-\x7e]+$/.test(name)) {
+      throw new Error(where + " has a name the box cannot save (23 printable characters max)");
+    }
+    return { name, id };
+  });
+}
+$("exportIds").onclick = async () => {
+  if (!client) { setStatus("Connect to the box first."); return; }
+  try {
+    const cat = await client.getCatalog();
+    $("effectIdsExportJson").value = JSON.stringify(cat.map(e => ({ name: e.name, id: e.id })), null, 2);
+    setStatus("Exported " + cat.length + " effect ID(s) as JSON. Copy the text and save it to a file.");
+  } catch (e) { setStatus("Error: " + e.message); }
+};
+$("importIds").onclick = async () => {
+  if (!client) { setStatus("Connect to the box first."); return; }
+  let entries;
+  try { entries = parseEffectIdsJson($("effectIdsImportJson").value); }
+  catch (e) {
+    const msg = "Could not import effect IDs: " + e.message + ". Nothing was imported.";
+    setStatus("Error: " + e.message + " — nothing imported.");
+    alert(msg);
+    return;
+  }
+  if (!entries.length) {
+    const msg = "Could not import effect IDs: the JSON list is empty. Nothing was imported.";
+    setStatus("Error: the JSON list is empty — nothing imported.");
+    alert(msg);
+    return;
+  }
+  try {
+    const cat = await client.getCatalog();
+    const seenIds = new Set(cat.map(e => e.id.toLowerCase()));
+    const seenNames = new Set(cat.map(e => e.name.toLowerCase()));
+    const fresh = [];
+    let skipped = 0;
+    for (const e of entries) {
+      const idKey = e.id.toLowerCase(), nameKey = e.name.toLowerCase();
+      if (seenIds.has(idKey) || seenNames.has(nameKey)) { skipped++; continue; }
+      seenIds.add(idKey); seenNames.add(nameKey); fresh.push(e);
+    }
+    if (cat.length + fresh.length > 20) {
+      setStatus("Error: importing " + fresh.length + " new ID(s) would exceed the box's limit of 20 saved IDs (it already has " + cat.length + ") — nothing imported.");
+      return;
+    }
+    for (const e of fresh) await client.addCatalog(e.name, e.id);
+    await refresh();
+    setStatus(fresh.length
+      ? "Imported " + fresh.length + " effect ID(s)." + (skipped ? " " + skipped + " duplicate(s) skipped." : "")
+      : "Nothing new to import — " + skipped + " duplicate(s) skipped.");
+  } catch (e) { setStatus("Error: " + e.message); }
+};
 
 /* ---- backup / restore (whole app_store, hex-paged over WX) ---- */
 function download(name, text) {
@@ -794,6 +730,35 @@ $("import").onclick = async () => {
     await refresh();
   } catch (e) { setStatus("Error: " + e.message); }
 };
+</script>
+<script>
+"use strict";
+/* PWA: register the service worker (its precached shell lets the
+ * installed app launch offline) and show the Install app button only
+ * while the browser is offering to install this page. */
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => { /* the offline shell is best-effort */ });
+}
+{
+  const installBtn = document.getElementById("installBtn");
+  let deferredInstall = null;
+  addEventListener("beforeinstallprompt", e => {
+    e.preventDefault();
+    deferredInstall = e;
+    if (installBtn) installBtn.hidden = false;
+  });
+  addEventListener("appinstalled", () => {
+    deferredInstall = null;
+    if (installBtn) installBtn.hidden = true;
+  });
+  if (installBtn) installBtn.addEventListener("click", async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    await deferredInstall.userChoice;
+    deferredInstall = null;
+    installBtn.hidden = true;
+  });
+}
 </script>
 </body>
 </html>

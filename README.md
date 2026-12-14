@@ -1,11 +1,12 @@
 # RBOX95
 
-RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK and factory effects: NAM, cab, compressor, EQ, delay, reverb, etc. Main features: gapless scenes, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
+RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK, factory effects, bundled effects: NAM, cab, compressor, EQ, modulations, delay, reverb. Main features: gapless scenes, midi support, web editor, USB wet+dry recording. Based on the original factory chain SDK code.
 
 ## Main Features
+- [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/)
 - Up to 8 effects in chain (or until CPU is maxed out)
-- Includes factory effects (gate, compressor, resona, NAM, cab)
-- 4 additional Micro effects that need to be installed separately: Micro Delay, Micro Reverb, Micro EQ, Micro Gain.
+- Includes factory effects (NAM, IR/Cab, Resona, Compressor, Gate)
+- 7 additional bundled effects: Delay, Reverb, Chorus, Flanger, Tremolo, EQ, Gain
 - Can run Resona Capture + NAM A2 Lite Native + IR Cab on a single chain
 - Supports RPK effects from Livtra Creator Lab
 - 12 presets + 5 scenes per preset
@@ -13,15 +14,6 @@ RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots
 - Midi support (USB & bluetooth)
 - Wet+dry channel on USB interface
 - System latency: ~5 ms
-
-## Install additional Micro effects (Delay, Reverb, EQ, Gain)
-- After installing RBOX95 on your device, install these additional effects individually from [Creator Lab > Sound Modules](https://livtramusic.com/community/creator-lab):
-- Micro Delay
-- Micro Reverb
-- Micro EQ
-- Micro Gain
-
-After installing the micro effects, restart the device (Settings > Restart Device). These micro effects uses minimal CPU. Allowing you to use a complete chain without hitting the CPU limit.
 
 ## Controls
 - Same controls as the factory effect chain.
@@ -37,7 +29,7 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 - If an effect cannot be added (unrecognized effect ID), use the Web Manager to save the effect ID for that effect.
 
 ## Scenes
-- Create a scene: long press S1 > Add Scene
+- Create a scene: long press the scene box (**S** — shown as just `S` while no S2–S5 scenes exist, then `S1`–`S5`) > Add Scene
 - Delete a scene: long press on S2/S3/S4/S5 > Delete Scene
 - Duplicate a scene: long press on the scene you want to duplicate > Add Scene. The scene will be duplicated.
 - You can use Encoder 2 to switch scenes. Go to Settings > ENC 2 Press > Scene.
@@ -46,16 +38,20 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 ## Presets
 - Duplicate Preset: long press save, rotate Encoder 1 to select new location, press Encoder 1
 
+## Web Editor
+- The [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) can be installed as an app via Chrome Android or Desktop so it can work offline.
+- On iOS, use [MIDIWeb Browser](https://midiweb.app/) to load the web editor (Chrome/Safari on iOS currently doesn't support Web Midi)
+- Use the Web Editor > Device Manager to backup/restore your data.
+
 ## Installing new effects (RPK)
 - Install a new RPK effect to your device using the Livtra Creator Lab website.
 - After installing, download the package file (RPK file).
 - Restart the device (Settings > Restart Device)
-- Go to the [RBOX95 Web Manager](https://asibal.github.io/rbox95/web/), connect your device, select the installed effect, upload the effect RPK file, click Save.
+- Go to [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) > Device Manager > Connect > Save an Effect ID > select the installed effect, upload the effect RPK file, click Save.
 - You can now add the new effect to your chain.
-- The Web Manager can also backup/restore your data.
 
 ## CPU/DSP/memory limit
-If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). 
+If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). In the web editor, adding an effect the Box cannot fit in memory shows a **No memory** status with the detail under the Add-effect dropdown (the effect is not added). A successful add shows **Effect Added** at once; 1 second later the editor polls the chain CPU once, updates the status to **Effect Added (CPU: X%)**, and records it as the baseline for the next change (a successful remove polls and reports **Effect Removed (CPU: X%)** the same way). If adding an effect pushes the chain over the CPU limit, the Box disables the most expensive effect and the CPU drops instead of rising: when the delayed poll makes the CPU fall by more than 10 points versus the last recorded value, the editor assumes the chain ran out of CPU and shows **CPU Maxed (CPU: X%)**, with the detail under the Add-effect dropdown.
 
 ## Midi CC (Bluetooth & USB)
 - 20 = Preset up
@@ -71,7 +67,7 @@ You can play solo effects on its own UI by going to Settings > Solo effect. It w
 ## Tuner
 This box app does not have a built in tuner. You need to install a tuner effect (RPK) into the device. I recommend ITG STROBO TUNER. When a tuner effect is installed, go to Settings > Solo effect > select the tuner effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95. ITG STROBO TUNER is already supported by default, you don't have to add it to the Web Manager. If you installed other effects, make sure to add the RPK file using the web manager.
 
-## Manual
+## Complete Manual (everything below is auto generated)
 
 RBOX95 is a customizable effect chain for the Resona Box. It starts empty: build your chain from
 the five factory engines (**Gate, Comp, Resona, NAM, Cab** — each at most once) and installed
@@ -81,7 +77,8 @@ and save the result to one of twelve preset slots.
 The main page shows your chain as pedals, plus the header row: preset, volume, settings and
 **SAVE**. Next to the preset number is a small **S** box that selects a **scene**, handled like
 the preset header: focus it, click it, turn Encoder 1 to choose a scene, click again to apply
-it. Each preset has up to five scenes (**S1**–**S5**): S1 is the preset as saved, and S2–S5 are
+it. It reads just **S** while the preset has no S2–S5 scenes, and shows the scene number
+once they exist. Each preset has up to five scenes (**S1**–**S5**): S1 is the preset as saved, and S2–S5 are
 optional variants with the same effects in the same order but different parameter values and
 on/off states — tweak parameters while a scene is active, then SAVE to store them in that scene.
 While any scene S2–S5 exists — whether one is currently active, or the preset was saved
@@ -93,9 +90,9 @@ the **+ ADD** tile is also hidden while S2–S5 is active). Trying to edit the c
 the main page; **DELETE SCENE** (shown only while S2–S5 is active) deletes the current scene,
 switches back to S1 and returns to the main page.
 In Settings, **ENC2 PRESS** can be set to **SCENE** so each Encoder 2 press steps straight to
-the next scene. Switching scenes with unsaved changes (yellow dot) saves the preset first,
-automatically and silently, then switches — no need to press **SAVE** beforehand; scenes
-are stored with the preset and also saved with **SAVE**.
+the next scene. Switching scenes discards unsaved changes (yellow dot) — press **SAVE**
+before switching to store your tweaks in the scene you're leaving; scenes are stored with
+the preset and saved with **SAVE**.
 Over MIDI (honouring the **MIDI CHANNEL** setting, 0 = OMNI): **CC20**/**CC21** step the preset
 up/down, **CC22**/**CC23** step to the next/previous scene, **CC24** with value 0–4 selects
 S1–S5 directly, and **Program Change** 0–11 jumps straight to preset slots 1–12 — all with any
@@ -103,7 +100,9 @@ value triggering.
 
 - **Turn the left encoder** to move across the header and pedals.
 - **Click a pedal** to open its editor. There you can turn it on or off, switch models (Resona,
-  NAM and Cab), switch the Gate between Gate and Auto Gate, and adjust its parameters.
+  NAM and Cab), switch the Gate between Gate and Auto Gate, and adjust its parameters. Model
+  and Gate-type names scroll as you turn; the sound switches once the knob rests (or when you
+  leave the editor), so spinning through models stays smooth.
 - **Move pedals** (when no S2–S5 scenes exist; while scenes exist the chain is locked — see
   above): long-press a pedal, turn to move it, click to finish. While moving, long-press
   again to remove that effect.
@@ -120,7 +119,8 @@ value triggering.
   "SAVE". Turn the left encoder to choose another preset number, then click to save the chain
   into that slot (replacing whatever was there) and make it the active preset. Long-press
   again (back/home) cancels.
-- **Load a preset**: click the preset header, turn to a slot (PATCH 1–12), click to load. Loading
+- **Load a preset**: click the preset header, turn to a slot (PATCH 1–12; preset 1 shows
+  **RBOX** until it has a name), click to load. Loading
   replaces unsaved changes. Clicking an *empty* slot instead makes it the active slot with the
   current chain unsaved in it, so you can SAVE into any slot; the yellow dot means unsaved.
 - **Right encoder (Encoder 2)**: turn it to adjust the parameter mapped to it — long-press a
@@ -133,20 +133,22 @@ value triggering.
   everything above. Plug the Box in over USB-C, open the page in Chrome or Edge (browsers only
   allow MIDI on secure pages, so serve the folder with any static server such as
   `python3 -m http.server`, or open it over https), press **Connect**, and every effect's
-  parameters, on/off, model, order, the twelve preset slots, bypass, volume, settings and Global
-  EQ are on one page. Changes are live as you move them; use a slot's **Save** to store them.
+  parameters, on/off, model and order, and the twelve preset slots are on one page. Changes are
+  live as you move them; use a slot's **Save** to store them. The **Rename** button next to the
+  preset dropdown renames the selected preset on the Box (web only, up to 5 characters), and
+  **Save As** asks for a preset number and stores the playing chain in that slot. Device Settings and Global EQ are
+  currently not supported in the web editor — use the Box's own Settings page for those.
   Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
   of the current one) or delete the active scene — the same rules as on the Box, including
   saving unsaved changes first when switching.
-  In Chrome on Android (or desktop Chrome) you can instead choose **Bluetooth LE** as the
-  connection, enable Bluetooth on the Box, press **Connect** and pick the Box's MIDI device:
-  the page must be served over HTTPS for Bluetooth to be available in the browser. The separate
-  Web Manager page in `web/` offers the same Bluetooth LE choice.
   Add `?demo=1` to the page address to preview it against a simulated Box, no hardware needed.
   For effects the box cannot yet identify, the separate page in `web/` (`web/index.html`,
   also hostable via GitHub Pages — see `web/README.md`) reads an effect's ID from its
   `.rpk` file (or lets you type it in) and saves it on the box: up to 20, saved across
-  reboots — so a newly installed effect can be added without an app update.
+  reboots — so a newly installed effect can be added without an app update. Both pages
+  can be installed from Chrome (desktop or Android) via the ⋮ menu → **Install app** —
+  an **Install app** button on each page appears while Chrome offers the install — and
+  then launch offline from the home screen/dock (see **Changes** for 0.2.101).
   (The LIVTRA Resona Box Web Editor at livtramusic.com edits the factory preset bank, not this
   app: it cannot see RBOX95's chain or its twelve slots, so use this page instead.)
 - If a preset is saved with an effect that is later uninstalled, its tile shows **MISSING RPK**
@@ -162,8 +164,8 @@ runs in its editor (long-press Encoder 1 to go back). An RPK effect — for exam
 **Tuner** RPK (`org.example.tuner1`), which needs to be installed — instead reboots the
 Box into that effect alone, exactly as on the factory screen: the effect shows its own
 screen and both encoders belong to it. Long-press Encoder 1 to reboot back into RBOX95;
-your chain is restored from a snapshot taken when you left (unsaved scene tweaks revert
-to S1). USB OUT and MUTE MODE do not apply while a solo effect is running. Settings also
+your saved preset reloads as it stands — unsaved changes made before going solo are
+discarded, so press **SAVE** first if you want to keep them. USB OUT and MUTE MODE do not apply while a solo effect is running. Settings also
 holds **RELOAD EFFECTS**
 (recreates every effect with its current settings — use this if an effect has been disabled by
 CPU overload, the red marker on its tile) and **RESTART DEVICE** (click twice to confirm); these
@@ -206,7 +208,7 @@ no peer identity, and typical BLE MIDI devices do not answer identity inquiries)
 | Encoder 2 long-press on a parameter | Map Encoder 2 to that parameter; long-press again to unmap |
 | Solo effect editor (factory engine): Encoder 1 long-press | Back to Settings; the effect chain reloads as it was |
 | Solo effect screen (RPK): both encoders | Belong to the effect (its own screen) |
-| Solo effect screen (RPK): Encoder 1 long-press | Reboot back to RBOX95; the chain is restored from its snapshot |
+| Solo effect screen (RPK): Encoder 1 long-press | Reboot back to RBOX95; the saved preset reloads (unsaved changes are discarded) |
 
 To free up the chain, turn effects off from their editor (**STATE**). Bypass (Encoder 2 action)
 plays the guitar dry around the whole chain.
@@ -221,6 +223,274 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.125
+
+- The main-screen CPU/memory readout now includes percent signs: `C:99% M:99%`.
+
+### 0.2.124
+
+- The main-screen CPU/memory readout turns red when either shown value reaches
+  95% (white otherwise), and the meter row now uses the same 8 px margin on the
+  left, between the meters and on the right after the readout.
+
+### 0.2.123
+
+- The main-screen CPU/memory readout now reads `C:99 M:99`, and the meter row
+  keeps its original left margin: the gap between the meters is reduced so the
+  text fits after the output meter.
+
+### 0.2.122
+
+- The main screen's top row now shows CPU and memory percentages (`99 99`) at
+  the top right, refreshed about every 10 seconds. The IN/OUT labels were
+  removed and the two meters sit at the screen edges; the meter boxes
+  themselves are unchanged.
+
+### 0.2.121
+
+- Bluetooth MIDI control (Lab Control app and BLE hosts) now works reliably: status
+  replies stay within the BLE message limit (parameters, models, packs and saved IDs
+  are paged in smaller pages, and long effect names are shortened only when a full
+  8-effect chain would exceed the limit), so the Box no longer goes silent while the
+  editor or mobile controller is loading models/parameters.
+
+### 0.2.120
+
+- The bundled Micro effects' knobs now move consistently: percent controls in 1 %
+  steps, and the chorus/flanger/tremolo rate knobs are logarithmic for finer slow
+  sweeps. Saved presets are unaffected.
+
+### 0.2.119
+
+- Presets using the bundled Micro effects now store the bundled effect IDs directly.
+
+### 0.2.118
+
+- The Micro Gain, Micro EQ, Micro Delay, Micro Reverb, Micro Chorus, Micro Flanger and
+  Micro Tremolo effects now ship bundled with RBOX95: installing RBOX95 also installs
+  the seven effects, so they are ready to add from the ADD EFFECT page right away.
+  Presets saved with these effects keep working.
+
+### 0.2.117
+
+- Web editor: holding the −/+ edge buttons on an effect control now keeps stepping the value
+  after a delay. Two new Touch settings control it: "Long-press delay" (ms before the repeat
+  starts, default 100) and "Long-press rate" (steps per second, default 17). A "Reset Default"
+  button in Touch Control Settings restores all defaults and deletes the saved cookie.
+
+### 0.2.116
+
+- Web editor: the Preset and Scene dropdowns now span the full width, and Add Scene/Delete Scene
+  sit below the Scene dropdown.
+
+### 0.2.115
+
+- Web editor: the Rename and Save As buttons now sit below the preset dropdown instead of beside
+  it.
+
+### 0.2.114
+
+- Web editor: the Remove button now sits at the right end of the effect tools row.
+
+### 0.2.113
+
+- Web editor: the On switch now sits at the top-right of each effect block, and the Model/Type
+  dropdowns moved below the reorder/remove buttons.
+
+### 0.2.112
+
+- Web editor: preset dropdown entries now read "PRESET X" instead of "PATCH X".
+
+### 0.2.111
+
+- Web editor: removed the "Preset" and "Scene" labels next to their dropdowns, and all dropdowns
+  now use 8px padding.
+
+### 0.2.110
+
+- Web editor: the CPU-max detail message now reads "The Box has run out of CPU and disabled an
+  effect. Remove the effect with the red dot on the device and try again."
+
+### 0.2.109
+
+- Web editor: the fixed top bar now uses the same 880px maximum width as the page body, so its
+  contents align with the page column on wide screens.
+
+### 0.2.108
+
+- CPU-max detection now lives entirely on the Box: it records the CPU before each add and
+  1 second after each add/remove (whether changed from the Box or the web editor) and sets
+  its cpu_max flag on a drop of more than 10 points. The web editor no longer compares
+  anything — 1.5 seconds after an add/remove it just reads back the recorded CPU % and flag.
+
+### 0.2.107
+
+- On the Box itself, adding an effect from the ADD page now also runs the CPU check 1 second
+  later: if the CPU dropped by more than 10 points versus the last recorded value, the
+  "EFFECT ADDED" toast is replaced by "CPU Maxed" (no percentage shown). Adds made from the web
+  editor are exempt — the editor already runs the same check there.
+
+### 0.2.106
+
+- Web editor: a successful add now shows "Effect Added" immediately; the CPU is polled once, 1 s
+  later, and the status then updates to "Effect Added (CPU: X%)" — or "CPU Maxed (CPU: X%)" if the
+  CPU dropped by more than 10 points versus the last recorded value.
+
+### 0.2.105
+
+- Web editor CPU-max detection reworked: the fault-flag watching (and the Box-screen toast) are
+  removed. The editor now records the CPU once after each successful add/remove; if an add makes
+  the CPU drop by more than 10 points versus the last recorded value, it assumes the Box ran out
+  of CPU and shows "CPU Maxed (CPU: X%)".
+
+### 0.2.104
+
+- Web editor: loading a new preset now clears the top-bar status and the Add-effect error detail
+  left over from the previous preset.
+
+### 0.2.103
+
+- Web editor add-effect errors are no longer modal alerts: the short error (No memory / CPU max /
+  Chain full) shows in the top-bar status and the detail stays under the Add-effect dropdown. A
+  successful add now polls the Box CPU once and reports it in the status, e.g. "Effect Added
+  (CPU: 55%)".
+
+### 0.2.102
+
+- The web editor now alerts specifically when the Box refuses an added effect for lack of memory
+  (NO MEMORY — nothing is added, remove an effect and retry) or CPU budget, and detects a CPU
+  overload that disables an effect shortly after an add (NOT ENOUGH CPU alert naming the disabled
+  effect; free CPU and use Settings > Reload Effects on the Box to bring it back). The Box screen
+  also shows NOT ENOUGH CPU when its CPU guard disables an effect.
+
+### 0.2.101
+
+- The Web Manager and the web editor are now installable web apps (PWAs): in Chrome on
+  desktop or Android, use the ⋮ menu → **Install app** (or the **Install app** button on
+  the page) to add them to the home screen/dock, and they launch offline in their own
+  window. Connecting to the Box is unchanged: Chrome or Edge over USB MIDI — on
+  Android too, where recent Chrome supports Web MIDI over USB: plug the Box in by
+  USB-C, press **Connect**, and allow Chrome's MIDI permission prompt.
+
+### 0.2.100
+
+- Internal: leaner steady-state polling — the status LED is only signalled on change, the MIDI channel is read on a timer instead of per message, editor row counts no longer rebuild rows, the input policy syncs once per event, and settings saves reuse the cached settings image (no sound or control changes).
+
+### 0.2.99
+
+- Internal: startup enumerates the effect/model library once instead of twice and reuses the already-read active preset for the first load (no sound or control changes).
+
+### 0.2.98
+
+- Internal: scene switching does its live-state check in a single pass and only snapshots rollback data when a scene actually turns an effect on or off (no sound or control changes).
+
+### 0.2.97
+
+- Spinning through preset steps or models no longer reloads/recreates the effect on every detent: the first preset step still loads instantly, rapid steps load once the knob rests, and model names scroll immediately while the sound switches at rest.
+
+### 0.2.96
+
+- Preset switching no longer drops to dry while the new preset loads: effects that carry over are reused in place, and replacements are prepared before the switch happens. Reloading the current preset when nothing was changed is now skipped entirely.
+
+### 0.2.95
+
+- Internal: effect parameter metadata is now cached per instance, speeding up preset loads, scene switches and editor redraws (no sound or control changes).
+
+### 0.2.94
+
+- Internal: preset-load and startup timing lines added to the device log (no sound or control changes).
+
+### 0.2.93
+
+- Support for the 26 SDK block RPK effects (`sdk_allpass`, `sdk_chorus`, `sdk_clip`, `sdk_comb`,
+  `sdk_compressor`, `sdk_crush`, `sdk_delay`, `sdk_delayline`, `sdk_drive`, `sdk_eq`, `sdk_filter`,
+  `sdk_flanger`, `sdk_fold`, `sdk_gain`, `sdk_gate`, `sdk_mixer`, `sdk_multiply`, `sdk_onepole`,
+  `sdk_phase`, `sdk_phaser`, `sdk_polezero`, `sdk_rectify`, `sdk_reverb`, `sdk_room`, `sdk_tremolo`,
+  `sdk_unitdelay`): they can now be added from the ADD EFFECT page and from the web editor once the
+  pack is installed on the box.
+
+### 0.2.92
+
+- On the Box screen, a volume of 100 now displays as 99 (in the header readout and the volume
+  popup; the actual volume setting is unchanged), and the header volume readout is drawn larger.
+
+### 0.2.91
+
+- Preset 1's placeholder name on the Box screen and in the web editor is now **RBOX**. Newly
+  saved presets now store a blank name by default (instead of `PATCH n`); existing saved names
+  are untouched. On the Box screen a blank preset name now shows as blank (just the number),
+  except preset 1, which shows **RBOX**.
+
+### 0.2.90
+
+- Preset names set in the web editor are now limited to 5 characters (older longer names
+  still load and display). The **S** box on the Box screen no longer shows scene dots; the
+  scene label is drawn larger, filling the box.
+
+### 0.2.89
+
+- The preset header line on the Box screen now always uses maximum-size text, cropped to the
+  width of the header box when the preset name is long.
+
+### 0.2.88
+
+- The preset header on the Box screen is now one line — preset number and name together
+  (e.g. `1 RBOX95`) — sized to fill the header box, with long names cropped to fit.
+
+### 0.2.87
+
+- Preset 1 now shows **RBOX95** as its placeholder name on the Box screen and in the web editor
+  while it is empty or has no name of its own.
+
+### 0.2.86
+
+- In the web editor, the preset row now has **Rename** (renames the selected preset on the Box,
+  web only) and **Save As** (asks for a preset number and stores the playing chain there) buttons.
+
+### 0.2.85
+
+- In the Web Manager, the page and the status bar are now centered in the browser window.
+
+### 0.2.84
+
+- In the Web Manager, the status line is now a fixed black header bar with neon-green text
+  that stays visible at the top of the page. Export effect IDs and Import effect IDs now
+  each have their own heading and JSON text box.
+
+### 0.2.83
+
+- In the Web Manager, after an import the page now scrolls back to the top so the bold
+  status line showing the result is visible.
+
+### 0.2.82
+
+- In the Web Manager, an invalid Effect IDs JSON on Import now shows the error in an alert box
+  (and still imports nothing).
+
+### 0.2.81
+
+- Web Manager **Export effect IDs (json)** now writes `{"name","id"}` pairs instead of bare ID
+  strings, so an imported list keeps the effect names the box uses to map each ID to an
+  installed effect.
+
+### 0.2.80
+
+- The Web Manager gained **Export effect IDs (json)** and **Import effect IDs (json)** buttons
+  with a text box: export your saved effect IDs as a JSON list, or paste such a list to save
+  those IDs on the box (duplicates are skipped; invalid JSON shows an error and imports nothing).
+
+### 0.2.79
+
+- The scene box on the main page now reads just **S** while a preset has no S2–S5 scenes;
+  it shows the scene number (**S1**–**S5**) as soon as an extra scene exists.
+
+### 0.2.78
+
+- Switching scenes no longer saves the preset automatically: unsaved tweaks are discarded
+  on a scene switch (press **SAVE** first to keep them), and entering an RPK solo effect
+  no longer snapshots the live chain — returning reloads the saved preset. Fewer writes
+  to storage for the same playing.
 
 ### 0.2.77
 

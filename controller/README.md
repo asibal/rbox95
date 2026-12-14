@@ -1,22 +1,36 @@
-# App Controller
+# RBOX95 Controller
 
-This project keeps two interfaces and one shared protocol/state layer.
-`web/` is the desktop browser UI; `mobile/` is the touch UI. Both import `shared/`.
-The host provides MIDI transport, never device-specific application semantics.
+Creator Lab companion interfaces for RBOX95. `mobile/` is the touch controller:
+the web editor's page sized for a phone (presets, scenes, every effect with its
+parameters inline, add effect, and Device Manager for saved effect IDs plus
+backup/restore). `web/` is the generic single-fader example interface.
 
-Enable Web and/or Mobile in Creator Lab. Preview uses `?demo=1` and no hardware.
-Export writes a portable `.clcontrol` file and/or a static website folder.
-The source App ID/version are bound automatically by Creator Lab at build time.
+The controller speaks RBOX95's own SysEx protocol (`F0 7D 42 33 ...`, the same
+one the web editor uses). The implementation lives in `shared/`:
 
-The example uses CC20 for a normalized value and CC21 to query it, channel 1.
-`device/companion.h` decodes both USB and BT events and sends device feedback.
-Call `creator_controller_event(platform,event,yourValue)` from your App's event
-handler and refresh its screen when it returns true. New app-blank projects are
-wired to this example; other App templates require integrating the handler or
-adapting `shared/protocol.js` to their own existing messages. This is an App-side
-SDK helper, not new firmware. Deploying headers never changes a physical device.
+- `rbox95-protocol.js` - frame constants, 7-bit-safe `Writer`/`Reader` and the
+  request/reply `Rbox95Client` (mirrors `wx_handle` in `src/chain.c` and the
+  `Client` in `editor/index.html`).
+- `rbox95-demo.js` - `DemoBox`, an in-memory RBOX95 for `?demo=1`.
+- `rbox95-state.js` - device snapshots, display-unit conversion for factory
+  effects and the action layer.
 
-`openDevice` verifies the target App identity/version before sending App messages.
+Keep the protocol module in sync with the Box-side protocol when it changes
+(see `DEVELOPING.md`, *Web editor protocol*). BLE MIDI hosts cap one SysEx
+message below 256 bytes, so the client requests small pages (3 parameters, 5
+models, 6 packs, 2 saved IDs per reply) and advances by the rows it actually
+received.
+
+`shared/device.js` provides the MIDI transport (Web MIDI, or the companion
+host's native MIDI) and verifies the target App identity/version before any App
+message is sent. The host provides MIDI transport, never device-specific
+application semantics. Preview uses `?demo=1` and no hardware.
+
+Enable Web and/or Mobile in Creator Lab. Export writes a portable `.clcontrol`
+file and/or a static website folder. The source App ID/version are bound
+automatically by Creator Lab at build time.
+
 Desktop browsers need Web MIDI support; mobile native USB support depends on the
 companion host. BT packet framing is never implemented by controller authors.
-Keep framework outputs and assets local. Do not embed credentials in controllers.
+Keep framework outputs and assets local. Do not embed credentials in
+controllers.

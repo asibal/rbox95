@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "graph": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "input",
+        "kind": "input",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      },
+      {
+        "id": "fx",
+        "kind": "tremolo",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {
+          "depth": 50.0,
+          "rate": 5.0
+        },
+        "expose": {
+          "depth": true,
+          "labmod_depth_anchor": false,
+          "labmod_depth_depth": false,
+          "labmod_depth_max": false,
+          "labmod_depth_min": false,
+          "labmod_depth_span": false,
+          "labmod_rate_anchor": false,
+          "labmod_rate_depth": false,
+          "labmod_rate_max": false,
+          "labmod_rate_min": false,
+          "labmod_rate_span": false,
+          "rate": true
+        },
+        "options": {}
+      },
+      {
+        "id": "output",
+        "kind": "output",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      }
+    ],
+    "cables": [
+      {
+        "from": "input.out",
+        "to": "fx.in"
+      },
+      {
+        "from": "fx.out",
+        "to": "output.in"
+      }
+    ]
+  },
+  "synced": {
+    "flow": "c355ae91a3637155",
+    "code": "23f5d1783d660c67"
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "graph": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "input",
+        "kind": "input",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      },
+      {
+        "id": "verb",
+        "kind": "freeverb",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {
+          "damp": 40.0,
+          "decay": 2.2,
+          "diffusion": 70.0,
+          "mix": 30.0,
+          "predelay": 0.0
+        },
+        "expose": {
+          "damp": true,
+          "decay": true,
+          "diffusion": true,
+          "labmod_damp_anchor": false,
+          "labmod_damp_depth": false,
+          "labmod_damp_max": false,
+          "labmod_damp_min": false,
+          "labmod_damp_span": false,
+          "labmod_decay_anchor": false,
+          "labmod_decay_depth": false,
+          "labmod_decay_max": false,
+          "labmod_decay_min": false,
+          "labmod_decay_span": false,
+          "labmod_diffusion_anchor": false,
+          "labmod_diffusion_depth": false,
+          "labmod_diffusion_max": false,
+          "labmod_diffusion_min": false,
+          "labmod_diffusion_span": false,
+          "labmod_mix_anchor": false,
+          "labmod_mix_depth": false,
+          "labmod_mix_max": false,
+          "labmod_mix_min": false,
+          "labmod_mix_span": false,
+          "labmod_predelay_anchor": false,
+          "labmod_predelay_depth": false,
+          "labmod_predelay_max": false,
+          "labmod_predelay_min": false,
+          "labmod_predelay_span": false,
+          "mix": true,
+          "predelay": true
+        },
+        "options": {}
+      },
+      {
+        "id": "output",
+        "kind": "output",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      }
+    ],
+    "cables": [
+      {
+        "from": "input.out",
+        "to": "verb.in"
+      },
+      {
+        "from": "verb.out",
+        "to": "output.in"
+      }
+    ]
+  },
+  "synced": {
+    "flow": "9bbb4b180250b621",
+    "code": "61ac4fb59547f18e"
+  }
+}

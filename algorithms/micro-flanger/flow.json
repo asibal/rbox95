@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "graph": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "input",
+        "kind": "input",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      },
+      {
+        "id": "fx",
+        "kind": "flanger",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {
+          "depth": 70.0,
+          "fdbk": 40.0,
+          "mix": 50.0,
+          "rate": 0.3
+        },
+        "expose": {
+          "depth": true,
+          "fdbk": true,
+          "labmod_depth_anchor": false,
+          "labmod_depth_depth": false,
+          "labmod_depth_max": false,
+          "labmod_depth_min": false,
+          "labmod_depth_span": false,
+          "labmod_fdbk_anchor": false,
+          "labmod_fdbk_depth": false,
+          "labmod_fdbk_max": false,
+          "labmod_fdbk_min": false,
+          "labmod_fdbk_span": false,
+          "labmod_mix_anchor": false,
+          "labmod_mix_depth": false,
+          "labmod_mix_max": false,
+          "labmod_mix_min": false,
+          "labmod_mix_span": false,
+          "labmod_rate_anchor": false,
+          "labmod_rate_depth": false,
+          "labmod_rate_max": false,
+          "labmod_rate_min": false,
+          "labmod_rate_span": false,
+          "mix": true,
+          "rate": true
+        },
+        "options": {}
+      },
+      {
+        "id": "output",
+        "kind": "output",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      }
+    ],
+    "cables": [
+      {
+        "from": "input.out",
+        "to": "fx.in"
+      },
+      {
+        "from": "fx.out",
+        "to": "output.in"
+      }
+    ]
+  },
+  "synced": {
+    "flow": "903a624236d38d0a",
+    "code": "85f971b0062b8636"
+  }
+}

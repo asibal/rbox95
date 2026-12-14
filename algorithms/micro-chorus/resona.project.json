@@ -1,0 +1,12 @@
+{
+  "name": "Micro Chorus",
+  "id": "org.tonio.rbox95.fx.chorus",
+  "version": "0.2.0",
+  "api": 1,
+  "description": "Lightweight chorus meant to be used inside RBOX95 Multi FX Box App for the Resona Box. Two detuned, slowly moving copies of the signal.",
+  "sources": [
+    "src/dsp.cpp",
+    "src/ui.cpp",
+    "src/main.cpp"
+  ]
+}

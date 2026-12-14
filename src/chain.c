@@ -38,6 +38,11 @@
 #define LED_BYPASS_FLASH_MS 200U
 #define TIMER_POLL 1U
 #define TIMER_STORE 2U /* stepped app-store writes (one flash write per tick) */
+#define TIMER_STEP 3U  /* coalesced rapid preset steps (knob-rest load) */
+#define TIMER_MODEL 4U /* coalesced model/variant scroll (knob-rest recreate) */
+#define TIMER_CPU 5U   /* one-shot CPU recording 1s after an add/remove */
+#define STEP_DEBOUNCE_MS 350U
+#define MODEL_DEBOUNCE_MS 350U
 #define PACK_MAX 37U /* catalog entries: 5 factory engines + up to 32 installed packs */
 #define TOAST_MS 2500U
 
@@ -131,6 +136,25 @@ static uint8_t g_settings_selected;
 static uint8_t g_global_eq_selected;
 static uint8_t g_gesture_actions[GESTURE_COUNT];
 static int g_model_edit = -1;
+
+/* Pending model/variant scroll: editor detents update the displayed target
+ * (g_model_edit) immediately but the expensive cg_recreate runs once when
+ * the knob rests (TIMER_MODEL) or is flushed by save/scene/home/WX paths. */
+static bool g_model_pending;
+static uint8_t g_model_pending_fx;
+static bool g_model_pending_model;  /* g_model_pending_idx is valid */
+static int g_model_pending_idx;     /* bank position */
+static bool g_model_pending_variant; /* g_model_pending_var is valid */
+static uint8_t g_model_pending_var;
+/* Rapid preset steps (Enc2 PRESET+/-): first detent loads immediately; a
+ * detent arriving within STEP_DEBOUNCE_MS of the previous step is coalesced
+ * into g_step_target and loaded when the knob rests (TIMER_STEP). */
+static bool g_step_pending;
+static int g_step_target = -1;
+static uint32_t g_last_step_ms;
+
+static void model_pending_flush(void);
+static void model_pending_cancel(void);
 static bool g_editing;
 static bool g_reorder_mode;
 static bool g_preset_browse;
@@ -148,7 +172,7 @@ static bool g_mute_wet;
  * settings record so the mode survives the reboot into it and back. */
 static bool g_solo_cfg_active;
 static uint32_t g_solo_cfg_entry;
-static bool g_solo_cfg_has_snapshot;
+static bool g_solo_cfg_has_snapshot; /* legacy: only ever cleared now (see init) */
 static bool g_solo_mode; /* running after reboot, preset-chain solo */
 static bool g_solo_active; /* a factory-engine solo is running (editor page) */
 static bool g_solo_saved_dirty; /* preset-dirty flag snapshot for solo restore */
@@ -377,28 +401,8 @@ static bool effect_slot_selected(void)
 
 /* ---- sync ---------------------------------------------------------------------- */
 
-static void scan_models(void)
-{
-    int n = P->entry_count();
-
-    memset(g_model_count, 0, sizeof(g_model_count));
-    for (int i = 0; i < n; ++i) {
-        resona_entry_info en;
-        uint32_t bank;
-
-        if (P->entry_info((uint32_t)i, &en) != RESONA_OK) {
-            continue;
-        }
-        bank = en.kind == RESONA_ENTRY_AMP ? 0U : en.kind == RESONA_ENTRY_NAM ? 1U :
-               en.kind == RESONA_ENTRY_IR ? 2U : MODEL_BANKS;
-        if (bank < MODEL_BANKS && g_model_count[bank] < MODEL_SLOTS) {
-            g_model_ids[bank][g_model_count[bank]] = en.id;
-            strncpy(g_model_names[bank][g_model_count[bank]], en.name, 23);
-            g_model_names[bank][g_model_count[bank]][23] = '\0';
-            g_model_count[bank]++;
-        }
-    }
-}
+/* The entry list is enumerated once by scan_entries() (below, with the pack
+ * catalog), which fills both the model banks and the pack catalog. */
 
 static void sync_platform(void)
 {
@@ -410,9 +414,13 @@ static void sync_platform(void)
     P->global_eq_get(&g_eq_enabled, g_eq_bands, &g_eq_level);
 }
 
+static void midi_channel_refresh(void); /* defined with midi_channel_ok below */
+
 static void refresh_chain(void)
 {
     bool changed = false;
+
+    midi_channel_refresh(); /* cached MIDI channel, refreshed on this 500 ms poll */
 
     for (uint8_t i = 0U; i < g_fx_count; ++i) {
         uint8_t fault = g_fx[i].fault;
@@ -856,6 +864,59 @@ static void capture_resources_snapshot(void)
     }
 }
 
+/* CPU-max determination lives entirely on the device (the editor only
+ * reads the recorded result via GET_CPU): every successful add/remove —
+ * Box UI or web editor — records the CPU just before the change, then
+ * polls once more 1s later (TIMER_CPU). For an add, a drop of more than
+ * 10 points versus the before value means the guard bypassed an effect
+ * (adding should raise CPU, never drop it): cpu_max is set (and the Box
+ * toasts CPU Maxed, replacing EFFECT ADDED). The after value becomes the
+ * last recorded CPU readers see; cpu_max clears on the next recorded
+ * add/remove and whenever a new preset becomes active. A second add
+ * within the second overwrites the before value and restarts the timer. */
+static uint32_t g_cpu_last_pct;
+static bool g_cpu_last_valid;
+static uint32_t g_cpu_before_pct;
+static bool g_cpu_before_valid;
+static bool g_cpu_pending_is_add;
+static bool g_cpu_max;
+
+static void cpu_state_reset(void)
+{
+    g_cpu_last_valid = false;
+    g_cpu_before_valid = false;
+    g_cpu_max = false;
+    (void)P->timer_stop(TIMER_CPU);
+}
+
+/* Snapshot the current CPU as the "before" value for an imminent add. */
+static void cpu_capture_before(void)
+{
+    capture_resources_snapshot();
+    g_cpu_before_pct = g_cpu_pct;
+    g_cpu_before_valid = g_cpu_pct_valid;
+}
+
+/* One-shot, 1s after an add/remove: record the settled CPU. Adds also
+ * evaluate the drop versus the before value captured at add time. */
+static void cpu_check_after_op(void)
+{
+    capture_resources_snapshot();
+    if (!g_cpu_pct_valid) {
+        return;
+    }
+    if (g_cpu_pending_is_add) {
+        g_cpu_max = g_cpu_before_valid && g_cpu_before_pct > g_cpu_pct + 10U;
+        if (g_cpu_max) {
+            show_toast("CPU Maxed");
+        }
+    } else {
+        g_cpu_max = false;
+    }
+    g_cpu_last_pct = g_cpu_pct;
+    g_cpu_last_valid = true;
+}
+
 static void format_setting_values(char values[BOX_UI_MAX_ROWS][16])
 {
     int32_t v = 0;
@@ -1040,10 +1101,18 @@ static void enc2_on_move(int from, int to)
 
 /* ---- presets ------------------------------------------------------------------- */
 
+/* The active slot as parsed by scan_slots() at boot, so app_init does not
+ * re-read + re-parse the same record for the initial load. */
+static cs_slot_t g_boot_slot;
+static bool g_boot_slot_valid;
+static int g_boot_slot_index = -1;
+
 static void scan_slots(void)
 {
     memset(g_slot_used, 0, sizeof(g_slot_used));
     memset(g_slot_names, 0, sizeof(g_slot_names));
+    g_boot_slot_valid = false;
+    g_boot_slot_index = -1;
     for (int i = 0; i < cs_slot_count(); ++i) {
         static cs_slot_t slot;
 
@@ -1051,6 +1120,11 @@ static void scan_slots(void)
             g_slot_used[i] = true;
             memcpy(g_slot_names[i], slot.name, sizeof(g_slot_names[i]) - 1U);
             g_slot_names[i][16] = '\0';
+            if (i == g_preset_slot) {
+                memcpy(&g_boot_slot, &slot, sizeof(slot));
+                g_boot_slot_valid = true;
+                g_boot_slot_index = i;
+            }
         }
     }
 }
@@ -1075,19 +1149,18 @@ static void preset_name_for(int slot, char *out, size_t cap)
     }
     out[0] = '\0';
     if (slot < 0 || slot >= cs_slot_count()) {
-        snprintf(out, cap, "INIT PRESET");
         return;
     }
-    if (g_slot_used[slot]) {
-        if (g_slot_names[slot][0]) {
-            snprintf(out, cap, "%s", g_slot_names[slot]);
-        } else {
-            snprintf(out, cap, "PATCH %d", slot + 1);
-        }
-    } else if (slot == g_preset_slot && g_preset_dirty) {
-        snprintf(out, cap, "INIT PRESET");
-    } else {
-        snprintf(out, cap, "EMPTY");
+    /* Preset 1's placeholder: an empty slot 1, or one whose stored name
+     * is empty or the legacy auto-stamped "PATCH 1", displays as RBOX.
+     * Every other blank name displays as-is (empty). */
+    if (slot == 0 && (!g_slot_used[0] || g_slot_names[0][0] == '\0' ||
+                      strcmp(g_slot_names[0], "PATCH 1") == 0)) {
+        snprintf(out, cap, "RBOX");
+        return;
+    }
+    if (g_slot_used[slot] && g_slot_names[slot][0]) {
+        snprintf(out, cap, "%s", g_slot_names[slot]);
     }
 }
 
@@ -1266,22 +1339,38 @@ static uint8_t scene_step(uint8_t current, int delta)
     return list[np];
 }
 
-static bool live_matches_scene(uint8_t no)
+/* Single pass over the live chain: does live match scene `no` exactly, and
+ * (when the capture arrays are non-NULL) snapshot live enabled+Q for rollback
+ * in the same pass. Replaces the former matches-check + separate capture
+ * scan pair in apply_scene_internal. */
+static bool live_matches_scene_capture(uint8_t no,
+                                       uint8_t cap_enabled[CG_MAX_FX],
+                                       uint16_t cap_q[CG_MAX_FX][CG_MAX_PARAMS])
 {
+    bool matches = true;
+
     for (uint8_t e = 0U; e < g_fx_count; ++e) {
         uint32_t pc = g_fx[e].param_count > CG_MAX_PARAMS ? CG_MAX_PARAMS :
                       g_fx[e].param_count;
 
+        if (cap_enabled) {
+            cap_enabled[e] = g_fx[e].enabled;
+        }
         if ((g_fx[e].enabled != 0U) != (scene_enabled_of(no, e) != 0U)) {
-            return false;
+            matches = false;
         }
         for (uint32_t p = 0U; p < pc; ++p) {
-            if (fx_q_value(&g_fx[e], p) != scene_q_of(no, e, p)) {
-                return false;
+            uint16_t qv = fx_q_value(&g_fx[e], p);
+
+            if (cap_q) {
+                cap_q[e][p] = qv;
+            }
+            if (qv != scene_q_of(no, e, p)) {
+                matches = false;
             }
         }
     }
-    return true;
+    return matches;
 }
 
 static void set_fx_param_q(uint8_t e, uint32_t p, uint16_t qv)
@@ -1348,25 +1437,42 @@ static bool apply_scene_values(uint8_t no, bool full)
     return true;
 }
 
-/* Auto-save used before a user scene switch (§3.4); defined below. */
-static int save_current_preset(bool force, bool quiet);
-
 static void apply_scene_internal(uint8_t no)
 {
     bool full;
     uint8_t prev_enabled[CG_MAX_FX];
     uint16_t prev_q[CG_MAX_FX][CG_MAX_PARAMS];
 
+    model_pending_flush(); /* structural edit first; may clear scenes */
     if (!scene_is_present(no)) {
         return;
     }
-    if (no == g_scene_index && live_matches_scene(no)) {
-        g_scene_target = no;
-        g_dirty = true;
-        return;
+    {
+        /* One scan decides same-scene no-op and full-vs-union, capturing
+         * rollback values in the same pass — but only when some enabled
+         * flag will change: apply_scene_values can only fail via the graph
+         * commit that an enabled change triggers, so a param-only switch
+         * needs no rollback snapshot at all. */
+        bool will_rebuild = false;
+        bool matches_active;
+        uint8_t e;
+
+        for (e = 0U; e < g_fx_count; ++e) {
+            if ((g_fx[e].enabled != 0U) != (scene_enabled_of(no, e) != 0U)) {
+                will_rebuild = true;
+                break;
+            }
+        }
+        matches_active = live_matches_scene_capture(g_scene_index,
+                                                    will_rebuild ? prev_enabled : NULL,
+                                                    will_rebuild ? prev_q : NULL);
+        if (no == g_scene_index && matches_active) {
+            g_scene_target = no;
+            g_dirty = true;
+            return;
+        }
+        full = !matches_active;
     }
-    full = !live_matches_scene(g_scene_index);
-    capture_live_arrays(prev_enabled, prev_q);
     if (!apply_scene_values(no, full)) {
         /* Graph refused: restore the previous scene's live values and
          * keep the old scene active. */
@@ -1401,18 +1507,16 @@ static void apply_scene_internal(uint8_t no)
     g_dirty = true;
 }
 
-/* User-initiated scene switch (§3.4): a dirty preset is silently
- * saved first (forced overwrite of the current slot, no toast on
- * success), then the switch applies. A failed save aborts the switch
- * with the active scene and live tweaks unchanged. */
+/* User-initiated scene switch (§3.4): unsaved live tweaks are
+ * discarded (apply_scene_internal full-restores the target scene when
+ * the live values diverge from the active scene) and nothing is
+ * written to flash — persisting tweaks is SAVE's job alone. Unsaved
+ * scene-table changes stay dirty in RAM until SAVE. A refused graph
+ * commit rolls back to the previous scene/tweaks inside
+ * apply_scene_internal. */
 static void apply_scene(uint8_t no)
 {
     if (!scene_is_present(no)) {
-        return;
-    }
-    if (g_preset_dirty && save_current_preset(true, true) != 0) {
-        g_scene_target = g_scene_index;
-        g_dirty = true;
         return;
     }
     apply_scene_internal(no);
@@ -1458,9 +1562,10 @@ static void slot_from_chain(cs_slot_t *slot, int index)
     slot->bypass = (uint8_t)(g_bypass != 0);
     if (g_slot_used[index] && g_slot_names[index][0]) {
         memcpy(slot->name, g_slot_names[index], sizeof(slot->name));
-    } else {
-        snprintf(slot->name, sizeof(slot->name), "PATCH %d", index + 1);
     }
+    /* Otherwise the name stays blank (memset above): a first save stores
+     * an empty name, displayed as-is (preset 1 shows its RBOX placeholder).
+     * Names saved by older builds ("PATCH n") are preserved above. */
     for (uint8_t e = 0U; e < g_fx_count; ++e) {
         fx_t *x = &g_fx[e];
         cs_fx_record_t *r = &slot->fx[e];
@@ -1493,6 +1598,7 @@ static int save_current_preset(bool force, bool quiet)
     int index = g_preset_slot;
     int rc;
 
+    model_pending_flush(); /* a scrolled-but-unapplied model must be saved */
     if (index < 0 || index >= cs_slot_count()) {
         show_toast("NO PRESET SLOT");
         return -1;
@@ -1570,6 +1676,210 @@ static void add_missing_pack(fx_t *item, const cs_fx_record_t *r)
     strncpy(item->name, "MISSING RPK", sizeof(item->name) - 1U);
 }
 
+/* Dequantize + apply stored Q values to fx. With skip_unchanged, parameters
+ * whose current Q already equals the stored Q are not re-set (the diff-load
+ * path reusing a live instance). */
+static void fx_apply_q(fx_t *fx, const uint16_t *q, uint32_t n, bool skip_unchanged)
+{
+    uint32_t m = n;
+    uint32_t i;
+
+    if (!fx || fx->handle == 0U || !q) {
+        return;
+    }
+    if (m > CG_MAX_PARAMS) {
+        m = CG_MAX_PARAMS;
+    }
+    if (m > fx->param_count) {
+        m = fx->param_count;
+    }
+    for (i = 0U; i < m; ++i) {
+        resona_effect_param qi;
+        float span;
+
+        if (skip_unchanged && fx_q_value(fx, i) == q[i]) {
+            continue;
+        }
+        if (cg_param_info(fx, i, &qi) != RESONA_OK) {
+            continue;
+        }
+        span = qi.max - qi.min;
+        if (span <= 0.0f) {
+            continue;
+        }
+        (void)cg_param_set_value(fx, i, qi.min + ((float)q[i] / 65535.0f) * span);
+    }
+}
+
+/* Identity match between a live instance (pre-load copy) and a stored record:
+ * same kind/engine/variant (factory) or pack id+crc (pack). A stored AUTO
+ * model matches any firmware-resolved concrete model on the live instance. */
+static bool fx_matches_record(const fx_t *fx, const cs_fx_record_t *r)
+{
+    if (!fx || fx->handle == 0U || !r) {
+        return false;
+    }
+    if (r->kind == FX_KIND_FACTORY) {
+        return fx->kind == FX_KIND_FACTORY && fx->engine == r->engine &&
+               fx->variant == r->variant &&
+               (r->model == CG_PACK_AUTO_MODEL || fx->model == r->model);
+    }
+    return fx->kind == FX_KIND_PACK && fx->pack_crc32 == r->pack_crc32 &&
+           strcmp(fx->pack_id, r->pack_id) == 0;
+}
+
+enum {
+    DIFF_OK = 0,       /* new chain committed */
+    DIFF_ROLLBACK = 1, /* commit refused; previous chain restored + rebuilt */
+    DIFF_RECREATE = 2, /* restore rebuild also refused; caller recreates saved */
+    DIFF_FALLBACK = 3  /* create refused for memory; caller uses legacy path */
+};
+
+/* Diff-apply a slot onto the live chain: instances whose identity matches a
+ * stored record are reused in place (only changed parameters are re-set, like
+ * a scene switch); replacements are created BEFORE the old graph is touched
+ * and old instances are destroyed only after the new graph commits, so the
+ * previous chain keeps playing throughout. On a memory refusal while creating
+ * replacements (old + new coexist), staged instances are destroyed and the
+ * caller falls back to the legacy destroy-first path. g_bypass must already
+ * hold the slot's bypass; saved[] holds the pre-load chain (structs + Q). */
+static int apply_slot_diff(const cs_slot_t *slot, fx_t *saved,
+                           uint8_t saved_count, int saved_bypass)
+{
+    static fx_t next[CG_MAX_FX]; /* hoisted: two fx arrays + locals are a lot of stack */
+    bool claimed[CG_MAX_FX];
+    bool reused[CG_MAX_FX];
+    int8_t reuse_src[CG_MAX_FX];
+    uint16_t reuse_q[CG_MAX_FX][CG_MAX_PARAMS];
+    uint8_t reuse_qcount[CG_MAX_FX];
+    uint8_t staged = 0U;
+    bool need_rebuild = (g_bypass != saved_bypass);
+    uint8_t e;
+
+    if (slot->count > CG_MAX_FX) {
+        return DIFF_FALLBACK;
+    }
+    memset(claimed, 0, sizeof(claimed));
+    memset(reused, 0, sizeof(reused));
+    memset(reuse_qcount, 0, sizeof(reuse_qcount));
+    for (e = 0U; e < CG_MAX_FX; ++e) {
+        reuse_src[e] = -1;
+    }
+    for (e = 0U; e < slot->count; ++e) {
+        const cs_fx_record_t *r = &slot->fx[e];
+        int src = -1;
+        uint8_t j;
+
+        for (j = 0U; j < saved_count; ++j) {
+            if (!claimed[j] && fx_matches_record(&saved[j], r)) {
+                src = (int)j;
+                break;
+            }
+        }
+        if (src >= 0) {
+            uint32_t p;
+            uint32_t n = saved[src].param_count < CG_MAX_PARAMS ?
+                         saved[src].param_count : CG_MAX_PARAMS;
+
+            claimed[src] = true;
+            reused[e] = true;
+            reuse_src[e] = (int8_t)src;
+            next[e] = saved[src];
+            for (p = 0U; p < n; ++p) {
+                reuse_q[e][p] = fx_q_value(&next[e], p);
+            }
+            reuse_qcount[e] = (uint8_t)n;
+            if (next[e].enabled != r->enabled) {
+                need_rebuild = true;
+            }
+            next[e].enabled = r->enabled;
+            fx_apply_q(&next[e], r->q, r->param_count, true);
+        } else {
+            fx_t item;
+            int rc;
+
+            if (r->kind == FX_KIND_FACTORY) {
+                uint32_t model = r->model == CG_PACK_AUTO_MODEL ?
+                                 RESONA_EFFECT_AUTO_MODEL : r->model;
+                rc = cg_create_factory(&item, r->engine, model, r->variant);
+            } else {
+                rc = cg_create_pack(&item, r->pack_id, r->pack_crc32);
+                if (rc == RESONA_ERR_PACK_CRC) {
+                    int retry = cg_create_pack(&item, r->pack_id, 0U);
+
+                    if (retry == RESONA_OK) {
+                        show_toast("PACK UPDATED");
+                        rc = RESONA_OK;
+                    }
+                }
+            }
+            if (rc == RESONA_ERR_NO_MEMORY || rc == RESONA_ERR_BUDGET ||
+                rc == RESONA_ERR_FULL) {
+                uint8_t k;
+
+                for (k = 0U; k < staged; ++k) {
+                    if (!reused[k]) {
+                        (void)cg_destroy_item(&next[k]);
+                    }
+                }
+                return DIFF_FALLBACK;
+            }
+            if (rc != RESONA_OK) {
+                add_missing_pack(&item, r);
+            } else {
+                item.enabled = r->enabled;
+                fx_apply_q(&item, r->q, r->param_count, false);
+            }
+            next[e] = item;
+            need_rebuild = true;
+        }
+        staged++;
+    }
+    if (slot->count != saved_count) {
+        need_rebuild = true;
+    } else {
+        for (e = 0U; e < slot->count; ++e) {
+            if (next[e].handle != saved[e].handle) {
+                need_rebuild = true;
+                break;
+            }
+        }
+    }
+    memcpy(g_fx, next, sizeof(g_fx));
+    g_fx_count = slot->count;
+    if (need_rebuild && cg_rebuild(g_bypass != 0) != RESONA_OK) {
+        uint8_t k;
+
+        /* Refused commit: the previous graph is still routed. Restore any
+         * reused instance's parameters, drop the staged replacements
+         * (unrouted), and put the previous chain back. */
+        for (k = 0U; k < staged; ++k) {
+            if (reused[k]) {
+                fx_t tmp = saved[reuse_src[k]];
+
+                fx_apply_q(&tmp, reuse_q[k], reuse_qcount[k], false);
+            } else {
+                (void)cg_destroy_item(&next[k]);
+            }
+        }
+        memcpy(g_fx, saved, sizeof(g_fx));
+        g_fx_count = saved_count;
+        g_bypass = saved_bypass;
+        if (cg_rebuild(g_bypass != 0) != RESONA_OK) {
+            return DIFF_RECREATE;
+        }
+        return DIFF_ROLLBACK;
+    }
+    /* Committed (or routing unchanged): unclaimed old instances are unrouted
+     * now and can be destroyed. */
+    for (e = 0U; e < saved_count; ++e) {
+        if (!claimed[e]) {
+            (void)cg_destroy_item(&saved[e]);
+        }
+    }
+    return DIFF_OK;
+}
+
 static int recreate_saved_chain(fx_t *saved, uint8_t count); /* below */
 
 static bool apply_slot(const cs_slot_t *slot, int index)
@@ -1578,7 +1888,10 @@ static bool apply_slot(const cs_slot_t *slot, int index)
     uint8_t saved_count = g_fx_count;
     int saved_bypass = g_bypass;
     int rc_build;
+    uint32_t t0 = now();
+    char line[64];
 
+    model_pending_cancel(); /* the load supersedes any unapplied model scroll */
     memcpy(saved, g_fx, sizeof(saved));
     /* Capture Q while the handles are alive, for the rollback below
      * (recreate_saved_chain's own prefill would find them destroyed). */
@@ -1595,9 +1908,38 @@ static bool apply_slot(const cs_slot_t *slot, int index)
     }
     g_bypass = slot->bypass ? 1 : 0;
     g_enc2_effect_valid = false; /* identity at any index is unknown now */
+    {
+        int drc = apply_slot_diff(slot, saved, saved_count, saved_bypass);
+
+        if (drc == DIFF_ROLLBACK) {
+            show_toast("LOAD FAILED");
+            snprintf(line, sizeof(line), "rbox95: load slot %d rebuild-failed %lums",
+                     index, (unsigned long)(now() - t0));
+            P->log(line);
+            return false;
+        }
+        if (drc == DIFF_RECREATE) {
+            show_toast("LOAD FAILED");
+            (void)recreate_saved_chain(saved, saved_count);
+            snprintf(line, sizeof(line), "rbox95: load slot %d rebuild-failed %lums",
+                     index, (unsigned long)(now() - t0));
+            P->log(line);
+            return false;
+        }
+        if (drc == DIFF_FALLBACK) {
+            /* Create-first ran out of instance memory: destroy-first below. */
+        }
+        /* DIFF_OK falls through to the shared success tail. */
+        if (drc != DIFF_FALLBACK) {
+            goto slot_applied;
+        }
+    }
     if (cg_clear_chain() != RESONA_OK) {
         g_bypass = saved_bypass;
         show_toast("LOAD FAILED");
+        snprintf(line, sizeof(line), "rbox95: load slot %d dry-failed %lums",
+                 index, (unsigned long)(now() - t0));
+        P->log(line);
         return false;
     }
     for (uint8_t e = 0U; e < slot->count; ++e) {
@@ -1651,8 +1993,13 @@ static bool apply_slot(const cs_slot_t *slot, int index)
         show_toast("LOAD FAILED");
         g_bypass = saved_bypass;
         (void)recreate_saved_chain(saved, saved_count);
+        snprintf(line, sizeof(line), "rbox95: load slot %d rebuild-failed %lums",
+                 index, (unsigned long)(now() - t0));
+        P->log(line);
         return false;
     }
+slot_applied:
+    cpu_state_reset();
     g_preset_slot = index;
     g_preset_target = index;
     g_preset_dirty = false;
@@ -1679,6 +2026,9 @@ static bool apply_slot(const cs_slot_t *slot, int index)
     g_selected_effect = 0U;
     g_selected_main_item = MAIN_PRESET;
     preset_blink_stop();
+    snprintf(line, sizeof(line), "rbox95: load slot %d fx=%u %lums",
+             index, (unsigned)slot->count, (unsigned long)(now() - t0));
+    P->log(line);
     return true;
 }
 
@@ -1686,8 +2036,40 @@ static bool load_slot(int index)
 {
     static cs_slot_t slot;
 
+    /* A direct load (MIDI/WX/confirm/immediate step) supersedes any coalesced
+     * pending step. */
+    g_step_pending = false;
+    (void)P->timer_stop(TIMER_STEP);
     if (index < 0 || index >= cs_slot_count() || !cs_load_slot(index, &slot)) {
         return false;
+    }
+    /* Reloading the active slot while clean (no unsaved tweaks, on the base
+     * scene, matching bypass, no missing placeholders, no external-change
+     * conflict): the live chain already is this slot, so skip the rebuild
+     * entirely. A dirty chain still reloads (discarding tweaks) below. */
+    if (index == g_preset_slot && !g_preset_dirty && !g_tables_dirty &&
+        !g_preset_conflict && g_scene_index == 1U &&
+        g_fx_count == slot.count && g_bypass == g_stored_bypass &&
+        (slot.bypass ? 1 : 0) == g_stored_bypass) {
+        bool missing = false;
+        uint8_t i;
+
+        for (i = 0U; i < g_fx_count; ++i) {
+            if (g_fx[i].handle == 0U) {
+                missing = true;
+                break;
+            }
+        }
+        if (!missing) {
+            char line[48];
+
+            snprintf(line, sizeof(line), "rbox95: load slot %d unchanged, skipped",
+                     index);
+            P->log(line);
+            g_preset_target = index;
+            g_dirty = true;
+            return true;
+        }
     }
     if (!apply_slot(&slot, index)) {
         return false;
@@ -1706,6 +2088,7 @@ static bool activate_empty_slot(int index)
     if (index < 0 || index >= cs_slot_count() || g_slot_used[index]) {
         return false;
     }
+    cpu_state_reset();
     g_preset_slot = index;
     g_preset_target = index;
     g_preset_dirty = true;
@@ -1789,13 +2172,32 @@ static void confirm_save_as(void)
 static void step_preset(int delta)
 {
     int next;
+    uint32_t ms;
 
     if (delta == 0 || cs_slot_count() == 0) {
         return;
     }
     /* A successful load lands on the main page (apply_slot resets the
      * view); a refused/empty step must not yank the user out of the
-     * page they are on. */
+     * page they are on. The first detent of a burst loads immediately;
+     * detents arriving within STEP_DEBOUNCE_MS of the previous step are
+     * coalesced and loaded once the knob rests (TIMER_STEP), so spinning
+     * Enc2 through presets does not recreate a chain per detent. */
+    ms = now();
+    if (g_step_pending || (uint32_t)(ms - g_last_step_ms) < STEP_DEBOUNCE_MS) {
+        int base = g_step_pending ? g_step_target : g_preset_slot;
+
+        next = clamp_int(base + (delta > 0 ? 1 : -1), 0, cs_slot_count() - 1);
+        if (next == g_preset_slot) {
+            return;
+        }
+        g_step_pending = true;
+        g_step_target = next;
+        g_last_step_ms = ms;
+        (void)P->timer_start(TIMER_STEP, STEP_DEBOUNCE_MS, 1U);
+        return;
+    }
+    g_last_step_ms = ms;
     next = clamp_int(g_preset_slot + (delta > 0 ? 1 : -1), 0, cs_slot_count() - 1);
     if (next != g_preset_slot) {
         if (!load_slot(next)) {
@@ -1840,19 +2242,47 @@ static void fallback_pack_id(pack_item_t *it)
 {
     /* Firmware older than entry_pack_id: the entry list carries only display
      * names, so resolve through a compiled catalog of the supported pack IDs
-     * (Micro Gain, Micro EQ, Micro Delay and Micro Reverb from the gain1,
-     * eq1, delay1 and reverb_freeverb projects), then accept a raw entry
+     * (Micro Gain, Micro EQ, Micro Delay, Micro Reverb, Micro Chorus,
+     * Micro Flanger and Micro Tremolo from the App-owned algorithms/micro-*
+     * projects, plus the remaining SDK block packs
+     * from the sdk_* projects), then accept a raw entry
      * name that is itself a reverse-DNS ID. Anything else stays ID ? until
      * the firmware provides entry_pack_id(). */
     static const struct {
         const char *name;
         const char *id;
     } catalog[] = {
-        {"micro gain", "org.tonio.gain"}, /* simple gain in the gain1 project */
-        {"micro eq", "org.tonio.eq"}, /* five-band EQ in the eq1 project */
-        {"micro delay", "org.tonio.delay"}, /* digital delay in the delay1 project */
-        {"micro reverb", "org.tonio.reverb"}, /* freeverb in the reverb_freeverb project */
+        {"micro gain", "org.tonio.rbox95.fx.gain"}, /* simple gain in algorithms/micro-gain */
+        {"micro eq", "org.tonio.rbox95.fx.eq"}, /* five-band EQ in algorithms/micro-eq */
+        {"micro delay", "org.tonio.rbox95.fx.delay"}, /* digital delay in algorithms/micro-delay */
+        {"micro reverb", "org.tonio.rbox95.fx.reverb"}, /* freeverb in algorithms/micro-reverb */
         {"itg strobo tuner", "org.itg.strobo-tuner-dsp"},
+        {"sdk_allpass", "org.example.sdk-allpass"},
+        {"micro chorus", "org.tonio.rbox95.fx.chorus"}, /* detuned copies in algorithms/micro-chorus */
+        {"sdk_clip", "org.example.sdk-clip"},
+        {"sdk_comb", "org.example.sdk-comb"},
+        {"sdk_compressor", "org.example.sdk-compressor"},
+        {"sdk_crush", "org.example.sdk-crush"},
+        {"sdk_delay", "org.example.sdk-delay"},
+        {"sdk_delayline", "org.example.sdk-delayline"},
+        {"sdk_drive", "org.example.sdk-drive"},
+        {"sdk_eq", "org.example.sdk-eq"},
+        {"sdk_filter", "org.example.sdk-filter"},
+        {"micro flanger", "org.tonio.rbox95.fx.flanger"}, /* swept comb in algorithms/micro-flanger */
+        {"sdk_fold", "org.example.sdk-fold"},
+        {"sdk_gain", "org.example.sdk-gain"},
+        {"sdk_gate", "org.example.sdk-gate"},
+        {"sdk_mixer", "org.example.sdk-mixer"},
+        {"sdk_multiply", "org.example.sdk-multiply"},
+        {"sdk_onepole", "org.example.sdk-onepole"},
+        {"sdk_phase", "org.example.sdk-phase"},
+        {"sdk_phaser", "org.example.sdk-phaser"},
+        {"sdk_polezero", "org.example.sdk-polezero"},
+        {"sdk_rectify", "org.example.sdk-rectify"},
+        {"sdk_reverb", "org.example.sdk-reverb"},
+        {"sdk_room", "org.example.sdk-room"},
+        {"micro tremolo", "org.tonio.rbox95.fx.tremolo"}, /* level LFO in algorithms/micro-tremolo */
+        {"sdk_unitdelay", "org.example.sdk-unitdelay"},
     };
     char cand[sizeof(it->raw)];
     size_t len;
@@ -1921,11 +2351,15 @@ static void load_user_catalog(void)
     g_user_catalog_count = n > 0 ? (uint8_t)n : 0U;
 }
 
-static void pack_catalog_refresh(void)
+/* One enumeration pass over the platform entry list filling both the model
+ * banks (AMP/NAM/IR) and the pack catalog (replaces the former separate
+ * scan_models + pack_catalog_refresh enumerations at boot). */
+static void scan_entries(void)
 {
     int n = P->entry_count();
     uint8_t first_pack;
 
+    memset(g_model_count, 0, sizeof(g_model_count));
     g_pack_count = 0U;
     /* The five factory engines head the catalog, in chain order, so each can
      * be added from the ADD page like an installed pack. */
@@ -1940,12 +2374,23 @@ static void pack_catalog_refresh(void)
         it->label[sizeof(it->label) - 1U] = '\0';
     }
     first_pack = g_pack_count;
-    for (int i = 0; i < n && g_pack_count < PACK_MAX; ++i) {
+    for (int i = 0; i < n; ++i) {
         resona_entry_info en;
         pack_item_t *it;
+        uint32_t bank;
 
-        if (P->entry_info((uint32_t)i, &en) != RESONA_OK ||
-            en.kind != RESONA_ENTRY_PACK) {
+        if (P->entry_info((uint32_t)i, &en) != RESONA_OK) {
+            continue;
+        }
+        bank = en.kind == RESONA_ENTRY_AMP ? 0U : en.kind == RESONA_ENTRY_NAM ? 1U :
+               en.kind == RESONA_ENTRY_IR ? 2U : MODEL_BANKS;
+        if (bank < MODEL_BANKS && g_model_count[bank] < MODEL_SLOTS) {
+            g_model_ids[bank][g_model_count[bank]] = en.id;
+            strncpy(g_model_names[bank][g_model_count[bank]], en.name, 23);
+            g_model_names[bank][g_model_count[bank]][23] = '\0';
+            g_model_count[bank]++;
+        }
+        if (en.kind != RESONA_ENTRY_PACK || g_pack_count >= PACK_MAX) {
             continue;
         }
         it = &g_packs[g_pack_count++];
@@ -2068,6 +2513,7 @@ static int add_effect_now(int pos)
                    "Install effect using web manager");
         return RESONA_ERR_ARG;
     }
+    cpu_capture_before(); /* settled CPU of the chain before this add */
     if (pack->is_factory) {
         if (factory_in_chain(pack->engine)) {
             show_toast("ALREADY IN CHAIN");
@@ -2101,19 +2547,27 @@ static int add_effect_now(int pos)
         show_toast(error_label(rc, false));
         return rc;
     }
-    if (cg_rebuild(g_bypass != 0) != RESONA_OK) {
-        fx_t removed = g_fx[pos];
+    {
+        int brc = cg_rebuild(g_bypass != 0);
 
-        (void)cg_remove_at((uint8_t)pos);
-        if (cg_rebuild(g_bypass != 0) == RESONA_OK) {
-            /* The new graph is committed without the instance; only now may it go. */
-            cg_destroy_item(&removed);
-        } else {
-            (void)cg_insert_item(&removed, (uint8_t)pos);
-            (void)cg_rebuild(g_bypass != 0);
+        if (brc != RESONA_OK) {
+            fx_t removed = g_fx[pos];
+            bool restored = false;
+
+            (void)cg_remove_at((uint8_t)pos);
+            if (cg_rebuild(g_bypass != 0) == RESONA_OK) {
+                /* The new graph is committed without the instance; only now may it go. */
+                cg_destroy_item(&removed);
+                restored = true;
+            } else {
+                (void)cg_insert_item(&removed, (uint8_t)pos);
+                (void)cg_rebuild(g_bypass != 0);
+            }
+            show_toast("CHAIN REBUILD FAILED");
+            /* Propagate the commit's own error (e.g. NO_MEMORY) when the
+             * rollback graph stands, so the web editor can name it. */
+            return restored ? brc : RESONA_ERR_STATE;
         }
-        show_toast("CHAIN REBUILD FAILED");
-        return RESONA_ERR_STATE;
     }
     g_selected_effect = (uint8_t)pos;
     g_selected_main_item = (uint8_t)(MAIN_EFFECT0 + pos);
@@ -2122,6 +2576,10 @@ static int add_effect_now(int pos)
     scenes_on_structural_edit();
     g_view = BOX_VIEW_MAIN;
     show_toast("EFFECT ADDED");
+    /* Record the settled CPU 1s later and evaluate the drop on-device
+     * (recent add: the guard needs time to bypass an overloaded effect). */
+    g_cpu_pending_is_add = true;
+    (void)P->timer_start(TIMER_CPU, 1000U, 1U);
     return RESONA_OK;
 }
 
@@ -2153,6 +2611,9 @@ static void remove_effect_at(int index)
     enc2_on_remove(index);
     scenes_on_structural_edit();
     show_toast("EFFECT REMOVED");
+    /* Record the settled CPU 1s later (also cleared cpu_max then). */
+    g_cpu_pending_is_add = false;
+    (void)P->timer_start(TIMER_CPU, 1000U, 1U);
 }
 
 /* Destroy and recreate every instance from `saved` with its settings, then
@@ -2265,9 +2726,10 @@ static void reload_all_effects(void)
  * only offers for preset-chain packs — and preset edits are refused while
  * this App owns the graph — so an RPK solo reboots into a preset-chain
  * mode (solo_mode_begin below) where the pack plays as the preset and
- * draws its own screen; Encoder 1 long-press reboots back, restoring the
- * chain from the snapshot saved in the app store. Nothing here costs CPU
- * or memory until invoked. */
+ * draws its own screen; Encoder 1 long-press reboots back and reloads
+ * the stored preset — no chain snapshot is taken, so unsaved tweaks
+ * are discarded across a reboot-solo (SAVE beforehand to keep them).
+ * Nothing here costs CPU or memory until invoked. */
 
 static bool g_picker_solo; /* the picker was opened from Settings > SOLO EFFECT */
 static fx_t g_solo_saved[CG_MAX_FX];
@@ -2307,6 +2769,7 @@ static void solo_enter(const pack_item_t *it)
     fx_t item;
     int rc;
 
+    model_pending_cancel(); /* solo replaces the whole chain */
     if (!solo_snapshot_clear()) {
         g_view = BOX_VIEW_SETTINGS;
         show_toast("EFFECT FAILED");
@@ -2372,17 +2835,19 @@ static void solo_exit(void)
 
 /* ---- reboot-solo (RPK packs: their own screen, factory-style) -------------------
  *
- * Entering: snapshot the live chain into the app store, set the persisted
- * solo flag/entry, reboot. app_init then sees the flag and runs
- * solo_mode_begin instead of taking the graph: it makes the picked pack
- * the playing preset with a program_edit job (refused while an App owns
- * the graph, which is why the edit happens here, after the reboot) and
- * the pack draws its own screen. Exiting (Encoder 1 long-press) clears
- * the flag and reboots; the normal init applies the snapshot once. */
+ * Entering: set the persisted solo flag/entry, reboot. app_init then
+ * sees the flag and runs solo_mode_begin instead of taking the graph:
+ * it makes the picked pack the playing preset with a program_edit job
+ * (refused while an App owns the graph, which is why the edit happens
+ * here, after the reboot) and the pack draws its own screen. Exiting
+ * (Encoder 1 long-press) clears the flag and reboots; the normal init
+ * reloads the stored preset (unsaved tweaks discarded — unlike the
+ * in-app solo above, nothing preserves the live chain across the
+ * reboots, and no snapshot is written to flash). */
 
 /* App-store writes are stepped across timer events (see chain_store.c),
  * so a reboot requested right after saving must wait until the queue
- * drains or the just-written snapshot/settings are lost. */
+ * drains or the just-written settings are lost. */
 static bool g_reboot_after_store;
 
 static void reboot_when_store_idle(void)
@@ -2403,38 +2868,16 @@ static void solo_reboot_exit(void)
 
 static void solo_reboot_enter(const pack_item_t *it)
 {
-    static cs_slot_t snap;
-    int rc;
-
-    slot_from_chain(&snap, g_preset_slot >= 0 ? g_preset_slot : 0);
-    if (g_scene_index != 1U) {
-        /* Return lands on S1 (apply_slot always activates S1): snapshot
-         * the retained S1 base, not the live scene values, so unsaved
-         * scene tweaks revert instead of silently becoming the new S1. */
-        for (uint8_t e = 0U; e < snap.count && e < g_base_count; ++e) {
-            snap.fx[e].enabled = g_base_enabled[e];
-            for (uint32_t p = 0U; p < snap.fx[e].param_count &&
-                                 p < CG_MAX_PARAMS; ++p) {
-                snap.fx[e].q[p] = g_base_q[e][p];
-            }
-        }
-    }
-    /* Carry the scenes along: without them apply_slot would drop S2-S5
-     * from RAM and the next SAVE would erase them from the slot. */
-    memcpy(snap.scene_present, g_scene_present, sizeof(snap.scene_present));
-    memcpy(snap.scene_enabled, g_scene_enabled, sizeof(snap.scene_enabled));
-    memcpy(snap.scene_q, g_scene_q, sizeof(snap.scene_q));
-    rc = cs_save_snapshot(&snap);
-    g_solo_cfg_has_snapshot = rc == RESONA_OK;
-    if (rc != RESONA_OK) {
-        P->log("solo: snapshot failed, chain will reload from its slot");
-    }
+    /* No snapshot: returning from the reboot-solo reloads the stored
+     * preset and discards whatever was unsaved at entry. Only the
+     * persisted solo flag/entry (settings) is written. */
+    g_solo_cfg_has_snapshot = false;
     g_solo_cfg_active = true;
     g_solo_cfg_entry = it->entry;
     store_save_settings();
     P->log("solo: rebooting into pack");
-    /* The snapshot + settings writes above are queued; rebooting now
-     * would lose them, so TIMER_STORE drains the queue first. */
+    /* The settings write above is queued; rebooting now would lose
+     * it, so TIMER_STORE drains the queue first. */
     reboot_when_store_idle(); /* does not return on the device once idle */
 }
 
@@ -2638,9 +3081,9 @@ static void move_scenes_selection(int delta)
 
 /* Append a copy of the current scene (live values) as the new last
  * scene, switch straight to it and return to the main page (§3.6).
- * The switch goes through apply_scene(), whose auto-save (§3.4)
- * silently persists any pending changes — including the new scene —
- * before switching. */
+ * The switch goes through apply_scene() (§3.4): no auto-save — the
+ * copy carries the live tweaks into the new scene in RAM, and the
+ * creation stays dirty (g_tables_dirty) until SAVE persists it. */
 static void add_scene_now(void)
 {
     static char label[24];
@@ -2898,14 +3341,86 @@ static void move_effect(int delta)
     g_selected_main_item = (uint8_t)(MAIN_EFFECT0 + next);
 }
 
+static void model_pending_cancel(void)
+{
+    g_model_pending = false;
+    g_model_pending_model = false;
+    g_model_pending_variant = false;
+    g_model_edit = -1;
+    (void)P->timer_stop(TIMER_MODEL);
+}
+
+/* Apply a coalesced model/variant scroll: one cg_recreate for the final
+ * target instead of one per detent. Flushed at knob-rest (TIMER_MODEL) and
+ * by save/scene-switch/home/editor-confirm/WX paths. */
+static void model_pending_flush(void)
+{
+    uint8_t e;
+    bool had_model;
+    bool had_variant;
+    uint8_t pending_var;
+    int idx;
+    int bank;
+    uint32_t model;
+    uint8_t var;
+    int rc;
+
+    if (!g_model_pending) {
+        return;
+    }
+    e = g_model_pending_fx;
+    had_model = g_model_pending_model;
+    had_variant = g_model_pending_variant;
+    pending_var = g_model_pending_var;
+    idx = g_model_pending_idx;
+    g_model_pending = false;
+    g_model_pending_model = false;
+    g_model_pending_variant = false;
+    (void)P->timer_stop(TIMER_MODEL);
+    if (e >= g_fx_count || !effect_builtin(e) || g_fx[e].handle == 0U) {
+        g_model_edit = -1;
+        return;
+    }
+    bank = model_bank(e);
+    if (had_model) {
+        if (bank < 0 || idx < 0 || idx >= (int)g_model_count[bank]) {
+            g_model_edit = model_browse_origin(e);
+            return;
+        }
+        model = RESONA_ENTRY_INDEX(g_model_ids[bank][idx]);
+    } else {
+        model = g_fx[e].model == CG_PACK_AUTO_MODEL ?
+                RESONA_EFFECT_AUTO_MODEL : g_fx[e].model;
+    }
+    var = g_fx[e].variant;
+    if (had_variant && pending_var < effect_variant_count(e)) {
+        var = pending_var;
+    }
+    rc = cg_recreate(e, model, var, g_bypass != 0);
+    if (rc == RESONA_OK) {
+        if (had_model) {
+            g_model_edit = idx;
+        }
+        if (!g_solo_active) {
+            g_preset_dirty = true;
+            scenes_on_structural_edit();
+        }
+        g_dirty = true;
+    } else {
+        show_toast(error_label(rc, false));
+        if (had_model) {
+            g_model_edit = model_browse_origin(e);
+        }
+    }
+}
+
 static void move_model(int delta)
 {
     uint8_t e = g_selected_effect;
     int bank = model_bank(e);
     int n = bank >= 0 ? (int)g_model_count[bank] : 0;
-    int current = model_selected(e);
+    int current;
     int next;
-    int rc;
 
     if (chain_locked_by_scenes() && !g_solo_active) {
         show_scene_lock_toast();
@@ -2914,30 +3429,43 @@ static void move_model(int delta)
     if (delta == 0 || n == 0 || !effect_builtin(e)) {
         return;
     }
+    current = (g_model_pending && g_model_pending_fx == e &&
+               g_model_pending_model) ?
+              g_model_pending_idx : model_selected(e);
     next = clamp_int((current < 0 ? (delta > 0 ? -1 : n) : current) + delta, 0, n - 1);
     if (next == current) {
         return;
     }
-    rc = cg_recreate(e, RESONA_ENTRY_INDEX(g_model_ids[bank][next]), g_fx[e].variant,
-                     g_bypass != 0);
-    if (rc == RESONA_OK) {
-        g_model_edit = next;
-        if (!g_solo_active) {
-            g_preset_dirty = true;
-            scenes_on_structural_edit();
+    if (next == model_selected(e)) {
+        /* Scrolled back to the playing model: nothing to recreate. */
+        if (g_model_pending && g_model_pending_fx == e) {
+            g_model_pending_model = false;
+            if (!g_model_pending_variant) {
+                g_model_pending = false;
+                (void)P->timer_stop(TIMER_MODEL);
+            }
         }
+        g_model_edit = next;
         g_dirty = true;
-    } else {
-        show_toast(error_label(rc, false));
+        return;
     }
+    /* The name scrolls instantly (g_model_edit); the recreate runs once
+     * MODEL_DEBOUNCE_MS after the last detent. */
+    g_model_pending = true;
+    g_model_pending_fx = e;
+    g_model_pending_model = true;
+    g_model_pending_idx = next;
+    g_model_edit = next;
+    (void)P->timer_start(TIMER_MODEL, MODEL_DEBOUNCE_MS, 1U);
+    g_dirty = true;
 }
 
 static void move_subtype(int delta)
 {
     uint8_t e = g_selected_effect;
     uint8_t count = effect_variant_count(e);
+    uint8_t current;
     uint8_t next;
-    int rc;
 
     if (chain_locked_by_scenes() && !g_solo_active) {
         show_scene_lock_toast();
@@ -2946,21 +3474,31 @@ static void move_subtype(int delta)
     if (delta == 0 || count <= 1U || !effect_builtin(e)) {
         return;
     }
-    next = step_index_clamped(g_fx[e].variant, delta, count);
-    if (next == g_fx[e].variant) {
+    current = (g_model_pending && g_model_pending_fx == e &&
+               g_model_pending_variant) ?
+              g_model_pending_var : g_fx[e].variant;
+    next = step_index_clamped(current, delta, count);
+    if (next == current) {
         return;
     }
-    rc = cg_recreate(e, g_fx[e].model == CG_PACK_AUTO_MODEL ?
-                     RESONA_EFFECT_AUTO_MODEL : g_fx[e].model, next, g_bypass != 0);
-    if (rc == RESONA_OK) {
-        if (!g_solo_active) {
-            g_preset_dirty = true;
-            scenes_on_structural_edit();
+    if (next == g_fx[e].variant) {
+        /* Scrolled back to the playing variant: nothing to recreate. */
+        if (g_model_pending && g_model_pending_fx == e) {
+            g_model_pending_variant = false;
+            if (!g_model_pending_model) {
+                g_model_pending = false;
+                (void)P->timer_stop(TIMER_MODEL);
+            }
         }
         g_dirty = true;
-    } else {
-        show_toast(error_label(rc, false));
+        return;
     }
+    g_model_pending = true;
+    g_model_pending_fx = e;
+    g_model_pending_variant = true;
+    g_model_pending_var = next;
+    (void)P->timer_start(TIMER_MODEL, MODEL_DEBOUNCE_MS, 1U);
+    g_dirty = true;
 }
 
 /* A user pack has no TYPE/model selector row in its editor (it showed only
@@ -2972,13 +3510,32 @@ static uint8_t editor_page_size(uint8_t e)
 
 static uint8_t editor_row_count(void)
 {
-    box_ui_row_t rows[BOX_UI_MAX_ROWS];
-    char values[BOX_UI_MAX_ROWS][16];
+    fx_t *x;
+    uint8_t n;
+    uint8_t count = 0U;
+    uint8_t i;
 
     if (effect_builtin(g_selected_effect)) {
         return effect_row_count(g_selected_effect);
     }
-    return build_editor_rows(g_selected_effect, rows, values);
+    /* Count pack rows without building them (the former full build ran
+     * per-row value formatting on every input-path count query): the row
+     * list stops at the first parameter whose info cannot be read, exactly
+     * as build_editor_rows does. */
+    x = effect_at(g_selected_effect);
+    if (!x) {
+        return 0U;
+    }
+    n = effect_row_count(g_selected_effect);
+    for (i = 0U; i < n; ++i) {
+        resona_effect_param info;
+
+        if (cg_param_info(x, i, &info) != RESONA_OK) {
+            break;
+        }
+        count++;
+    }
+    return count;
 }
 
 static bool editor_row_mutable(void)
@@ -3223,7 +3780,8 @@ static void edit_setting(int delta)
 
         g_gesture_actions[g] = step_index_clamped(g_gesture_actions[g], delta, ACTION_COUNT);
         store_save_settings();
-        sync_input_policy();
+        /* No sync_input_policy() here: the app_event tail re-syncs after
+         * every event, including this input event. */
         break;
     }
     default:
@@ -3249,6 +3807,7 @@ static void open_selected_block(void)
 
 static void home_action(void)
 {
+    model_pending_flush(); /* leaving the editor applies a pending model scroll */
     if (g_view == BOX_VIEW_GLOBAL_EQ) {
         eq_apply(true);
     }
@@ -3334,6 +3893,9 @@ static void primary_action(void)
         }
         break;
     case BOX_VIEW_EDITOR:
+        if (g_editing) {
+            model_pending_flush(); /* confirm applies a pending model scroll */
+        }
         if (g_editor_focus == BOX_EDITOR_FOCUS_BLOCK || g_editor_focus == BOX_EDITOR_FOCUS_STATE) {
             g_editing = !g_editing;
         } else if (g_editor_focus == BOX_EDITOR_FOCUS_TYPE && effect_variant_count(g_selected_effect) > 1U) {
@@ -3417,6 +3979,7 @@ static void encoder1_long_action(void)
     bool on_pedal = g_selected_main_item >= MAIN_EFFECT0 &&
                     g_selected_main_item < MAIN_EFFECT0 + g_fx_count;
 
+    model_pending_flush(); /* long-press exits apply a pending model scroll */
     if (g_view == BOX_VIEW_ADD) {
         g_view = BOX_VIEW_MAIN;
         g_dirty = true;
@@ -3463,7 +4026,7 @@ static void encoder1_long_action(void)
         }
         /* Already moving pedals: long-press again removes this one. */
         if (effect_removable(e)) {
-            remove_effect_at(e);
+            remove_effect_at(e); /* Box UI long-press remove */
             g_reorder_mode = false;
             g_selected_main_item = (uint8_t)(MAIN_EFFECT0 +
                                             (e < g_fx_count ? e : g_fx_count));
@@ -3649,21 +4212,25 @@ static void led_pulse(uint8_t gesture)
 
 static void poll_led(void)
 {
+    static uint32_t led_last = UINT32_MAX; /* sentinel: no LED value is ~0u */
     uint32_t t = now();
+    uint32_t led;
 
     if (g_bypass) {
-        P->led_set(((t / LED_BYPASS_FLASH_MS) & 1U) ? RESONA_LED_BYPASS : RESONA_LED_OFF);
-        return;
+        led = ((t / LED_BYPASS_FLASH_MS) & 1U) ? RESONA_LED_BYPASS : RESONA_LED_OFF;
+    } else if (g_led_pulse && (int32_t)(t - g_led_until) < 0) {
+        led = g_led_pulse;
+    } else {
+        g_led_pulse = 0U;
+        led = (g_editing || g_preset_browse || g_scene_browse || g_preset_conflict || g_preset_save_as ||
+               g_reorder_mode ||
+               g_view == BOX_VIEW_EDITOR || g_view == BOX_VIEW_ADD ||
+               g_view == BOX_VIEW_PICKER || g_view == BOX_VIEW_SCENES) ? RESONA_LED_EDIT : RESONA_LED_HOVER;
     }
-    if (g_led_pulse && (int32_t)(t - g_led_until) < 0) {
-        P->led_set(g_led_pulse);
-        return;
+    if (led != led_last) {
+        led_last = led;
+        P->led_set(led);
     }
-    g_led_pulse = 0U;
-    P->led_set((g_editing || g_preset_browse || g_scene_browse || g_preset_conflict || g_preset_save_as ||
-                g_reorder_mode ||
-                g_view == BOX_VIEW_EDITOR || g_view == BOX_VIEW_ADD ||
-                g_view == BOX_VIEW_PICKER || g_view == BOX_VIEW_SCENES) ? RESONA_LED_EDIT : RESONA_LED_HOVER);
 }
 
 /* ---- rendering ----------------------------------------------------------------- */
@@ -3671,6 +4238,99 @@ static void poll_led(void)
 static void present_all(void)
 {
     P->screen_present(0, 0, 0, 0);
+}
+
+/* ---- main-screen CPU/MEM readout ----------------------------------------------
+ *
+ * Deliberately separate from the Settings snapshot (capture_resources_snapshot)
+ * and the CPU-max recording: its own cache, its own values, its own cadence. It
+ * is polled from frame ticks (about 10 s of elapsed time, approximate) instead
+ * of a platform timer, and never touches g_cpu_pct/g_mem_pct. */
+#define STATUS_POLL_MS 10000U
+
+static uint32_t g_status_cpu_pct;
+static uint32_t g_status_mem_pct;
+static bool g_status_cpu_valid;
+static bool g_status_mem_valid;
+static uint32_t g_status_accum_ms = STATUS_POLL_MS; /* poll on the first frame */
+
+static void status_poll(void)
+{
+    resona_program_resources r;
+    uint32_t totals[3];
+    uint32_t frees[3];
+    uint32_t cpu_ticks;
+    uint32_t cpu_total;
+    uint8_t i;
+
+    if (!P || !P->program_resources) {
+        return;
+    }
+    memset(&r, 0, sizeof(r));
+    P->program_resources(&r);
+    cpu_ticks = r.reserved_ticks ? r.reserved_ticks : r.audio_last_ticks;
+    cpu_total = r.budget_ticks ? r.budget_ticks : r.period_ticks;
+    g_status_cpu_valid = cpu_total != 0U;
+    g_status_cpu_pct = g_status_cpu_valid ?
+        (uint32_t)(100.0f * (float)cpu_ticks / (float)cpu_total + 0.5f) : 0U;
+    totals[0] = r.fast_total;
+    totals[1] = r.psram_total;
+    totals[2] = r.code_total;
+    frees[0] = r.fast_free;
+    frees[1] = r.psram_free;
+    frees[2] = r.code_used <= r.code_total ? r.code_total - r.code_used : 0U;
+    g_status_mem_valid = false;
+    for (i = 0U; i < 3U; ++i) {
+        uint32_t free_bytes = frees[i] <= totals[i] ? frees[i] : totals[i];
+        uint32_t pct;
+
+        if (totals[i] == 0U) {
+            continue;
+        }
+        pct = (uint32_t)(100.0f * (float)(totals[i] - free_bytes) / (float)totals[i] + 0.5f);
+        if (!g_status_mem_valid || pct > g_status_mem_pct) {
+            g_status_mem_pct = pct;
+            g_status_mem_valid = true;
+        }
+    }
+}
+
+/* Up to eleven characters, scale 1, zero padded: "C:99% M:99%". Values of
+ * 100 or more show as 99; a value the platform does not report shows as "--". */
+static void status_text(char out[12])
+{
+    unsigned cpu = g_status_cpu_valid ? (unsigned)g_status_cpu_pct : 0U;
+    unsigned mem = g_status_mem_valid ? (unsigned)g_status_mem_pct : 0U;
+
+    if (cpu > 99U) {
+        cpu = 99U;
+    }
+    if (mem > 99U) {
+        mem = 99U;
+    }
+    if (g_status_cpu_valid && g_status_mem_valid) {
+        snprintf(out, 12, "C:%02u%% M:%02u%%", cpu, mem);
+    } else if (g_status_cpu_valid) {
+        snprintf(out, 12, "C:%02u%% M:--", cpu);
+    } else if (g_status_mem_valid) {
+        snprintf(out, 12, "C:-- M:%02u%%", mem);
+    } else {
+        snprintf(out, 12, "C:-- M:--");
+    }
+}
+
+static void status_tick(uint32_t ms)
+{
+    g_status_accum_ms = ms >= STATUS_POLL_MS ? STATUS_POLL_MS :
+                        g_status_accum_ms + ms;
+    if (g_status_accum_ms < STATUS_POLL_MS) {
+        return;
+    }
+    g_status_accum_ms = 0U;
+    status_poll();
+    if (g_view == BOX_VIEW_MAIN) {
+        g_dirty = true;
+    }
 }
 
 static void render_ui(void)
@@ -3716,6 +4376,9 @@ static void render_ui(void)
         state.volume_popup = true;
     }
     state.master_volume = (uint8_t)clamp_int(g_volume, 0, 100);
+    state.resource_alert = (g_status_cpu_valid && g_status_cpu_pct >= 95U) ||
+                           (g_status_mem_valid && g_status_mem_pct >= 95U);
+    status_text(state.resource_text);
     P->meters(&state.input_level, &state.output_level, NULL);
     memset(preset_name, 0, sizeof(preset_name));
     shown_slot = (g_preset_browse || g_preset_conflict || g_preset_save_as) ?
@@ -4074,6 +4737,7 @@ static int app_init(void *state, const resona_platform *platform)
 
     (void)state;
     P = platform;
+    uint32_t t0 = now();
     if (P->version != RESONA_PLATFORM_VERSION ||
         P->size < offsetof(resona_platform, effects_status) + sizeof(P->effects_status)) {
         return -1;
@@ -4095,9 +4759,8 @@ static int app_init(void *state, const resona_platform *platform)
         g_dirty = true;
         return 0;
     }
-    scan_models();
-    load_user_catalog();
-    pack_catalog_refresh();
+    load_user_catalog(); /* before scan_entries: pack-ID fallbacks read it */
+    scan_entries();
     scan_slots();
     active = g_preset_slot;
     if (active < 0 || active >= cs_slot_count()) {
@@ -4114,22 +4777,17 @@ static int app_init(void *state, const resona_platform *platform)
     {
         bool loaded = false;
 
-        if (cs_load_slot(active, &slot) && apply_slot(&slot, active)) {
+        if (g_boot_slot_valid && g_boot_slot_index == active) {
+            memcpy(&slot, &g_boot_slot, sizeof(slot));
+            loaded = apply_slot(&slot, active);
+        } else if (cs_load_slot(active, &slot) && apply_slot(&slot, active)) {
             loaded = true;
         }
         if (g_solo_cfg_has_snapshot) {
-            /* Returning from a reboot-solo: the snapshot taken on entry
-             * overrides the slot so unsaved tweaks survive the reboot.
-             * One-shot: consumed here. */
-            static cs_slot_t snap;
-
-            if (cs_load_snapshot(&snap) && apply_slot(&snap, active)) {
-                loaded = true;
-                /* The snapshot may carry unsaved tweaks the stored slot
-                 * does not: mark dirty so SAVE confirms before it
-                 * overwrites that slot. */
-                g_preset_dirty = true;
-            }
+            /* Legacy flag from a build that snapshotted the chain before a
+             * reboot-solo: auto-discard policy — the snapshot is never
+             * applied now; clear the flag once so it is not persisted
+             * again. The stored slot loaded above stands. */
             g_solo_cfg_has_snapshot = false;
             store_save_settings();
         }
@@ -4157,7 +4815,11 @@ static int app_init(void *state, const resona_platform *platform)
     preset_blink_stop();
     sync_platform();
     sync_input_policy();
+    midi_channel_refresh();
     (void)P->timer_start(TIMER_POLL, 500U, 0U);
+    snprintf(line, sizeof(line), "rbox95: init %lums slot=%d",
+             (unsigned long)(now() - t0), active);
+    P->log(line);
     P->log("rbox95: ready");
     g_dirty = true;
     render_ui();
@@ -4174,10 +4836,16 @@ static int app_init(void *state, const resona_platform *platform)
  *
  * Frame: F0 7D 42 33 CMD SEQ args... F7                 (request, CMD < 0x40)
  *        F0 7D 42 33 CMD|0x40 SEQ STATUS payload... F7  (reply)
+ * STATUS: 0 ok / 1 bad argument / 2 save needs confirm / 3 failed /
+ * 4 out of memory / 5 CPU budget / 6 chain full (the last three name the
+ * create/recreate refusal so the editor can alert specifically).
  * Request integers are u32/i32/f32, reply integers u8/u32/i32/f32 -- all in the
  * 7-bit-safe form of wx_put_u32 (five 7-bit groups, little-endian); strings are a
- * u8 length plus sanitized ASCII. One request gets one reply of at most 512
- * bytes, so the editor pages through parameters, models and packs.
+ * u8 length plus sanitized ASCII. Replies are kept to WX_FRAME_MAX bytes: BLE
+ * MIDI hosts (Lab Control / phone BLE stacks) drop a single SysEx frame near
+ * 256 bytes, so the editor and controller page through parameters, models,
+ * packs and the saved-ID catalog, and GET_CHAIN trims titles only when a full
+ * chain would exceed the budget.
  */
 #define WX_CMD_HELLO 0x01U
 #define WX_CMD_GET_CHAIN 0x02U
@@ -4207,13 +4875,35 @@ static int app_init(void *state, const resona_platform *platform)
 #define WX_CMD_SET_SCENE 0x1AU
 #define WX_CMD_ADD_SCENE 0x1BU
 #define WX_CMD_DELETE_SCENE 0x1CU
+#define WX_CMD_RENAME_PRESET 0x1DU
+#define WX_CMD_GET_CPU 0x1EU /* last recorded CPU % (i32, -1 = none) + cpu_max flag (u8) */
 
 #define WX_ST_OK 0U
 #define WX_ST_ARG 1U
 #define WX_ST_CONFIRM 2U /* save would overwrite a slot: resend with force=1 */
 #define WX_ST_FAILED 3U
+#define WX_ST_NO_MEM 4U /* refused: out of memory (effect_create / graph commit) */
+#define WX_ST_CPU 5U    /* refused: CPU budget (RESONA_ERR_BUDGET) */
+#define WX_ST_FULL 6U   /* refused: chain already holds CG_MAX_FX effects */
+
+/* Map a create/recreate refusal onto a reply status the editor can name in
+ * its short status/detail error, instead of the generic FAILED. Older
+ * editors fall through to their generic failure text for the new codes. */
+static uint8_t wx_status_for_rc(int rc)
+{
+    switch (rc) {
+    case RESONA_OK: return WX_ST_OK;
+    case RESONA_ERR_NO_MEMORY: return WX_ST_NO_MEM;
+    case RESONA_ERR_BUDGET: return WX_ST_CPU;
+    case RESONA_ERR_FULL: return WX_ST_FULL;
+    default: return WX_ST_FAILED;
+    }
+}
 
 #define WX_BUF_MAX 504U /* payload budget inside one 512-byte midi_send */
+/* A single reply frame is kept within this many bytes so it survives BLE MIDI
+ * transports/hosts that cap one SysEx message below 256 bytes. */
+#define WX_FRAME_MAX 240U
 
 typedef struct {
     uint8_t buf[WX_BUF_MAX];
@@ -4393,7 +5083,7 @@ static void wx_reply(uint32_t port, uint8_t cmd, uint8_t seq, uint8_t status,
     (void)P->midi_send(port, frame, n);
 }
 
-static void wx_put_fx_header(wx_buf_t *b, uint8_t e)
+static void wx_put_fx_header(wx_buf_t *b, uint8_t e, uint32_t title_cap)
 {
     fx_t *x = effect_at(e);
 
@@ -4405,7 +5095,7 @@ static void wx_put_fx_header(wx_buf_t *b, uint8_t e)
     wx_put_u8(b, x ? x->fault : 0U);
     wx_put_i32(b, model_selected(e)); /* bank position; -1 = auto/none/not a model */
     wx_put_u8(b, x ? x->param_count : 0U);
-    wx_put_str(b, effect_title(e), 32U);
+    wx_put_str(b, effect_title(e), title_cap);
 }
 
 /* Web-local setting ids for WX_CMD_SET_SETTING. */
@@ -4422,7 +5112,7 @@ static int apply_user_catalog(cs_catalog_entry_t *next, int next_count)
     if (rc == RESONA_OK) {
         memcpy(g_user_catalog, next, sizeof(g_user_catalog));
         g_user_catalog_count = (uint8_t)next_count;
-        pack_catalog_refresh();
+        scan_entries();
         restore_missing_packs();
         g_dirty = true;
     }
@@ -4462,20 +5152,34 @@ static void wx_handle(const resona_app_event *ev)
         wx_put_str(&out, RESONA_APP_VERSION, 24U);
         wx_put_str(&out, RESONA_APP_NAME, 32U);
         break;
-    case WX_CMD_GET_CHAIN:
+    case WX_CMD_GET_CHAIN: {
+        /* Frame = 14 fixed bytes (7 header + 5 chain fields + 2 scene bytes)
+         * + 13 fixed bytes per effect + title lengths. Trim titles only when
+         * a large chain would push the reply past WX_FRAME_MAX. */
+        uint32_t title_cap = 32U;
+        uint32_t fixed = 14U + 13U * (uint32_t)g_fx_count;
+
+        if (g_fx_count != 0U) {
+            uint32_t avail = fixed < WX_FRAME_MAX ? (WX_FRAME_MAX - fixed) / g_fx_count : 0U;
+
+            if (title_cap > avail) {
+                title_cap = avail;
+            }
+        }
         wx_put_u8(&out, g_fx_count);
         wx_put_u8(&out, g_bypass ? 1U : 0U);
         wx_put_u8(&out, g_preset_slot >= 0 ? (uint8_t)g_preset_slot : 0U);
         wx_put_u8(&out, g_preset_dirty ? 1U : 0U);
         wx_put_u8(&out, (uint8_t)clamp_int(g_volume, 0, 100));
         for (uint8_t i = 0U; i < g_fx_count; ++i) {
-            wx_put_fx_header(&out, i);
+            wx_put_fx_header(&out, i, title_cap);
         }
         /* Trailing scene fields (web editor): active scene and the
          * present-scene mask. Older editors simply never read them. */
         wx_put_u8(&out, g_scene_index);
         wx_put_u8(&out, scene_present_mask());
         break;
+    }
     case WX_CMD_GET_FX_PARAMS: {
         uint32_t idx = wx_get_u32(&r);
         uint32_t start = wx_get_u32(&r);
@@ -4572,13 +5276,14 @@ static void wx_handle(const resona_app_event *ev)
             status = WX_ST_FAILED;
             break;
         }
+        model_pending_flush(); /* apply any encoder scroll first, in order */
         rc = cg_recreate((uint8_t)idx,
                          pos < 0 ? RESONA_EFFECT_AUTO_MODEL :
                                    RESONA_ENTRY_INDEX(g_model_ids[bank][pos]),
                          x->variant, g_bypass != 0);
         if (rc != RESONA_OK) {
             show_toast(error_label(rc, false));
-            status = WX_ST_FAILED;
+            status = wx_status_for_rc(rc);
         } else {
             g_preset_dirty = true;
             g_model_edit = model_selected((uint8_t)idx);
@@ -4635,13 +5340,14 @@ static void wx_handle(const resona_app_event *ev)
             status = WX_ST_FAILED;
             break;
         }
+        model_pending_flush(); /* apply any encoder scroll first, in order */
         rc = cg_recreate((uint8_t)idx,
                          x->model == CG_PACK_AUTO_MODEL ? RESONA_EFFECT_AUTO_MODEL : x->model,
                          var, g_bypass != 0);
         if (rc != RESONA_OK) {
             show_toast(error_label(rc, false));
             wx_put_u8(&out, x->variant); /* payload present even on failure */
-            status = WX_ST_FAILED;
+            status = wx_status_for_rc(rc);
             break;
         }
         wx_put_u8(&out, x->variant);
@@ -4691,7 +5397,7 @@ static void wx_handle(const resona_app_event *ev)
         g_add_pack = (int)pack;
         rc = add_effect_now((int)pos);
         wx_put_u8(&out, g_fx_count);
-        status = (rc == RESONA_OK) ? WX_ST_OK : WX_ST_FAILED;
+        status = wx_status_for_rc(rc);
         g_dirty = true;
         break;
     }
@@ -4792,6 +5498,62 @@ static void wx_handle(const resona_app_event *ev)
             status = g_preset_conflict ? WX_ST_CONFIRM : WX_ST_FAILED;
         }
         g_dirty = true;
+        break;
+    }
+    case WX_CMD_RENAME_PRESET: {
+        /* Args: slot i32, name string (1-5 printable ASCII — the rename
+         * input cap; the slot record itself still stores names up to 15
+         * chars, so older longer names load as before). Renames the
+         * stored record only: the live chain and its dirty state are
+         * untouched, so unsaved tweaks stay unsaved. Empty slots have
+         * no record to rename. */
+        int32_t slot = wx_get_i32(&r);
+        char name[6]; /* rename input cap: 5 chars + NUL */
+        bool name_ok = wx_get_str(&r, name, sizeof(name));
+        bool valid = r.ok && name_ok && slot >= 0 && slot < cs_slot_count() &&
+                     g_slot_used[slot] && name[0] != '\0';
+
+        if (valid) {
+            for (uint32_t i = 0U; name[i] != '\0'; ++i) {
+                if (name[i] < 0x20 || name[i] > 0x7e) {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if (!valid) {
+            status = WX_ST_ARG;
+        } else {
+            static cs_slot_t rec;
+
+            if (!cs_load_slot((int)slot, &rec)) {
+                status = WX_ST_FAILED;
+            } else {
+                int rc;
+
+                memset(rec.name, 0, sizeof(rec.name));
+                memcpy(rec.name, name, strlen(name));
+                rc = cs_save_slot((int)slot, &rec);
+                if (rc != RESONA_OK) {
+                    status = rc == RESONA_ERR_ARG ? WX_ST_ARG : WX_ST_FAILED;
+                } else {
+                    memcpy(g_slot_names[slot], rec.name,
+                           sizeof(g_slot_names[slot]) - 1U);
+                    g_slot_names[slot][16] = '\0';
+                    g_dirty = true;
+                }
+            }
+        }
+        wx_put_u8(&out, (uint8_t)(slot >= 0 && slot < cs_slot_count() ? slot : 0));
+        break;
+    }
+    case WX_CMD_GET_CPU: {
+        /* Last recorded CPU + cpu_max flag, as determined on-device 1s
+         * after the last add/remove. This never polls the platform: the
+         * editor reads it once, 1.5s after its add/remove, and displays
+         * the result without doing any comparison itself. */
+        wx_put_i32(&out, g_cpu_last_valid ? (int32_t)g_cpu_last_pct : -1);
+        wx_put_u8(&out, g_cpu_max ? 1U : 0U);
         break;
     }
     case WX_CMD_SET_BYPASS: {
@@ -4964,9 +5726,9 @@ static void wx_handle(const resona_app_event *ev)
         } else {
             aux = (uint8_t)no;
             scene_cancel_pending();
-            apply_scene((uint8_t)no); /* auto-saves a dirty preset first (§3.4) */
+            apply_scene((uint8_t)no); /* discards unsaved tweaks, no write (§3.4) */
             if (g_scene_index != (uint8_t)no) {
-                status = WX_ST_FAILED; /* auto-save failed, or the switch rolled back */
+                status = WX_ST_FAILED; /* the switch rolled back (graph refused) */
             }
         }
         wx_put_u8(&out, g_scene_index);
@@ -4985,7 +5747,7 @@ static void wx_handle(const resona_app_event *ev)
         } else {
             aux = next;
             scene_cancel_pending();
-            add_scene_now(); /* copies the live scene, auto-saves, switches to it */
+            add_scene_now(); /* copies the live scene, switches to it (no write) */
         }
         wx_put_u8(&out, g_scene_index);
         wx_put_u8(&out, scene_present_mask());
@@ -5025,8 +5787,8 @@ static void wx_handle(const resona_app_event *ev)
             status = WX_ST_ARG;
             break;
         }
-        if (count > 4U) {
-            count = 4U;
+        if (count > 2U) {
+            count = 2U; /* two max-length rows stay under WX_FRAME_MAX */
         }
         end = start + count;
         if (end > total) {
@@ -5109,10 +5871,10 @@ static void wx_handle(const resona_app_event *ev)
             status = WX_ST_ARG;
             break;
         }
-        /* The count travels as one raw byte: cap at 127 so it stays a
-         * valid SysEx data byte (128+ truncates the reply on-device). */
-        if (count == 0U || count > 127U) {
-            count = 127U;
+        /* Cap at 111 bytes: 18 fixed bytes + 2 hex bytes per byte stays at
+         * WX_FRAME_MAX (and under the 127 raw-byte SysEx limit). */
+        if (count == 0U || count > 111U) {
+            count = 111U;
         }
         if (count > total - off) {
             count = total - off;
@@ -5174,7 +5936,7 @@ static void wx_handle(const resona_app_event *ev)
         load_user_catalog();
         scan_slots();
         store_load_settings();
-        pack_catalog_refresh();
+        scan_entries();
         if (g_bypass != was_bypass || g_usb_split != was_split ||
             g_mute_wet != was_mute) {
             (void)cg_rebuild(g_bypass != 0);
@@ -5210,13 +5972,34 @@ static void wx_handle(const resona_app_event *ev)
  * present scene, CC24 select scene by value (0=S1, 1=S2, ...); Program
  * Change selects a preset slot directly (value 0 = slot 1). Any value
  * triggers. Reception follows Settings > MIDI CHANNEL (0 = OMNI). */
-static bool midi_channel_ok(uint8_t status)
+/* Cached MIDI channel: refreshed at init and on the 500 ms TIMER_POLL
+ * (refresh_chain), so per-MIDI-event handling does no setting_get. Channel
+ * changes made in Settings or via WX take effect within one poll tick;
+ * until the first successful read the cache is invalid and every channel
+ * is accepted (fail-open, as before caching). */
+static int32_t g_midi_channel_cache;
+static bool g_midi_channel_cache_valid;
+
+static void midi_channel_refresh(void)
 {
     int32_t ch = 0;
 
-    if (P->setting_get(RESONA_SETTING_MIDI_CHANNEL, &ch) != RESONA_OK ||
-        ch <= 0 || ch > 16) {
-        return true; /* OMNI (or unreadable: accept, as before this feature) */
+    if (P->setting_get(RESONA_SETTING_MIDI_CHANNEL, &ch) == RESONA_OK) {
+        g_midi_channel_cache = ch;
+        g_midi_channel_cache_valid = true;
+    }
+}
+
+static bool midi_channel_ok(uint8_t status)
+{
+    int32_t ch;
+
+    if (!g_midi_channel_cache_valid) {
+        return true;
+    }
+    ch = g_midi_channel_cache;
+    if (ch <= 0 || ch > 16) {
+        return true; /* OMNI */
     }
     return (status & 0x0FU) == (uint8_t)(ch - 1);
 }
@@ -5341,7 +6124,7 @@ static void app_event(void *state, const resona_app_event *ev)
     switch (ev->kind) {
     case RESONA_APP_EV_INPUT:
         handle_input(&ev->u.input);
-        sync_input_policy();
+        /* sync_input_policy() runs once at the app_event tail below. */
         g_dirty = true;
         break;
     case RESONA_APP_EV_MIDI:
@@ -5352,7 +6135,18 @@ static void app_event(void *state, const resona_app_event *ev)
         wx_handle(ev);
         break;
     case RESONA_APP_EV_TIMER:
-        if (ev->u.timer.id == TIMER_POLL) {
+        if (ev->u.timer.id == TIMER_STEP) {
+            g_step_pending = false;
+            g_last_step_ms = now();
+            if (g_step_target >= 0 && g_step_target != g_preset_slot &&
+                !load_slot(g_step_target)) {
+                show_toast("EMPTY SLOT");
+            }
+        } else if (ev->u.timer.id == TIMER_MODEL) {
+            model_pending_flush();
+        } else if (ev->u.timer.id == TIMER_CPU) {
+            cpu_check_after_op();
+        } else if (ev->u.timer.id == TIMER_POLL) {
             refresh_chain();
         }
         break;
@@ -5366,8 +6160,7 @@ static void app_event(void *state, const resona_app_event *ev)
     }
     case RESONA_APP_EV_CHANGED:
         if (ev->u.changed.what == RESONA_CHANGED_MODELS) {
-            scan_models();
-            pack_catalog_refresh();
+            scan_entries();
             restore_missing_packs();
             g_model_edit = -1;
             g_dirty = true;
@@ -5389,7 +6182,6 @@ static void app_frame(void *state, uint32_t ms)
     uint32_t t = now();
 
     (void)state;
-    (void)ms;
     poll_led();
     if (g_toast && (int32_t)(t - g_toast_until) >= 0) {
         g_toast = NULL;
@@ -5424,6 +6216,7 @@ static void app_frame(void *state, uint32_t ms)
         solo_frame();
         return;
     }
+    status_tick(ms);
     if (g_dirty) {
         render_ui();
         return;
@@ -5440,7 +6233,8 @@ static void app_frame(void *state, uint32_t ms)
             g_meter_in = in;
             g_meter_out = out;
             g_meter_valid = true;
-            P->screen_present(38, 8, 270, 11);
+            P->screen_present((int32_t)BOX_UI_METER_X0, (int32_t)BOX_UI_METER_Y,
+                              (int32_t)BOX_UI_METER_STRIP_W, (int32_t)BOX_UI_METER_H);
         }
     }
 }

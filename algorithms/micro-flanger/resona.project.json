@@ -1,0 +1,12 @@
+{
+  "name": "Micro Flanger",
+  "id": "org.tonio.rbox95.fx.flanger",
+  "version": "0.2.0",
+  "api": 1,
+  "description": "Lightweight flanger meant to be used inside RBOX95 Multi FX Box App for the Resona Box. A swept comb filter with feedback.",
+  "sources": [
+    "src/dsp.cpp",
+    "src/ui.cpp",
+    "src/main.cpp"
+  ]
+}

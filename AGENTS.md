@@ -52,7 +52,12 @@ These paths are specific to this Mac — quote them in shell commands, as they c
 - C and C++17 sources, built for the Resona device runtime into `build/<id>.rpk`.
 - `build/` is output; never edit it.
 - The standalone web page in `web/` (`web/index.html`, hosted via GitHub Pages) is
-  referred to as the **Web Manager**.
+  referred to as the **Web Manager**. Its functionality has been moved into the web editor
+  (`editor/`, bottom Manager section); the standalone page is kept for legacy purposes only
+  and should no longer be updated.
+- Keep the **web editor** (`editor/`) in sync automatically: when a Box-side change affects
+  behavior or protocol the editor mirrors (including its `?demo=1` fake), update `editor/`
+  in the same change without waiting to be asked.
 
 ## The loop
 
@@ -75,6 +80,131 @@ say so in your summary. If the build or install fails, report the error instead 
 If the box comes up in safe mode after an install, your app crashed while starting: read
 `app info`, fix, and install again (installing always works in safe mode).
 
+**Web-only changes need no firmware build or install:** if a change touches only the web
+editor (`editor/`) or the Web Manager (`web/`) — no Box-side (`src/`) code — do **not** run
+`resona-lab app build` or `resona-lab app install`, even when a box is connected, and do not
+let the auto-install rule above trigger one. Web-only changes do not affect the app/firmware
+on the box and ship with the web page itself (e.g. GitHub Pages); verify them in the browser
+instead (e.g. the `?demo=1` fake). The build/install loop applies only when Box-side code
+changes.
+
+**Deploying the web pages to Cloudflare:** when the user says "deploy the web
+editor to cloudflare pages" (or otherwise asks to deploy the web pages to
+Cloudflare), deploy **both** PWAs (`web/` and `editor/`) as one **Worker with
+Static Assets** (`wrangler deploy`) — not a Cloudflare Pages project
+(Cloudflare steers new static sites to Workers); deploy just one page only if
+the user names it. Deploy the current working tree as-is; do not commit or push
+unless asked. No firmware build/install is involved (see *Web-only changes*
+above).
+
+1. **Stage:** copy `web/` and `editor/` into a staging `public/` directory
+   (a temp dir is fine; recreate it from the repo if it is gone, and drop
+   `web/README.md` from the copy), with a minimal assets-only `wrangler.jsonc`:
+   `"name": "rbox95"`, `"compatibility_date"` = today, and
+   `"assets": { "directory": "./public" }` — no `main`, no `binding`.
+2. **Auth:** run `npx wrangler whoami` first. If not logged in, run
+   `npx wrangler login --scopes account:read --scopes user:read --scopes workers_scripts:write`
+   (one `--scopes` flag per scope; a quoted space-separated string is invalid)
+   and let the user approve in the browser. Never use the default full scope
+   bundle — in particular never grant `billing:write`. Add
+   `--scopes workers_routes:write --scopes zone:read` only when attaching a
+   custom domain/route. Tokens stay in Wrangler's config on this Mac; never put
+   credentials in chat or the repo.
+3. **Deploy:** `npx wrangler deploy` from the staging dir (permanent, on the
+   user's account). Only if the user asks for a throwaway test URL, use
+   `npx wrangler deploy --temporary` instead (temporary account; the deployment
+   expires after 60 minutes unless claimed via the printed claim URL).
+4. **URL:** `https://rbox95.<account-subdomain>.workers.dev/web/` and `/editor/`.
+   A first-ever deploy auto-registers the workers.dev subdomain from the
+   staging dir name, and DNS/certificate propagation can take a few minutes
+   (TLS handshake failures until then are normal — retry). Warn the user they
+   can edit that subdomain in Dashboard → Workers & Pages → subdomain settings,
+   and should do so **before** installing the PWAs (changing it changes the
+   origin an installed PWA is tied to).
+5. **Verify live before reporting success:** every asset returns 200 (manifests
+   as `application/manifest+json`), and in Chrome both service workers register
+   with scope `/web/` resp. `/editor/`, precache the shell, launch offline, and
+   meet installability (`beforeinstallprompt` fires). Report the URLs and note
+   an installed PWA is per-origin (a workers.dev install and a github.io
+   install are separate).
+
+## Testing the editor protocol directly (CoreMIDI probe)
+
+The `resona-lab presets` commands cannot drive rbox95's web-editor protocol: they talk to the
+platform preset bank (reserved SysEx), which is suspended while this app owns the graph and never
+reaches `wx_handle`. To exercise the real editor protocol (`F0 7D 42 33 ...`) against a connected
+Box from a shell, use the committed probe in `tools/editor-protocol-probe/` (single-file Swift +
+CoreMIDI; no Python MIDI library exists on this machine — a ctypes/CoreMIDI attempt crashed with
+SIGTRAP, do not retry that path):
+
+```sh
+swiftc -O -o /tmp/wxprobe tools/editor-protocol-probe/main.swift
+/tmp/wxprobe info        # read-only: HELLO, GET_CHAIN, GET_PRESETS, GET_PACKS
+/tmp/wxprobe load 11     # PATCH 12 (slots are 0-based in the protocol)
+/tmp/wxprobe add 3 4     # ADD_PACK catalog 3 at pos 4; poll chain 250ms x16 (watch FAULT)
+/tmp/wxprobe addq 8 6    # add once, print chain (quick status checks)
+/tmp/wxprobe cpu         # last device-recorded CPU % + cpu_max flag (read-only)
+/tmp/wxprobe poll 12     # read-only fault watching
+```
+
+Reply `STATUS` bytes: `0` OK, `1` ARG, `2` CONFIRM, `3` FAILED, `4` NO_MEM, `5` CPU,
+`6` FULL (4–6 only from builds >= 0.2.102; older firmware replies `3`).
+
+**CoreMIDI lessons (already solved in the probe — don't rediscover them):**
+
+- The Box appears as one source and one destination, both named "Resona Box": send via
+  `MIDISend` to the *destination*, receive by connecting the input port to the *source*,
+  selecting endpoints whose display name contains "resona".
+- Input callbacks are delivered on the main run loop: dispatch the scenario on a global
+  queue and keep the main thread in `CFRunLoopRun()` (the scenario `exit()`s when done).
+- **Long replies arrive split across multiple `MIDIPacket`s** (packet data <= 256 bytes;
+  a `GET_CHAIN` reply can exceed that). Reassemble bytes until the buffer starts with `F0`
+  and ends with `F7` before matching cmd/seq — the editor's JS client does the same. If
+  HELLO replies but `GET_CHAIN` times out, suspect reassembly, not the transport.
+- On this SDK/Swift, `MIDIPacketList`'s first packet is at **offset 4** (not 8),
+  `MIDIPacket.size` is 268, `data` is at offset 10 and `length` is `UInt16`. The probe uses
+  `MemoryLayout` offsets instead of hard-coding; assuming 8 silently sends garbage (send
+  returns `noErr`, nothing reaches the Box).
+- Swift details: call `assumingMemoryBound` on an `UnsafeMutableRawPointer` (not a buffer
+  pointer element), and match pending requests with an incrementing waiter ID — closures
+  have no identity to compare with `===`.
+- Integers are five 7-bit little-endian groups (`u32`/`i32`), strings are u8-length +
+  ASCII, and `GET_CHAIN` has two trailing scene bytes on scene-aware builds (absent on
+  older ones). Pack indexes are the `GET_PACKS` catalog indexes (five factory engines
+  first, then packs); add positions must be `<=` the current effect count (append = count),
+  otherwise the reply is `ARG` with **no payload** (failure replies from a performed add
+  still carry the count byte).
+- Shell gotcha (zsh): unquoted `$spec` does not word-split. Pass arguments explicitly
+  (`./wxprobe addq 3 4`), never via a `"3 4"` loop variable.
+
+**Behaviour lessons from device testing (preset 12, firmware 1.06):**
+
+- A graph commit is **not** CPU-benchmarked: an over-budget add replies OK, and the CPU
+  guard faults the most expensive effect **~0.25–0.75 s later** (the Box refreshes fault
+  every 500 ms). When device-testing, judge adds by polling `GET_CHAIN` for a couple of
+  seconds after add/model/enable, never by the immediate reply or first chain read. (The web
+  editor itself no longer infers overload from the fault flag — the device records CPU
+  before each add and 1 s after each add/remove and sets cpu_max on a >10-point drop; the
+  editor only reads that recorded result back 1.5 s after its add/remove.)
+- NO_MEMORY is usually fast-RAM **contiguity**, not the free total: `chain status` can show
+  >150 KiB fast-free yet `effect_create` refuses with "No sufficiently large contiguous
+  allocation". Reloading the preset resets allocations/fragmentation. NAM and the reverbs
+  are the big fast-RAM users; e.g. preset 12 + NAM (still fits) + sdk reverb leaves too
+  little contiguous fast RAM for Micro Reverb.
+- `resona-lab chain status` is a useful corroboration (CPU %, fast/PSRAM/code free,
+  rejection text) alongside the probe.
+
+**Safe device-test workflow:**
+
+1. `$LAB app info` (confirm the Box/app), then probe `info` **read-only** and record the
+   active slot and `dirty` flag. Loading a test preset discards unsaved tweaks — say so in
+   your summary if it was dirty.
+2. Load only the preset the user named (0-based slot), mutate the **live** chain only.
+   The probe deliberately has no save command; never `SAVE_PRESET` into a test slot unless
+   the user explicitly asks.
+3. Afterwards reload the test slot to prove its stored chain is untouched, then load the
+   originally active slot and verify its headers/dirty state match step 1.
+
 ## Hard rules (short version)
 
 - `init`, `event` and `frame` run on the app's main thread and must return quickly; never
@@ -91,6 +221,11 @@ If the box comes up in safe mode after an install, your app crashed while starti
 `README.md` is uploaded with every release and shown as this project's page in Creator Lab.
 Write it for players, not developers; developer notes go in `DEVELOPING.md`.
 
+- **Do not edit any text in `README.md` before the "(everything below is auto generated)"
+  marker** (the `## Complete Manual` heading). Everything above that marker is
+  hand-maintained by the user — never rewrite it, not even to document a new feature there.
+  README edits are confined to the marker line's section and below (Manual/Changes); if a
+  user-facing note belongs above the marker, raise it in your summary instead of editing it.
 - When you add, remove or rename a parameter or control, or change what it does, update the
   **How to use it** and **Controls** sections of `README.md` in the same change.
 - Add a line under **Changes** for each new version (match the version in `resona.project.json`).
@@ -106,10 +241,9 @@ Write it for players, not developers; developer notes go in `DEVELOPING.md`.
 
 ## Do not
 
-- Do not update the **web editor** (`editor/`) unless the user explicitly asks for an editor
-  change. Leave it untouched even if a Box-side change seems to need a matching editor change;
-  flag the mismatch in your summary instead.
 - Edit cached/bundled SDK files or `docs/resona/`. Use an explicit `resona-lab sdk sync .` to update this project; other projects keep their pins.
 - Commit `build/`.
 - Clear a box's data unless the user asks. Installing the latest build on a connected box is
-  automatic (see *The loop*) — do not ask first, and do not skip it when a box is connected.
+  automatic for Box-side changes (see *The loop*) — do not ask first, and do not skip it when a
+  box is connected. Exception: web-only changes (`editor/`, `web/`) never trigger a build or
+  install (see *Web-only changes* under *The loop*).

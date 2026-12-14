@@ -1,0 +1,12 @@
+{
+  "name": "Micro EQ",
+  "id": "org.tonio.rbox95.fx.eq",
+  "version": "0.2.0",
+  "api": 1,
+  "description": "Lightweight clean EQ effect meant to be used inside RBOX95 Multi FX Box App for the Resona Box. Based on the built in Global EQ.",
+  "sources": [
+    "src/dsp.cpp",
+    "src/ui.cpp",
+    "src/main.cpp"
+  ]
+}

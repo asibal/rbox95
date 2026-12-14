@@ -291,15 +291,13 @@ static void format_preset_index(char out[4], uint8_t index, bool valid)
 
 static void format_volume(char out[4], uint8_t volume)
 {
-    unsigned value = volume > 100U ? 100U : volume;
+    /* The display clamps at 99 (the header readout is sized for 2
+     * characters); the actual volume setting is untouched. */
+    unsigned value = volume > 99U ? 99U : volume;
 
-    if (value == 100U) {
-        memcpy(out, "100", 4U);
-    } else {
-        out[0] = value >= 10U ? (char)('0' + value / 10U) : ' ';
-        out[1] = (char)('0' + value % 10U);
-        out[2] = '\0';
-    }
+    out[0] = value >= 10U ? (char)('0' + value / 10U) : ' ';
+    out[1] = (char)('0' + value % 10U);
+    out[2] = '\0';
 }
 
 static void meter(uint16_t *fb, int x, int y, uint8_t level)
@@ -327,11 +325,12 @@ void box_ui_render_meters(uint16_t *framebuffer,
     }
 
     /* These are the only changing pixels on the performance page. Keeping
-     * both meters in one shallow top-row strip prevents a full-frame flush. */
-    fill(framebuffer, 38, 8, 110, 11, UI_BG);
-    fill(framebuffer, 198, 8, 110, 11, UI_BG);
-    meter(framebuffer, 38, 11, input_level);
-    meter(framebuffer, 198, 11, output_level);
+     * both meters in one shallow top-row strip prevents a full-frame flush.
+     * No labels and no outer margins: the whole strip is the two meters. */
+    fill(framebuffer, (int)BOX_UI_METER_X0, (int)BOX_UI_METER_Y,
+         (int)BOX_UI_METER_STRIP_W, (int)BOX_UI_METER_H, UI_BG);
+    meter(framebuffer, (int)BOX_UI_METER_X0, 11, input_level);
+    meter(framebuffer, (int)BOX_UI_METER_X1, 11, output_level);
 }
 
 void box_ui_render_meter_header(uint16_t *fb,
@@ -339,8 +338,6 @@ void box_ui_render_meter_header(uint16_t *fb,
                                     uint8_t output_level)
 {
     if (!fb) return;
-    text_center(fb, 22, 12, "IN", UI_INK, 1, 1);
-    text_center(fb, 182, 12, "OUT", UI_INK, 1, 1);
     box_ui_render_meters(fb, input_level, output_level);
 }
 
@@ -446,17 +443,8 @@ static void draw_scene_box(uint16_t *fb, uint8_t scene_index,
                            bool selected, bool browse, uint8_t present_mask)
 {
     char label[3];
-    unsigned i;
-    unsigned dots = 1U;
-    unsigned dot_pos = 0U;
     int cx = (int)BOX_UI_SCENE_BOX_X + (int)BOX_UI_SCENE_BOX_W / 2;
     uint32_t fg = browse ? UI_YELLOW : (selected ? UI_CYAN : UI_INK);
-
-    for (i = 0U; i < BOX_UI_SCENE_COUNT - 1U; ++i) {
-        if (present_mask & (uint8_t)(1U << i)) {
-            ++dots;
-        }
-    }
 
     if (scene_index >= BOX_UI_SCENE_COUNT) {
         scene_index = 0U;
@@ -478,21 +466,17 @@ static void draw_scene_box(uint16_t *fb, uint8_t scene_index,
              3, (int)BOX_UI_SCENE_BOX_H, browse ? UI_YELLOW : UI_CYAN);
     }
     label[0] = 'S';
-    label[1] = (char)('1' + scene_index);
-    label[2] = '\0';
-    text_center(fb, cx, (int)BOX_UI_SCENE_BOX_Y + 3, label, fg, 2, 1);
-    /* One dot per present scene (S1 always), centred as a group (§3.8). */
-    for (i = 0U; i < BOX_UI_SCENE_COUNT; ++i) {
-        int dx;
-
-        if (i != 0U && (present_mask & (uint8_t)(1U << (i - 1U))) == 0U) {
-            continue;
-        }
-        dx = cx - (int)((dots * 8U - 4U) / 2U) + (int)dot_pos * 8;
-        fill(fb, dx, (int)BOX_UI_SCENE_BOX_Y + 20, 4, 3,
-             i == scene_index ? fg : UI_GRID);
-        ++dot_pos;
+    if (scene_index == 0U && present_mask == 0U) {
+        /* No S2-S5 scenes: the lone base scene reads just "S" (§3.8). */
+        label[1] = '\0';
+    } else {
+        label[1] = (char)('1' + scene_index);
+        label[2] = '\0';
     }
+    /* Maximum size that fits "S1" in the box (scale 3: 21px glyphs in
+     * the 27px-high box), vertically centred. No scene dots (§3.8). */
+    text_center(fb, cx, (int)BOX_UI_SCENE_BOX_Y +
+                ((int)BOX_UI_SCENE_BOX_H - 7 * 3) / 2, label, fg, 3, 1);
 }
 
 static void render_main_controls(uint16_t *fb,
@@ -536,18 +520,43 @@ static void render_main_controls(uint16_t *fb,
         fill(fb, HEADER_SAVE_X, HEADER_Y, 3, HEADER_H, save_active ? UI_YELLOW : UI_CYAN);
     }
     if (!state->preset_save || state->preset_text_visible) {
-        text(fb, 18, 35, index, preset_color, 2, 1);
-        text(fb, 18, 50, preset_name[0] ? preset_name : "INIT PRESET",
-             preset_color, 1, 1);
+        /* One line "<number> <name>" at maximum size for the preset box
+         * height (scale 3: 21px glyphs in the 27px box), cropped to
+         * whatever fits the box width. */
+        char line[24];
+        const char *name = preset_name; /* may be blank: shown as-is */
+        const int scale = 3;
+        const int max_w = (int)HEADER_PRESET_X + (int)HEADER_PRESET_W - 18 - 4;
+        int max_chars = (max_w + 1) / (5 * scale + 1);
+        int text_y;
+
+        if (index[0] && name[0]) {
+            snprintf(line, sizeof(line), "%s %s", index, name);
+        } else {
+            snprintf(line, sizeof(line), "%s", index[0] ? index : name);
+        }
+        if ((int)strlen(line) > max_chars) {
+            line[max_chars] = '\0';
+        }
+        text_y = (int)HEADER_Y + ((int)HEADER_H - 7 * scale) / 2;
+        text(fb, 18, text_y, line, preset_color, scale, 1);
         if (state->preset_dirty && !state->preset_conflict) {
-            fill(fb, 19 + text_width(index, 2, 1) + 3, 40, 5, 5, UI_YELLOW);
+            int dot_x = 18 + text_width(index[0] ? index : line, scale, 1) + 3;
+            int dot_y = text_y + (7 * scale - 5) / 2;
+
+            if (dot_x + 5 <= (int)HEADER_PRESET_X + (int)HEADER_PRESET_W - 4) {
+                fill(fb, dot_x, dot_y, 5, 5, UI_YELLOW);
+            }
         }
     }
     draw_scene_box(fb, state->scene_index,
                    state->selected_main_item == BOX_UI_MAIN_SCENE,
                    state->scene_browse, state->scene_present_mask);
-    text_center(fb, HEADER_VOLUME_X + HEADER_VOLUME_W / 2, 37, volume,
-                volume_color, 2, 1);
+    /* Maximum size for the 2-character readout in the volume box
+     * (scale 3: 31px wide, 21px tall in the 40x27 box), centred. */
+    text_center(fb, HEADER_VOLUME_X + HEADER_VOLUME_W / 2,
+                (int)HEADER_Y + ((int)HEADER_H - 7 * 3) / 2, volume,
+                volume_color, 3, 1);
     draw_settings_icon(fb, HEADER_SETTINGS_X + (HEADER_SETTINGS_W - 18) / 2, 36);
     text_center(fb, 281, 39,
                 state->preset_save_as ? index :
@@ -636,6 +645,10 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
     first_x = shown ? ((int)BOX_UI_WIDTH - ((int)(shown - 1U) * 63 + 56)) / 2 - 1 : 0;
 
     box_ui_render_meter_header(fb, state->input_level, state->output_level);
+    if (state->resource_text[0]) {
+        text_right(fb, (int)BOX_UI_WIDTH - (int)BOX_UI_METER_GAP, 12,
+                   state->resource_text, state->resource_alert ? UI_RED : UI_INK, 1, 1);
+    }
     dotted_rule_color(fb, 27,
                       state->global_eq_enabled ? UI_CYAN : UI_GRID);
     render_main_controls(fb, state);

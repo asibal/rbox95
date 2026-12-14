@@ -1,0 +1,10 @@
+{
+  "name": "Micro Delay",
+  "id": "org.tonio.rbox95.fx.delay",
+  "version": "0.2.0",
+  "api": 1,
+  "description": "Lightweight digital delay meant to be used inside RBOX95 Multi FX Box App for the Resona Box",
+  "sources": [
+    "src/main.cpp"
+  ]
+}

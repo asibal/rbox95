@@ -3,26 +3,88 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>App Controller</title>
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#121212">
+  <title>RBOX95 Mobile Controller</title>
   <link rel="stylesheet" href="../shared/control.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div id="topbar">
+    <span class="brand">RBOX95</span>
+    <span id="status" class="status">Not connected.</span>
+    <span class="spacer"></span>
+    <button id="connectBtn" type="button">Connect</button>
+    <button id="topSaveBtn" type="button" disabled>Save Preset</button>
+  </div>
   <main>
-    <section class="control" aria-label="App control">
-      <div class="control-heading">
-        <label for="value">App value</label>
-        <output id="readout" for="value">0%</output>
-      </div>
-      <div class="fader">
-        <input id="value" type="range" min="0" max="127" value="0" disabled>
-        <div class="scale" aria-hidden="true"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
-      </div>
-    </section>
-    <div class="connection">
-      <p id="status" role="status">Connect your Box App</p>
-      <button id="connect" type="button">Connect MIDI</button>
+    <p id="errorBox" class="error" role="alert"></p>
+    <div id="appInfo" class="hint"></div>
+    <div class="row manager-toggle">
+      <button id="managerBtn" type="button" hidden>Device Manager</button>
     </div>
+    <section id="content"></section>
+    <section id="managerSection" hidden>
+      <h2>Device Manager</h2>
+      <p>RBOX95 will only recognize an installed effect on your device once you save the effect ID here.
+      This section uses the controller connection above; its messages appear in the top-bar status.</p>
+
+      <hr>
+      <h3>Save an Effect ID</h3>
+      <p><b>Reminder: install the effect on your device before saving the Effect ID here.</b><br>
+      If the installed effect is not showing on Step 1, restart your device (Settings &gt; Restart Device)
+      then refresh this controller.</p>
+
+      <label for="mgrPack"><b>STEP 1:</b> Select the installed effect on your device:</label>
+      <select id="mgrPack" disabled></select>
+
+      <label><b>STEP 2:</b> Choose the effect .rpk file to determine the effect ID</label>
+      <input type="file" id="mgrRpkFile" accept=".rpk">
+      <p id="mgrRpkInfo"></p>
+
+      <label for="mgrEffectId">or enter the Effect ID manually:</label>
+      <input type="text" id="mgrEffectId" placeholder="org.example.delay">
+
+      <p><button id="mgrAdd" type="button" disabled>Save Effect ID</button></p>
+
+      <hr>
+      <h3>Saved Effect IDs</h3>
+      <ul id="mgrSaved"></ul>
+
+      <hr>
+      <h3>Batch Import/Export Effect IDs</h3>
+
+      <h4>Import effect IDs</h4>
+      <label for="mgrEffectIdsImportJson">Effect IDs (JSON)</label>
+      <textarea id="mgrEffectIdsImportJson" rows="8" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea>
+      <p><button id="mgrImportIds" type="button" disabled>Import effect IDs (json)</button></p>
+
+      <h4>Export effect IDs</h4>
+      <label for="mgrEffectIdsExportJson">Effect IDs (JSON)</label>
+      <textarea id="mgrEffectIdsExportJson" rows="8" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea>
+      <p><button id="mgrExportIds" type="button" disabled>Export effect IDs (json)</button></p>
+
+      <p class="hint">Export fills the box with a JSON list of the saved effects, each as a
+      <code>{"name","id"}</code> pair — the name is how the box maps the ID to an installed effect.
+      Import reads that list back and saves any entries that are not already saved (duplicates are skipped);
+      a plain ID string is also accepted and saved with the ID itself as its name.
+      If the JSON is invalid, nothing is imported.</p>
+
+      <hr>
+      <h3>Backup your data</h3>
+      <p>Backup includes everything in the box's app storage: all 12 presets, settings,
+      and saved effect IDs.</p>
+      <p><button id="mgrBackup" type="button" disabled>Backup to file</button></p>
+
+      <hr>
+      <h3>Restore your data</h3>
+      <p>Importing replaces all of it on the box; load a preset slot afterwards to hear it.</p>
+      <p><label for="mgrImportFile">Import file</label>
+      <input type="file" id="mgrImportFile" accept=".json,application/json"></p>
+      <p><button id="mgrImport" type="button" disabled>Import</button></p>
+    </section>
+    <p class="hint footer-hint">Connect over USB MIDI (or the companion app), or add
+      <code>?demo=1</code> to preview against a simulated Box.</p>
   </main>
   <script type="module" src="main.js"></script>
 </body>

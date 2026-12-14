@@ -3,26 +3,46 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>rbox95 editor</title>
+<meta name="color-scheme" content="dark">
+<title>RBOX95 Editor</title>
+<meta name="theme-color" content="#121212">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
-  :root { color-scheme: light dark; }
+  :root { color-scheme: dark; }
   html { overflow-x: hidden; }
-  body { font-family: system-ui, sans-serif; margin: 1rem auto; max-width: 880px; padding: 0 1rem 3rem; line-height: 1.35; overflow-x: hidden; }
+  body { font-family: system-ui, sans-serif; margin: 1rem auto; max-width: 880px; padding: 0 1rem 3rem; line-height: 1.35; overflow-x: hidden;
+    background: #121212; color: #e8e8e8; }
   h1 { font-size: 1.3rem; margin: 0; }
   h2 { font-size: 1.05rem; margin: 1.6rem 0 .5rem; border-bottom: 1px solid #8886; padding-bottom: .2rem; }
-  header { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+  header { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: 52px; }
   header .spacer { flex: 1; }
-  button { font: inherit; padding: .25rem .7rem; cursor: pointer; }
+  #topbar { position: fixed; top: 0; left: 0; right: 0; max-width: 880px; margin: 0 auto; z-index: 30; display: flex; align-items: center; gap: .6rem;
+    padding: .45rem .8rem; background: #1b1b1b; border-bottom: 1px solid #8886; }
+  #topbar .spacer { flex: 1; }
+  #topSaveBtn { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre;
+    padding: var(--ctl-top-save-pad, 8px); }
+  #topSaveBtn.arming { background: var(--ctl-pop-bg, #3000e0); color: #fff; border-color: var(--ctl-pop-bg, #3000e0); }
+  button { font: inherit; padding: .25rem .7rem; cursor: pointer; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
   button:disabled { opacity: .45; cursor: default; }
-  select, input[type="number"], input[type="text"] { font: inherit; }
+  select, input[type="number"], input[type="text"] { font: inherit; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
+  select { padding: 8px; margin: 8px 0px }
+  #presetSel, #sceneSel { width: 100%; }
+  input[type="checkbox"] { accent-color: #3000e0; }
   .status { opacity: .8; font-size: .9rem; }
-  .error { color: #c0392b; font-weight: 600; }
-  .fx { border: 1px solid #8886; border-radius: 6px; padding: .6rem .9rem; margin: .6rem 0; }
+  .error { color: #ff6b5e; font-weight: 600; }
+  .fx { border: 1px solid #8886; border-radius: 6px; padding: .6rem .9rem; margin: .6rem 0; opacity: .6; }
+  .fx.touch-active { opacity: 1; border-color: var(--ctl-pop-bg, #3000e0); }
+  .fx:not(.touch-active) .swipeCtl { pointer-events: none; }
   .fx-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
+  .fx-head .fx-on { margin-left: auto; }
   .fx-title { font-weight: 700; }
   .badge { font-size: .75rem; border: 1px solid #8888; border-radius: 3px; padding: 0 .3rem; opacity: .85; }
-  .badge.bad { color: #c0392b; border-color: #c0392b; }
-  .fx-tools { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: .3rem 0 .5rem; font-size: .92rem; }
+  .badge.bad { color: #ff6b5e; border-color: #ff6b5e; }
+  .fx-tools { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: 1rem 0 .5rem; font-size: .92rem; }
+  .fx-tools .fx-remove { margin-left: auto; }
+  .fx-model, .fx-type { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: .3rem 0 0; font-size: .92rem; }
   .param { display: grid; grid-template-columns: 9rem 1fr 10.5rem; gap: .4rem; align-items: center; margin: .15rem 0; }
   .param .val { white-space: nowrap; }
   .param .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -51,9 +71,9 @@
    * change while the value is moving. (The bar the popup sits in, rather than
    * the screen width, is the available width.) Direction is shown by the
    * edge −/+ buttons on the bar itself, not in the popup. */
-  .swipeCtl-pop { position: absolute; left: 0; bottom: calc(100% + var(--ctl-pop-bottom-margin, 30px)); z-index: 5;
+  .swipeCtl-pop { position: absolute; left: 0; bottom: calc(100% + var(--ctl-pop-bottom-margin, 30px)); z-index: 60;
     box-sizing: border-box; width: 100%; margin: 0;
-    display: flex; align-items: center;
+    display: flex; flex-direction: column; align-items: stretch; justify-content: center;
     padding: .32em .72em; border-radius: .4em;
     background: var(--ctl-pop-bg, #3000e0); color: #fff;
     font-size: var(--ctl-pop-size, 40px); font-weight: 700; line-height: 1.25;
@@ -62,7 +82,17 @@
     pointer-events: none; opacity: 0; transform: translateY(4px);
     transition: opacity var(--ctl-pop-fade, 300ms) ease var(--ctl-pop-hold, 200ms),
       transform var(--ctl-pop-fade, 300ms) ease var(--ctl-pop-hold, 200ms); }
-  .swipeCtl-pop-value { flex: 1 1 auto; min-width: 0; text-align: center; }
+  .swipeCtl-pop-value { position: relative; z-index: 1; flex: 1 1 auto; min-width: 0; text-align: center; }
+  .swipeCtl-pop-row { position: relative; display: flex; align-items: center; justify-content: center; }
+  /* Percentage bar at the bottom of the popup (white fill on a translucent
+   * track, so it reads on the blue popup background), inset to exactly the
+   * control bar's width/position. While the popup is up, the control's own
+   * percentage bar below it is hidden. */
+  .popPctBar { display: block; height: var(--ctl-pct-height, 3px); margin-top: calc(var(--ctl-pct-height, 3px) * .6);
+    margin-left: calc(var(--ctl-btn-w, 44px) + .6rem - .72em); margin-right: calc(var(--ctl-btn-w, 44px) + .6rem - .72em);
+    background: rgba(255, 255, 255, .35); border-radius: 999px; overflow: hidden; }
+  .popPctFill { display: block; height: 100%; background: #fff; border-radius: inherit; }
+  .swipeCtl.popshow .pctBar { visibility: hidden; }
   /* Edge step buttons: tap − to step down, + to step up. They turn blue
    * (the popup colour) for 200ms when tapped, and stay blue while a swipe
    * is stepping down (−) or up (+) respectively. */
@@ -84,32 +114,42 @@
     font-size: .95rem; font-weight: 600; pointer-events: none; }
   .swipeCtl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .swipeCtl-value { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  /* Percentage bar inside the bottom of each swipe control (mirroring the
+   * popup bar placement and colours): white fill = position in the
+   * parameter range, translucent track = remainder. Height is a Touch setting. */
+  .pctBar { position: absolute; left: calc(var(--ctl-btn-w, 44px) + .6rem); right: calc(var(--ctl-btn-w, 44px) + .6rem);
+    bottom: var(--ctl-pct-offset, 12px); height: var(--ctl-pct-height, 3px);
+    background: rgba(255, 255, 255, .35); border-radius: 999px; overflow: hidden; }
+  .pctFill { height: 100%; background: #fff; border-radius: inherit; }
   .cfgInput { width: 4.6rem; text-align: center; font-variant-numeric: tabular-nums; }
-  .presets { display: flex; flex-wrap: wrap; gap: .5rem; }
-  .slot { border: 1px solid #8886; border-radius: 6px; padding: .45rem .6rem; min-width: 10.5rem; }
-  .slot.active { border-color: #e8a800; box-shadow: 0 0 0 1px #e8a800 inset; }
-  .slot .nm { font-weight: 600; }
   .dot { color: #e8a800; }
   .row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .3rem 0; }
   .row label { display: inline-flex; gap: .35rem; align-items: center; }
-  .eqband { display: grid; grid-template-columns: 7rem 1fr 4rem; gap: .4rem; align-items: center; }
   .hint { font-size: .88rem; opacity: .75; }
+  #managerSection label { display: block; margin-top: 1em; }
+  #managerSection textarea { display: block; width: 34em; max-width: 90vw; font-family: monospace;
+    background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
+  #managerSection li { margin: .4em 0; }
+  #managerSection li button { margin-left: .8em; }
+  #mgrRpkInfo { color: #888; }
+  #managerSection { scroll-margin-top: 56px; }
+  #managerSection hr { border: none; border-top: 1px solid #555; margin: 1.2em 0; }
   @media (max-width: 560px) { .param { grid-template-columns: 7rem 1fr 6rem; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>rbox95 editor</h1>
+<div id="topbar">
   <span id="status" class="status">Not connected.</span>
   <span class="spacer"></span>
-  <button id="refreshBtn" disabled>Refresh</button>
-  <label>Connection
-    <select id="transportSel" aria-label="Connection type">
-      <option value="usb">USB MIDI</option>
-      <option value="ble">Bluetooth LE</option>
-    </select>
-  </label>
+  <button id="topSaveBtn" disabled>Save Preset  </button>
+</div>
+<header>
+  <h1>RBOX95 Editor 💾</h1>
   <button id="connectBtn">Connect</button>
+  <button id="installBtn" hidden>Install app</button>
+  <button id="refreshBtn" hidden>Refresh</button>
+  <button id="managerBtn" hidden>Device Manager</button>
+  <span class="spacer"></span>
 </header>
 <p id="errorBox" class="error" role="alert"></p>
 <div id="portRow" hidden>
@@ -119,15 +159,69 @@
 </div>
 <div id="appInfo" class="hint"></div>
 <main id="content"></main>
-<p class="hint">Open this page in Chrome or Edge, plug the Box in over USB-C (USB MIDI), or choose
-<b>Bluetooth LE</b>, make sure Bluetooth is enabled on the Box (Settings), press Connect and pick
-the Box's MIDI device (not its Audio device). Browsers only allow MIDI/Bluetooth on secure pages:
-serve this folder with any static server (for example <code>python3 -m http.server</code> in this
-folder, on localhost) or open it over https — on a phone, a plain <code>http://</code> LAN address
-does not expose Bluetooth, so use an https page. Bluetooth LE is slower than USB and only one
-Bluetooth MIDI host can be connected at a time.
-Add <code>?demo=1</code> to preview the page against a simulated box, no hardware needed.
-Changes are live on the Box as you move controls; press SAVE on a preset slot to store them.</p>
+<p class="hint">Open this page in Chrome or Edge, plug the Box in over USB-C (USB MIDI), press Connect
+and pick the Box's MIDI device. <br>Add <code>?demo=1</code> to preview the page against a simulated box, no hardware needed.</p>
+
+<section id="managerSection" hidden>
+<h2>Device Manager</h2>
+<p>RBOX95 will only recognize an installed effect on your device once you save the effect ID here.
+This section uses the editor connection above; its messages appear in the top-bar status.</p>
+
+<hr>
+<h3>Save an Effect ID</h3>
+<p><b>Reminder: install the effect on your device before saving the Effect ID here.</b> <br>If the installed effect is not showing on Step 1, restart your device (Settings &gt; Restart Device) then refresh this page.</p>
+
+<label for="mgrPack"><b>STEP 1:</b> Select the installed effect on your device:
+  <select id="mgrPack" disabled></select>
+</label>
+
+<label><b>STEP 2:</b> Upload the effect rpk file to determine the effect ID
+  <input type="file" id="mgrRpkFile" accept=".rpk">
+</label>
+<p id="mgrRpkInfo"></p>
+
+<label for="mgrEffectId">or enter the Effect ID manually:
+  <input type="text" id="mgrEffectId" placeholder="org.example.delay">
+</label>
+
+<p><button id="mgrAdd" disabled>Save Effect ID</button></p>
+
+<hr>
+<h3>Saved Effect IDs</h3>
+<ul id="mgrSaved"></ul>
+
+<hr>
+<h3>Batch Import/Export Effect IDs</h3>
+
+<h4>Import effect IDs</h4>
+<p><label for="mgrEffectIdsImportJson">Effect IDs (JSON)</label>
+<textarea id="mgrEffectIdsImportJson" rows="10" cols="60" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea></p>
+<p><button id="mgrImportIds" disabled>Import effect IDs (json)</button></p>
+
+<h4>Export effect IDs</h4>
+<p><label for="mgrEffectIdsExportJson">Effect IDs (JSON)</label>
+<textarea id="mgrEffectIdsExportJson" rows="10" cols="60" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea></p>
+<p><button id="mgrExportIds" disabled>Export effect IDs (json)</button></p>
+
+<p style="font-size:.9em;color:#888">Export fills the box with a JSON list of the saved effects, each as a
+<code>{"name","id"}</code> pair — the name is how the box maps the ID to an installed effect.
+Import reads that list back and saves any entries that are not already saved (duplicates are skipped);
+a plain ID string is also accepted and saved with the ID itself as its name.
+If the JSON is invalid, nothing is imported.</p>
+
+<hr>
+<h3>Backup your data</h3>
+<p>Backup includes everything in the box's app storage: all 12 presets, settings,
+and saved effect IDs.</p>
+<p><button id="mgrBackup" disabled>Backup to file</button></p>
+
+<hr>
+<h3>Restore your data</h3>
+<p>Importing replaces all of it on the box; load a preset
+slot afterwards to hear it.</p>
+<p><label>Import file <input type="file" id="mgrImportFile" accept=".json,application/json"></label>
+<button id="mgrImport" disabled>Import</button></p>
+</section>
 
 <script>
 "use strict";
@@ -146,6 +240,10 @@ Changes are live on the Box as you move controls; press SAVE on a preset slot to
  * mask bit0=S2..bit3=S5) that older Boxes do not send. Scene replies
  * (SET_SCENE/ADD_SCENE/DELETE_SCENE) are (active scene, mask, aux) where
  * aux is the requested/created/deleted scene number (0 = none).
+ * GET_CPU (0x1e) replies with one i32 CPU percent (-1 = unavailable); the
+ * editor polls it exactly once after a successful remove, and exactly once
+ * 1s after a successful add (recorded as the baseline for its CPU-drop
+ * check), never periodically.
  * ====================================================================== */
 const HEAD = [0xf0, 0x7d, 0x42, 0x33];
 const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04,
@@ -153,8 +251,19 @@ const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04
   GET_PACKS: 0x09, ADD_PACK: 0x0a, REMOVE_FX: 0x0b, MOVE_FX: 0x0c,
   GET_PRESETS: 0x0d, LOAD_PRESET: 0x0e, SAVE_PRESET: 0x0f, SET_BYPASS: 0x10,
   GET_SETTINGS: 0x11, SET_SETTING: 0x12, SET_EQ: 0x13,
-  SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c };
-const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3 };
+  GET_USER_CATALOG: 0x14, ADD_USER_CATALOG: 0x15, DEL_USER_CATALOG: 0x16,
+  GET_STORE_PAGE: 0x17, SET_STORE_PAGE: 0x18, RELOAD_STORE: 0x19,
+  SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c, RENAME_PRESET: 0x1d,
+  GET_CPU: 0x1e };
+const STORE_PAGE = 64; /* store transfer page size for SET/GET_STORE_PAGE */
+/* BLE MIDI hosts cap a single SysEx reply below 256 bytes. Keep every paged
+ * reply comfortably under that (worst-case rows: params 54 B, models 29 B,
+ * packs 24 B, catalog ~85 B). Mirrors controller/shared/rbox95-protocol.js. */
+const PARAMS_PAGE = 3;
+const MODELS_PAGE = 5;
+const PACKS_PAGE = 6;
+const CATALOG_PAGE = 2;
+const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3, NO_MEM: 4, CPU: 5, FULL: 6 };
 const FLAG = { STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 };
 /* Setting ids for SET_SETTING (mirror WX_SET_* in chain.c). */
 const SET = { VOLUME: 0, INPUT_GAIN: 1, LOOPBACK: 2, BT_ENABLE: 3, BT_VOLUME: 4,
@@ -170,6 +279,17 @@ function f32bits(v) {
   const b = new ArrayBuffer(4);
   new DataView(b).setFloat32(0, v, true);
   return new DataView(b).getUint32(0, true);
+}
+function bytesToHex(b) {
+  let s = "";
+  for (const x of b) s += x.toString(16).padStart(2, "0");
+  return s;
+}
+function hexToBytes(s) {
+  if (!/^[0-9a-fA-F]*$/.test(s) || s.length % 2) throw new Error("data is not valid hex");
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16);
+  return out;
 }
 class Writer {
   constructor() { this.b = []; }
@@ -216,168 +336,6 @@ const concat = (...parts) => {
   return Uint8Array.from(out);
 };
 
-/* ---- BLE-MIDI transport (Web Bluetooth, e.g. Chrome on Android) ----
- * The Box already speaks WX over its BLE MIDI port: the app gets complete
- * SysEx on any port and replies on the same port (wx_handle / midi_send in
- * chain.c), so this is only the standard BLE-MIDI packet framing between
- * the Client below (whole SysEx frames) and the GATT characteristic.
- * Packet layout (MIDI over BLE spec): header byte (0x80 | timestamp high),
- * a timestamp byte (0x80 | timestamp low) before F0 and before F7, and
- * header-only continuation packets for the SysEx bytes in between. */
-const BLE_MIDI_SERVICE_UUID = "03b80e5a-ede8-4b33-a751-6ce34ec4c700";
-const BLE_MIDI_CHARACTERISTIC_UUID = "7772e5db-3868-4112-a1a9-f2669d106bf3";
-/* Web Bluetooth exposes no negotiated MTU, so stay at the 20-byte payload
- * that fits the default ATT MTU (23 - 3) on every stack. Slower than USB,
- * but always writable; larger chunks can be tried once a stack is known
- * to negotiate a bigger MTU. */
-const BLE_MIDI_CHUNK_BYTES = 20;
-
-function bleSysExPackets(frame, chunkBytes = BLE_MIDI_CHUNK_BYTES, timestampMs) {
-  const m = frame instanceof Uint8Array ? frame : Uint8Array.from(frame);
-  if (m.length < 2 || m[0] !== 0xf0 || m[m.length - 1] !== 0xf7) {
-    throw new Error("BLE MIDI transport can only send complete SysEx frames");
-  }
-  if (!Number.isInteger(chunkBytes) || chunkBytes < 5) {
-    throw new Error("BLE MIDI chunk size is too small");
-  }
-  const ts = (timestampMs === undefined ? Date.now() : timestampMs) & 0x1fff;
-  const header = 0x80 | ((ts >> 7) & 0x3f);
-  const tsLow = 0x80 | (ts & 0x7f);
-  const packets = [];
-  let pos = 0;
-  let first = true;
-  while (pos < m.length) {
-    const pkt = [header];
-    if (first) { pkt.push(tsLow); first = false; }
-    const remaining = m.length - pos;
-    let take = Math.min(chunkBytes - pkt.length, remaining);
-    let includesEnd = take === remaining;
-    if (includesEnd && pkt.length + take + 1 > chunkBytes) {
-      take--; /* no room for the timestamp byte before F7: leave F7 for the next packet */
-      includesEnd = false;
-    }
-    for (let k = 0; k < take; k++) {
-      if (includesEnd && k === take - 1) pkt.push(tsLow); /* timestamp before EOX */
-      pkt.push(m[pos + k]);
-    }
-    packets.push(Uint8Array.from(pkt));
-    pos += take;
-  }
-  return packets;
-}
-
-class BleMidiDecoder {
-  constructor() { this.sysex = null; }
-  /* Feed one notification; returns the complete SysEx frames it completed.
-   * Timestamps are dropped and channel messages are skipped: the editor
-   * only consumes WX SysEx replies. A timestamp byte before F7 and a bare
-   * F7 are both accepted, so encoders that omit the former still decode. */
-  feed(packet) {
-    let b;
-    if (packet instanceof Uint8Array) b = packet;
-    else if (ArrayBuffer.isView(packet)) b = new Uint8Array(packet.buffer, packet.byteOffset, packet.byteLength);
-    else b = Uint8Array.from(packet);
-    const out = [];
-    if (b.length < 1 || b[0] < 0x80) return out; /* no header byte: not a BLE-MIDI packet */
-    let i = 1; /* skip the header byte */
-    while (i < b.length) {
-      const byte = b[i];
-      if (this.sysex) {
-        if (byte < 0x80) {
-          this.sysex.push(byte); i++;
-          if (this.sysex.length > 8192) this.sysex = null; /* resync rather than buffer forever */
-        } else if (byte === 0xf7) {
-          this.sysex.push(byte); i++;
-          out.push(Uint8Array.from(this.sysex));
-          this.sysex = null;
-        } else {
-          i++; /* timestamp byte before EOX, or an interleaved real-time byte: drop */
-        }
-      } else if (byte < 0x80) {
-        i++; /* continuation data whose F0 was missed: drop */
-      } else {
-        i++; /* timestamp byte preceding the status byte */
-        if (i >= b.length) break;
-        const status = b[i]; i++;
-        if (status === 0xf0) {
-          this.sysex = [0xf0];
-        } else if (status >= 0x80) {
-          while (i < b.length && b[i] < 0x80) i++; /* skip this (non-SysEx) message's data */
-        }
-      }
-    }
-    return out;
-  }
-}
-
-/* Same shape as the USB port pair: assign onMessage(data) to receive
- * complete SysEx frames, call send(frame) (awaited by Client) to write,
- * close() to tear down. open() must be reached from a user-gesture handler
- * because requestDevice() shows the system device chooser. */
-class BleMidiTransport {
-  constructor() {
-    this.onMessage = null;
-    this.onDisconnect = null;
-    this.device = null;
-    this.characteristic = null;
-    this.closed = false;
-    this.decoder = new BleMidiDecoder();
-    this.writeChain = Promise.resolve();
-  }
-  async open() {
-    if (typeof navigator === "undefined" || !navigator.bluetooth) {
-      throw new Error("This browser has no Web Bluetooth. Use Chrome or Edge over HTTPS (Chrome on Android works).");
-    }
-    this.device = await navigator.bluetooth.requestDevice({
-      filters: [{ services: [BLE_MIDI_SERVICE_UUID] }],
-    });
-    this.device.addEventListener("gattserverdisconnected", () => {
-      if (!this.closed && this.onDisconnect) this.onDisconnect();
-    });
-    const server = await this.device.gatt.connect();
-    const service = await server.getPrimaryService(BLE_MIDI_SERVICE_UUID);
-    const characteristic = await service.getCharacteristic(BLE_MIDI_CHARACTERISTIC_UUID);
-    this.characteristic = characteristic;
-    characteristic.addEventListener("characteristicvaluechanged", event => {
-      const v = event.target.value;
-      const bytes = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-      for (const msg of this.decoder.feed(bytes)) {
-        if (this.onMessage) this.onMessage(msg);
-      }
-    });
-    await characteristic.startNotifications();
-    try { await characteristic.readValue(); } catch (e) { /* BLE-MIDI read handshake; optional on some stacks */ }
-    return this.device.name || "Bluetooth LE MIDI device";
-  }
-  send(bytes) {
-    const task = async () => {
-      if (this.closed || !this.characteristic) throw new Error("Bluetooth LE MIDI is not connected");
-      const props = this.characteristic.properties || {};
-      for (const packet of bleSysExPackets(bytes)) {
-        if (this.closed) throw new Error("Bluetooth LE MIDI is not connected");
-        if (props.writeWithoutResponse || !props.write) {
-          await this.characteristic.writeValueWithoutResponse(packet);
-        } else {
-          await this.characteristic.writeValueWithResponse(packet);
-        }
-      }
-    };
-    const run = this.writeChain.then(task, task);
-    this.writeChain = run.catch(() => undefined);
-    return run;
-  }
-  close() {
-    this.closed = true;
-    this.onMessage = null;
-    try {
-      if (this.characteristic) void this.characteristic.stopNotifications().catch(() => undefined);
-    } catch (e) { /* already disconnected */ }
-    try {
-      if (this.device && this.device.gatt && this.device.gatt.connected) this.device.gatt.disconnect();
-    } catch (e) { /* already disconnected */ }
-  }
-}
-
 class Client {
   constructor(send) {
     this.send = send;
@@ -386,7 +344,7 @@ class Client {
     this.partial = null;
     this.chain = Promise.resolve();
     this.closed = false;
-    this.timeoutMs = 5000; /* per-request reply timeout; BLE transports raise it */
+    this.timeoutMs = 5000; /* per-request reply timeout */
   }
   close() {
     this.closed = true;
@@ -408,7 +366,7 @@ class Client {
     w.resolve({ status, payload: m.subarray(7, m.length - 1) });
   }
   request(cmd, args = [], timeoutMs = this.timeoutMs) {
-    /* send() may be async (BLE writes); awaiting it lets a failed or
+    /* send() may be async; awaiting it lets a failed or
      * fragmented write surface here instead of as a bare timeout. The
      * chain below already serializes requests, and transports queue
      * overlapping sends, so at most one frame is on the wire at a time. */
@@ -437,6 +395,9 @@ class Client {
     if (r.status !== ST.OK) {
       const e = new Error(r.status === ST.ARG ? "The Box refused that (bad argument)."
         : r.status === ST.CONFIRM ? "That slot already holds a preset."
+        : r.status === ST.NO_MEM ? "NO MEMORY — the Box ran out of memory for that change, so nothing was added. Remove an effect (or switch to a smaller model) and try again."
+        : r.status === ST.CPU ? "NOT ENOUGH CPU — the Box refused that change: CPU budget exceeded. Remove or turn off an effect and try again."
+        : r.status === ST.FULL ? "CHAIN FULL — the chain already holds the maximum of 8 effects. Remove one before adding another."
         : "The Box could not do that (see the Box screen).");
       e.status = r.status;
       throw e;
@@ -467,16 +428,19 @@ class Client {
   async getFxParams(idx) {
     const rows = [];
     for (let start = 0; ; ) {
-      const w = new Writer(); w.u32(idx); w.u32(start); w.u32(6);
+      const w = new Writer(); w.u32(idx); w.u32(start); w.u32(PARAMS_PAGE);
       const r = await this.call(CMD.GET_FX_PARAMS, w.bytes());
       r.u8(); const st = r.u32(); const total = r.u32();
       if (st !== start) throw new Error("parameter page mismatch");
+      let got = 0;
       while (r.at < r.b.length) {
         rows.push({ name: r.str(), unit: r.str(), min: r.f32(), max: r.f32(), def: r.f32(),
           step: r.f32(), flags: r.u32(), value: r.f32() });
+        got++;
       }
-      start += 6;
+      start += got;
       if (start >= total) return rows;
+      if (!got) throw new Error("short parameter page from the Box");
     }
   }
   async setParam(idx, pidx, value) {
@@ -494,13 +458,15 @@ class Client {
   async getModels(bank) {
     const rows = [];
     for (let start = 0; ; ) {
-      const w = new Writer(); w.u32(bank); w.u32(start); w.u32(12);
+      const w = new Writer(); w.u32(bank); w.u32(start); w.u32(MODELS_PAGE);
       const r = await this.call(CMD.GET_MODELS, w.bytes());
       r.u32(); const st = r.u32(); const total = r.u32();
       if (st !== start) throw new Error("model page mismatch");
-      while (r.at < r.b.length) rows.push({ name: r.str(), id: r.u32() });
-      start += 12;
+      let got = 0;
+      while (r.at < r.b.length) { rows.push({ name: r.str(), id: r.u32() }); got++; }
+      start += got;
       if (start >= total) return rows;
+      if (!got) throw new Error("short model page from the Box");
     }
   }
   async setVariant(idx, variant) {
@@ -510,18 +476,29 @@ class Client {
   async getPacks() {
     const rows = [];
     for (let start = 0; ; ) {
-      const w = new Writer(); w.u32(start); w.u32(16);
+      const w = new Writer(); w.u32(start); w.u32(PACKS_PAGE);
       const r = await this.call(CMD.GET_PACKS, w.bytes());
       const st = r.u32(); const total = r.u32();
       if (st !== start) throw new Error("pack page mismatch");
-      while (r.at < r.b.length) rows.push({ state: r.u8(), label: r.str() });
-      start += 16;
+      let got = 0;
+      while (r.at < r.b.length) { rows.push({ state: r.u8(), label: r.str() }); got++; }
+      start += got;
       if (start >= total) return rows;
+      if (!got) throw new Error("short pack page from the Box");
     }
   }
   async addPack(packPos, pos) {
     const w = new Writer(); w.u32(packPos); w.u32(pos);
     return (await this.call(CMD.ADD_PACK, w.bytes())).u8();
+  }
+  /* Last CPU recorded on-device (i32 percent, -1 = none yet) plus its
+   * cpu_max flag (u8). Reading this never polls the platform; the device
+   * records/polls internally after each add/remove. */
+  async getCpu() {
+    const r = await this.call(CMD.GET_CPU);
+    const pct = r.i32();
+    const cpuMax = !!r.u8();
+    return { pct: pct < 0 ? null : pct, cpuMax };
   }
   async removeFx(idx) {
     const w = new Writer(); w.u32(idx);
@@ -531,6 +508,48 @@ class Client {
     const w = new Writer(); w.u32(from); w.u32(to);
     return (await this.call(CMD.MOVE_FX, w.bytes())).u8();
   }
+  /* User catalog (saved effect IDs) and whole-store transfer, used by the
+   * Manager section at the bottom of this page. */
+  async getCatalog() {
+    const rows = [];
+    let total0 = -1;
+    for (let start = 0; ; ) {
+      const w = new Writer(); w.u32(start); w.u32(CATALOG_PAGE);
+      const r = await this.call(CMD.GET_USER_CATALOG, w.bytes());
+      const st = r.u32(), total = r.u32();
+      if (st !== start) throw new Error("catalog page mismatch");
+      if (total0 < 0) total0 = total;
+      else if (total !== total0) throw new Error("saved-ID list changed while reading");
+      let got = 0;
+      while (r.at < r.b.length) { rows.push({ name: r.str(), id: r.str() }); got++; }
+      start += got;
+      if (start >= total0) return rows;
+      if (!got) throw new Error("short saved-ID page from the box");
+    }
+  }
+  async addCatalog(name, id) {
+    const w = new Writer(); w.str(name); w.str(id);
+    return (await this.call(CMD.ADD_USER_CATALOG, w.bytes())).u8();
+  }
+  async delCatalog(idx) {
+    const w = new Writer(); w.u32(idx);
+    return (await this.call(CMD.DEL_USER_CATALOG, w.bytes())).u8();
+  }
+  async getStorePage(off, count) {
+    const w = new Writer(); w.u32(off); w.u32(count);
+    const r = await this.call(CMD.GET_STORE_PAGE, w.bytes());
+    const o = r.u32(), total = r.u32(), n = r.u8();
+    const hex = new TextDecoder().decode(r.b.subarray(r.at, r.at + 2 * n));
+    const bytes = hexToBytes(hex);
+    if (o !== off || bytes.length !== n) throw new Error("store page mismatch");
+    return { off: o, total, bytes };
+  }
+  async setStorePage(off, bytes) {
+    const w = new Writer(); w.u32(off); w.u8(bytes.length);
+    w.b.push(...new TextEncoder().encode(bytesToHex(bytes)));
+    await this.call(CMD.SET_STORE_PAGE, w.bytes());
+  }
+  async reloadStore() { await this.call(CMD.RELOAD_STORE); }
   async getPresets() {
     const r = await this.call(CMD.GET_PRESETS);
     const out = { slot: r.u8(), dirty: !!r.u8(), count: r.u8(), slots: [] };
@@ -548,6 +567,10 @@ class Client {
     if (r.status !== ST.OK) throw new Error("The Box could not save that preset.");
     const rd = new Reader(r.payload);
     return { slot: rd.u8(), dirty: !!rd.u8() };
+  }
+  async renamePreset(slot, name) {
+    const w = new Writer(); w.i32(slot); w.str(name);
+    return (await this.call(CMD.RENAME_PRESET, w.bytes())).u8();
   }
   /* Scene replies are (active scene, present mask, aux): aux is the
    * requested scene for setScene, the created scene for addScene (the
@@ -599,9 +622,9 @@ const FP = (name, unit, min, max, def, step = 0, flags = 0) => ({ name, unit, mi
 const FACTORY_PARAMS = {
   1: v => v ? [FP("Sensitivity", "dB", -60, 60, -40, 1), FP("Release", "ms", 20, 300, 80, 1)]
            : [FP("Threshold", "dB", -100, 0, -60, 1), FP("Release", "ms", 5, 100, 30, 1)],
-  2: () => [FP("Threshold", "dB", -60, 0, -24, 0.5), FP("Ratio", ":1", 1, 20, 4, 0.1),
-           FP("Knee", "dB", 0, 24, 12, 0.5), FP("Attack", "ms", 0, 200, 10, 1),
-           FP("Release", "ms", 0, 1000, 120, 10), FP("Makeup", "dB", -24, 24, 0, 0.5)],
+  2: () => [FP("Threshold", "dB", -60, 0, -24, 0.6), FP("Ratio", ":1", 1, 20, 4, 0.19),
+           FP("Knee", "dB", 0, 24, 12, 0.24), FP("Attack", "ms", 0, 200, 10, 2),
+           FP("Release", "ms", 0, 1000, 120, 10), FP("Makeup", "dB", -24, 24, 0, 0.48)],
   3: () => [FP("Gain", "", 0, 10, 5, 0.1), FP("Bass", "", 0, 10, 5, 0.1), FP("Mid", "", 0, 10, 5, 0.1),
            FP("Treble", "", 0, 10, 5, 0.1), FP("Presence", "", 0, 10, 5, 0.1),
            FP("Bright", "", 0, 1, 0, 1, FLAG.TOGGLE), FP("Level", "dB", -12, 12, 0, 0.5)],
@@ -627,8 +650,28 @@ const FAKE_PACKS = [
   { state: 0, label: "JClones_DaTube" }, { state: 0, label: "JClones_DuTape" },
   { state: 0, label: "JClones_LMC1" }, { state: 0, label: "JClones_RS124" },
   { state: 0, label: "JClones_TapeHead" }, { state: 0, label: "JClones_TubeDriver" },
+  { state: 0, label: "sdk allpass" }, { state: 0, label: "sdk chorus" },
+  { state: 0, label: "sdk clip" }, { state: 0, label: "sdk comb" },
+  { state: 0, label: "sdk compressor" }, { state: 0, label: "sdk crush" },
+  { state: 0, label: "sdk delay" }, { state: 0, label: "sdk delayline" },
+  { state: 0, label: "sdk drive" }, { state: 0, label: "sdk eq" },
+  { state: 0, label: "sdk filter" }, { state: 0, label: "sdk flanger" },
+  { state: 0, label: "sdk fold" }, { state: 0, label: "sdk gain" },
+  { state: 0, label: "sdk gate" }, { state: 0, label: "sdk mixer" },
+  { state: 0, label: "sdk multiply" }, { state: 0, label: "sdk onepole" },
+  { state: 0, label: "sdk phase" }, { state: 0, label: "sdk phaser" },
+  { state: 0, label: "sdk polezero" }, { state: 0, label: "sdk rectify" },
+  { state: 0, label: "sdk reverb" }, { state: 0, label: "sdk room" },
+  { state: 0, label: "sdk tremolo" }, { state: 0, label: "sdk unitdelay" },
   { state: 1, label: "mystery rpk" },
 ];
+/* Demo-only fast-RAM model, roughly the device's: NAM and the reverbs are
+ * the big fast-RAM users (on the Box, preset 12 + NAM + sdk reverb leaves too
+ * little fast RAM for Micro Reverb's 66 KiB). The budget/costs only exist so
+ * ?demo=1 can show the same NO MEMORY alert as the real Box. */
+const FAKE_FAST_BUDGET = 300000;
+const FAKE_FAST_COST = { NAM: 120000, RESONA: 90000, CAB: 20000, COMP: 10000,
+  GATE: 10000, "SPRING REVERB": 66000, "SDK REVERB": 46000 };
 function fakeFactoryFx(engine) {
   const params = FACTORY_PARAMS[engine](0);
   return { kind: 1, engine, variant: 0, enabled: true, missing: false, fault: false,
@@ -650,7 +693,32 @@ class FakeBox {
     this.scene = 1;
     this.scenePresent = [false, false, false, false]; /* S2..S5 */
     this.sceneData = {}; /* scene no -> {enabled:[], values:[[...]]} */
-    this.baseData = null; /* S1's logical values, captured on switch/save */
+    this.baseData = null; /* S1's logical values, captured on save/load */
+    this.tablesDirty = false; /* scene tables diverge from the stored preset */
+    this.userCatalog = []; /* saved effect IDs (Manager section) */
+    this.resolvedPacks = new Set(); /* lower-case labels taught an ID via the Manager */
+    this.demoStore = new Uint8Array(4096);
+    for (let i = 0; i < this.demoStore.length; i++) this.demoStore[i] = i & 0xff;
+    /* Device-recorded CPU state (GET_CPU reads this; never polls live). */
+    this.lastCpu = -1;
+    this.cpuMax = false;
+    this._cpuTimer = null;
+  }
+  /* Live demo CPU % from the fake costs (budget = 100%); a faulted
+   * (bypassed) effect draws no CPU, like the real guard. */
+  cpuPctNow() {
+    const used = this.fx.reduce((s, x) => s + (x.fault ? 0 : (FAKE_FAST_COST[x.title] ?? 12000)), 0);
+    return Math.min(999, Math.round(used / (FAKE_FAST_BUDGET / 100)));
+  }
+  /* Emulate the on-device recording: 1s after a successful add/remove,
+   * record the CPU; adds also set cpuMax on a >10-point drop vs before. */
+  scheduleCpuRecord(beforeCpu) {
+    if (this._cpuTimer) clearTimeout(this._cpuTimer);
+    this._cpuTimer = setTimeout(() => {
+      const after = this.cpuPctNow();
+      this.cpuMax = beforeCpu !== null && beforeCpu - after > 10;
+      this.lastCpu = after;
+    }, 1000);
   }
   /* Add catalog: the five factory engines first (state 3 = already in chain),
    * then the installed packs. Mirrors g_packs in chain.c. */
@@ -658,7 +726,7 @@ class FakeBox {
     return [1, 2, 3, 4, 5].map(engine => ({
       state: this.fx.some(x => x.kind === 1 && x.engine === engine) ? 3 : 0,
       label: ENGINE_TITLES[engine] }))
-      .concat(FAKE_PACKS);
+      .concat(FAKE_PACKS.map(p => this.resolvedPacks.has(p.label.toLowerCase()) ? { ...p, state: 0 } : p));
   }
   snapshot() {
     return JSON.stringify({ fx: this.fx, bypass: this.bypass, scene: this.scene,
@@ -672,6 +740,7 @@ class FakeBox {
     this.sceneData = o.sceneData || {};
     this.baseData = o.baseData || null;
     this.scene = 1; /* loading a preset activates S1 */
+    this.tablesDirty = false;
     if (this.baseData) this.restoreValues(1);
     else this.baseData = this.captureValues();
   }
@@ -725,6 +794,12 @@ class FakeBox {
           for (const x of this.fx) this.fxHeader(w, x);
           w.u8(this.scene); w.u8(this.sceneMask());
           return this.reply(cmd, seq, ST.OK, w);
+        case CMD.GET_CPU: {
+          /* Last device-recorded CPU + cpu_max flag (see scheduleCpuRecord). */
+          w.i32(this.lastCpu);
+          w.u8(this.cpuMax ? 1 : 0);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
         case CMD.GET_FX_PARAMS: {
           const idx = r.u32(), start = r.u32(), count = Math.min(r.u32(), 6);
           const x = this.fx[idx];
@@ -802,16 +877,37 @@ class FakeBox {
           const pack = r.u32(), pos = r.u32();
           const pk = this.catalog()[pack];
           if (this.scenesLocked()) return this.reply(cmd, seq, ST.FAILED, null);
-          if (!pk || pk.state !== 0 || this.fx.length >= 9) return this.reply(cmd, seq, ST.FAILED, null);
+          if (!pk || pk.state !== 0) return this.reply(cmd, seq, ST.FAILED, null);
+          /* Mirror the Box refusals (status + count payload): chain full at
+           * CG_MAX_FX=8, then fast-RAM budget. */
+          if (this.fx.length >= 8) { w.u8(this.fx.length); return this.reply(cmd, seq, ST.FULL, w); }
+          const title = pack < 5 ? ENGINE_TITLES[pack + 1] : pk.label.toUpperCase();
+          const used = this.fx.reduce((s, x) => s + (FAKE_FAST_COST[x.title] ?? 12000), 0);
+          if (used + (FAKE_FAST_COST[title] ?? 12000) > FAKE_FAST_BUDGET) {
+            w.u8(this.fx.length); return this.reply(cmd, seq, ST.NO_MEM, w);
+          }
+          const beforeCpu = this.cpuPctNow(); /* device "before" capture */
           const at = Math.min(pos, this.fx.length);
+          let item;
           if (pack < 5) {
-            this.fx.splice(at, 0, fakeFactoryFx(pack + 1));
+            item = fakeFactoryFx(pack + 1);
           } else {
             const params = PACK_PARAMS[(pack - 5) % PACK_PARAMS.length].map(p => ({ ...p }));
-            this.fx.splice(at, 0, { kind: 2, engine: 0, variant: 0,
+            item = { kind: 2, engine: 0, variant: 0,
               enabled: true, missing: false, fault: false, modelPos: -1,
-              title: pk.label.toUpperCase(), params, values: params.map(p => p.def) });
+              title: pk.label.toUpperCase(), params, values: params.map(p => p.def) };
           }
+          this.fx.splice(at, 0, item);
+          /* Mirror the measured device timing: in a 5+ effect chain the
+           * CPU guard faults NAM (the most expensive effect here) ~0.5s
+           * after an add commits — whether NAM itself was just added or an
+           * earlier add now overloads the chain. Its CPU cost then drops
+           * out of GET_CPU, as on the Box. */
+          const nam = this.fx.find(x => x.kind === 1 && x.engine === 4);
+          if (nam && this.fx.length >= 5 && !nam.fault) {
+            setTimeout(() => { nam.fault = true; }, 600);
+          }
+          this.scheduleCpuRecord(beforeCpu);
           this.dirty = true;
           this.baseData = null; this.sceneData = {};
           w.u8(this.fx.length);
@@ -822,6 +918,7 @@ class FakeBox {
           const x = this.fx[idx];
           if (this.scenesLocked() || !x) { w.u8(this.fx.length); return this.reply(cmd, seq, ST.FAILED, w); }
           this.fx.splice(idx, 1); this.dirty = true;
+          this.scheduleCpuRecord(null); /* remove: record only, clears cpuMax */
           this.baseData = null; this.sceneData = {};
           w.u8(this.fx.length);
           return this.reply(cmd, seq, ST.OK, w);
@@ -850,10 +947,14 @@ class FakeBox {
             this.scene = 1;
             this.scenePresent = [false, false, false, false];
             this.sceneData = {};
+            this.tablesDirty = false;
             this.baseData = this.captureValues();
           }
           this.slot = slot;
           this.dirty = !this.presets[slot].used;
+          /* Device resets its recorded CPU state on preset load. */
+          if (this._cpuTimer) clearTimeout(this._cpuTimer);
+          this._cpuTimer = null; this.lastCpu = -1; this.cpuMax = false;
           w.u8(this.slot);
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -867,10 +968,25 @@ class FakeBox {
           }
           this.captureScene(this.scene); /* live values belong to the active scene */
           this.presets[slot].used = true;
-          if (!this.presets[slot].name) this.presets[slot].name = `PATCH ${slot + 1}`;
+          /* A first save leaves the name blank (mirrors slot_from_chain). */
           this.presets[slot].snap = this.snapshot();
           this.dirty = false;
+          this.tablesDirty = false;
           w.u8(this.slot); w.u8(0);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.RENAME_PRESET: {
+          /* Mirror of the Box handler: stored slots only, name 1-5
+           * printable ASCII (the rename input cap; longer stored names
+           * from before still load). The chain and its dirty state are
+           * untouched. */
+          const slot = r.i32(), name = r.str();
+          if (slot < 0 || slot > 3 || !this.presets[slot].used ||
+              !/^[\x20-\x7e]{1,5}$/.test(name)) {
+            return this.reply(cmd, seq, ST.ARG, null);
+          }
+          this.presets[slot].name = name;
+          w.u8(slot);
           return this.reply(cmd, seq, ST.OK, w);
         }
         case CMD.SET_SCENE: {
@@ -878,10 +994,12 @@ class FakeBox {
           if (no < 1 || no > 5 || (no > 1 && !this.scenePresent[no - 2])) {
             return this.reply(cmd, seq, ST.ARG, null);
           }
-          this.captureScene(this.scene); /* switch auto-saves the scene being left */
+          /* No capture and no save on switch: unsaved live tweaks are
+           * discarded, exactly as on the Box (§3.4). Scene-table
+           * changes stay dirty in RAM until SAVE. */
           this.restoreValues(no);
           this.scene = no;
-          this.dirty = false;
+          this.dirty = this.tablesDirty || !this.presets[this.slot].used;
           w.u8(this.scene); w.u8(this.sceneMask()); w.u8(no);
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -892,11 +1010,11 @@ class FakeBox {
             w.u8(this.scene); w.u8(this.sceneMask()); w.u8(0);
             return this.reply(cmd, seq, ST.FAILED, w);
           }
-          this.captureScene(this.scene);
-          this.sceneData[next] = this.captureValues(); /* copy of the current scene */
+          this.sceneData[next] = this.captureValues(); /* copy of the live values */
           this.scenePresent[next - 2] = true;
           this.scene = next;
-          this.dirty = false; /* creation auto-saves on the switch */
+          this.dirty = true; /* creation is unsaved until SAVE (no auto-save) */
+          this.tablesDirty = true;
           w.u8(this.scene); w.u8(this.sceneMask()); w.u8(next);
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -910,7 +1028,8 @@ class FakeBox {
           this.scenePresent[no - 2] = false;
           this.scene = 1;
           this.restoreValues(1); /* the deleted scene's live tweaks go with it */
-          this.dirty = true; /* persisted on the next save or scene switch */
+          this.dirty = true; /* persisted on the next SAVE */
+          this.tablesDirty = true;
           w.u8(this.scene); w.u8(this.sceneMask()); w.u8(no);
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -950,6 +1069,57 @@ class FakeBox {
             bands: bands.map(b => Math.max(-30, Math.min(30, b))) };
           return this.reply(cmd, seq, ST.OK, null);
         }
+        case CMD.GET_USER_CATALOG: {
+          const start = r.u32(), count = Math.min(r.u32(), 4);
+          w.u32(start); w.u32(this.userCatalog.length);
+          for (let i = start; i < Math.min(this.userCatalog.length, start + count); i++) {
+            w.str(this.userCatalog[i].name); w.str(this.userCatalog[i].id);
+          }
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.ADD_USER_CATALOG: {
+          const name = r.str(), id = r.str();
+          let status = ST.OK;
+          const idOk = id.length >= 3 && id.length <= 60 && !id.startsWith(".") &&
+            !id.endsWith(".") && !id.includes("..") && /^[A-Za-z0-9._-]+$/.test(id);
+          if (!idOk) status = ST.ARG;
+          else {
+            const at = this.userCatalog.findIndex(e => e.name.toLowerCase() === name.toLowerCase());
+            if (at >= 0) this.userCatalog[at].id = id;
+            else if (this.userCatalog.length < 20) this.userCatalog.push({ name, id });
+            else status = ST.FAILED;
+            if (status === ST.OK) this.resolvedPacks.add(name.toLowerCase());
+          }
+          w.u8(this.userCatalog.length);
+          return this.reply(cmd, seq, status, w);
+        }
+        case CMD.DEL_USER_CATALOG: {
+          const idx = r.u32();
+          if (idx < this.userCatalog.length) this.userCatalog.splice(idx, 1);
+          else return this.reply(cmd, seq, ST.ARG, null);
+          w.u8(this.userCatalog.length);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.GET_STORE_PAGE: {
+          const off = r.u32(); let count = Math.min(r.u32(), STORE_PAGE);
+          if (off > this.demoStore.length) return this.reply(cmd, seq, ST.ARG, null);
+          count = Math.min(count, this.demoStore.length - off);
+          w.u32(off); w.u32(this.demoStore.length); w.u8(count);
+          w.b.push(...new TextEncoder().encode(bytesToHex(this.demoStore.subarray(off, off + count))));
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.SET_STORE_PAGE: {
+          const off = r.u32(), n = r.u8();
+          const hex = new TextDecoder().decode(r.b.subarray(r.at, r.at + 2 * n));
+          const bytes = hexToBytes(hex);
+          if (bytes.length !== n || off + bytes.length > this.demoStore.length)
+            return this.reply(cmd, seq, ST.ARG, null);
+          this.demoStore.set(bytes, off);
+          w.u32(off);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.RELOAD_STORE:
+          return this.reply(cmd, seq, ST.OK, null);
         default:
           return this.reply(cmd, seq, ST.ARG, null);
       }
@@ -961,9 +1131,7 @@ class FakeBox {
 
 /* Exported for the node protocol test (see DEVELOPING.md); unused in browsers. */
 if (typeof window === "undefined") {
-  globalThis.__RBOX95_EDITOR_TEST__ = { Client, FakeBox, Reader, Writer, CMD, ST, FLAG, SET,
-    BleMidiTransport, BleMidiDecoder, bleSysExPackets,
-    BLE_MIDI_SERVICE_UUID, BLE_MIDI_CHARACTERISTIC_UUID, BLE_MIDI_CHUNK_BYTES };
+  globalThis.__RBOX95_EDITOR_TEST__ = { Client, FakeBox, Reader, Writer, CMD, ST, FLAG, SET };
   globalThis.__BOX3_EDITOR_TEST__ = globalThis.__RBOX95_EDITOR_TEST__; /* pre-rename alias */
 }
 
@@ -976,7 +1144,7 @@ if (typeof document !== "undefined") {
     c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const S = { client: null, transport: null, input: null, output: null, access: null, demo: false,
     chain: null, fxParams: new Map(), models: new Map(), packs: [], presets: null,
-    settings: null, hello: null, connecting: false };
+    hello: null, connecting: false };
   const pendingParams = new Map();
   let draining = false;
   let pollTimer = null;
@@ -988,13 +1156,136 @@ if (typeof document !== "undefined") {
     if (p.step > 0) v = p.min + Math.round((v - p.min) / p.step) * p.step;
     return Math.max(p.min, Math.min(p.max, Number(v.toFixed(6))));
   };
+  /* CAB cut frequencies as the device formats them: tenths below 100 Hz
+   * (low cut only), whole Hz, and kHz with one decimal from 10 kHz. */
+  function fmtCabHz(p, v) {
+    const hz = Math.round(v);
+    if (p.cabHz === 0 && v < 100) {
+      const t = Math.round(v * 10);
+      return t % 10 === 0 ? `${t / 10} HZ` : `${Math.trunc(t / 10)}.${Math.abs(t % 10)} HZ`;
+    }
+    if (hz >= 10000) {
+      const tk = Math.trunc((hz + 50) / 100);
+      return tk % 10 === 0 ? `${tk / 10} KHZ` : `${Math.trunc(tk / 10)}.${Math.abs(tk % 10)} KHZ`;
+    }
+    return `${hz} HZ`;
+  }
   const decimals = p => {
+    if (typeof p.dec === "number") return p.dec;
     const s = p.step > 0 ? p.step : (p.max - p.min) / 100;
     return s >= 1 ? 0 : s >= 0.1 ? 1 : 2;
   };
-  const fmtVal = (p, v) => (p.flags & FLAG.TOGGLE)
-    ? (v >= (p.min + p.max) / 2 ? "On" : "Off")
-    : Number(v).toFixed(decimals(p)).replace(/^-0(\.0+)?$/, "0");
+  const fmtVal = (p, v) => {
+    if (p.invalid) return String(v); /* unusable pack metadata: show raw */
+    if (p.cabHz !== undefined) return fmtCabHz(p, v);
+    return (p.flags & FLAG.TOGGLE)
+      ? (v >= (p.min + p.max) / 2 ? "On" : "Off")
+      : Number(v).toFixed(decimals(p)).replace(/^-0(\.0+)?$/, "0");
+  };
+
+  /* Factory effects (kind 1) are reported by the Box normalized (min 0,
+   * max 1, no unit, step 0.01, no flags); the device screen converts the
+   * percent to display units with per-engine formulas (build_editor_rows in
+   * src/chain.c). Mirror those formulas here so the editor shows exactly
+   * what the Box shows, and convert back when sending. Rows that already
+   * carry engineering ranges (the demo FakeBox) are left alone.
+   *
+   * RPK packs self-describe engineering metadata and the device displays it
+   * generically, so packs are never converted. If a pack's metadata is
+   * structurally unusable (non-finite values or max <= min), its row is
+   * marked invalid and displayed raw, without an editable range. */
+  function pctOf(norm) {
+    return Math.max(0, Math.min(100, Math.round(norm * 100)));
+  }
+  function factorySpec(engine, variant, i, orig) {
+    const S = (min, max, step, unit, extra) => Object.assign({ min, max, step, unit, flags: 0 }, extra);
+    switch (engine) {
+      case 1: /* GATE */
+        if (variant === 1) return i === 0 ? S(-6, 6, 0.12, "dB") : i === 1 ? S(20, 300, 2.8, "ms") : null;
+        return i === 0 ? S(-100, 0, 1, "dB") : i === 1 ? S(5, 100, 0.95, "ms", { dec: 0 }) : null;
+      case 2: /* COMP */
+        return [
+          S(-60, 0, 0.6, "dB"), S(1, 20, 0.19, ":1"), S(0, 24, 0.24, "dB"),
+          S(0, 200, 2, "ms"), S(0, 1000, 10, "ms"), S(-24, 24, 0.48, "dB"),
+        ][i] || null;
+      case 3: /* RESONA amp: unit/name decide, as on the device */
+        if (orig.unit === "dB") return S(-10, 10, 0.2, "dB");
+        if (orig.name === "LEVEL") return S(0, 100, 1, "");
+        return S(0, 10, 0.1, "");
+      case 4: /* NAM */
+        return i === 0 ? S(-10, 10, 0.2, "dB") : S(0, 10, 0.1, "");
+      case 5: /* CAB */
+        if (i === 0) return S(20, 500, 1, "", { flags: FLAG.LOG, cabHz: 0 });
+        if (i === 1) return S(2000, 20000, 10, "", { flags: FLAG.LOG, cabHz: 1 });
+        if (i === 2) return S(-12, 12, 0.5, "dB");
+        return null;
+      default:
+        return null;
+    }
+  }
+  function factoryFromNorm(engine, variant, i, norm, origUnit, origName) {
+    const p = pctOf(norm);
+    switch (engine) {
+      case 1:
+        if (variant === 1) return i === 0 ? (-60 + Math.trunc(p * 120 / 100)) / 10 : 20 + Math.trunc(p * 280 / 100);
+        return i === 0 ? -100 + p : 5 + Math.trunc(p * 95 / 100);
+      case 2:
+        switch (i) {
+          case 0: return (-600 + p * 6) / 10;
+          case 1: return (10 + Math.trunc(p * 190 / 100)) / 10;
+          case 2: return Math.trunc(p * 240 / 100) / 10;
+          case 3: return p * 2;
+          case 4: return p * 10;
+          case 5: return (-240 + Math.trunc(p * 48 / 10)) / 10;
+          default: return norm;
+        }
+      case 3:
+        if (origUnit === "dB") return (p - 50) * 0.2;
+        if (origName === "LEVEL") return p;
+        return p / 10;
+      case 4:
+        return i === 0 ? (p - 50) * 0.2 : p / 10;
+      case 5: {
+        const n = Math.max(0, Math.min(1, norm));
+        if (i === 0) return 20 * Math.pow(500 / 20, p / 100);
+        if (i === 1) return 2000 * Math.pow(20000 / 2000, p / 100);
+        if (i === 2) return (Math.floor(n * 240 + 0.5) - 120) / 10;
+        return norm;
+      }
+      default:
+        return norm;
+    }
+  }
+  function toDisplayParams(fx, rows) {
+    if (!rows) return rows;
+    if (!fx || fx.kind !== 1) {
+      /* RPK pack: trust its self-described metadata as-is; only a
+       * structurally unusable range falls back to raw display. */
+      rows.forEach((row, i) => {
+        const bad = !Number.isFinite(row.min) || !Number.isFinite(row.max)
+          || !Number.isFinite(row.value) || row.max <= row.min
+          || !Number.isFinite(row.step) || row.step < 0;
+        if (bad) rows[i] = Object.assign({}, row, { invalid: true });
+      });
+      return rows;
+    }
+    rows.forEach((row, i) => {
+      const normalized = row.min === 0 && row.max === 1 && row.step > 0 && row.step < 0.03
+        && !(row.flags & (FLAG.TOGGLE | FLAG.CHOICE));
+      if (!normalized) return;
+      const spec = factorySpec(fx.engine, fx.variant, i, row);
+      if (!spec) return;
+      rows[i] = Object.assign({}, row, {
+        wxNorm: true, wxEngine: fx.engine, wxVariant: fx.variant,
+        wxUnit: row.unit, wxName: row.name,
+        unit: spec.unit, min: spec.min, max: spec.max, step: spec.step,
+        flags: spec.flags, dec: spec.dec, cabHz: spec.cabHz,
+        def: factoryFromNorm(fx.engine, fx.variant, i, row.def, row.unit, row.name),
+        value: factoryFromNorm(fx.engine, fx.variant, i, row.value, row.unit, row.name),
+      });
+    });
+    return rows;
+  }
   const SLIDER = 1000;
   const toPos = (p, v) => p.max <= p.min ? 0
     : Math.round(Math.max(0, Math.min(1, isLog(p)
@@ -1014,9 +1305,11 @@ if (typeof document !== "undefined") {
   const TOUCH_KEY = "rbox95.editor.touch";
   const TOUCH_COOKIE = "rbox95_editor_touch";
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
-  const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 30,
-    popHold: 200, popFade: 300 };
-  const TOUCH_CFG_VERSION = 5;
+  const TOUCH_DEFAULTS = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 10,
+    popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9, pctOffset: 12, initSwipe: 10,
+    holdDelay: 100, holdRate: 17 };
+  const touchCfg = Object.assign({}, TOUCH_DEFAULTS);
+  const TOUCH_CFG_VERSION = 22;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -1040,6 +1333,12 @@ if (typeof document !== "undefined") {
     if (Number.isFinite(raw.popGap) && raw.popGap >= 0) touchCfg.popGap = Math.max(0, Math.min(40, raw.popGap));
     if (Number.isFinite(raw.popHold) && raw.popHold >= 0) touchCfg.popHold = Math.max(0, Math.min(3000, raw.popHold));
     if (Number.isFinite(raw.popFade) && raw.popFade >= 0) touchCfg.popFade = Math.max(0, Math.min(3000, raw.popFade));
+    if (Number.isFinite(raw.pctHeight)) touchCfg.pctHeight = Math.max(0, Math.min(24, raw.pctHeight));
+    if (Number.isFinite(raw.topSavePad)) touchCfg.topSavePad = Math.max(0, Math.min(24, raw.topSavePad));
+    if (Number.isFinite(raw.pctOffset)) touchCfg.pctOffset = Math.max(0, Math.min(30, raw.pctOffset));
+    if (Number.isFinite(raw.initSwipe)) touchCfg.initSwipe = Math.max(0, Math.min(100, Math.round(raw.initSwipe)));
+    if (Number.isFinite(raw.holdDelay)) touchCfg.holdDelay = Math.max(0, Math.min(3000, Math.round(raw.holdDelay)));
+    if (Number.isFinite(raw.holdRate)) touchCfg.holdRate = Math.max(1, Math.min(60, Math.round(raw.holdRate)));
   }
   (function loadTouchCfg() {
     let raw = null;
@@ -1052,9 +1351,19 @@ if (typeof document !== "undefined") {
       return;
     }
     if (raw.v !== TOUCH_CFG_VERSION) {
-      /* Older cookie: drop the removed invert-swipe key (direction is now
-       * always inverted); all other tuned settings are kept. */
-      delete raw.invertSwipe;
+      /* Older cookie: drop keys whose defaults changed (percentage bar height
+       * before v11, popup bottom margin before v12, top-bar save padding
+       * before v14, percentage bar offset before v16, initial swipe length
+       * before v20; long-press delay/rate added in v21 with new defaults in
+       * v22); removed keys (ring, touch activation delay,
+       * activate-on-release) are simply neither read nor saved.
+       * Other settings are kept. */
+      if (raw.v < 11) delete raw.pctHeight;
+      if (raw.v < 12) delete raw.popGap;
+      if (raw.v < 14) delete raw.topSavePad;
+      if (raw.v < 16) delete raw.pctOffset;
+      if (raw.v < 22) { delete raw.holdDelay; delete raw.holdRate; }
+      delete raw.initSwipe;
     }
     touchCfgFrom(raw);
     saveTouchCfg();
@@ -1074,11 +1383,29 @@ if (typeof document !== "undefined") {
     root.setProperty("--ctl-pop-bottom-margin", touchCfg.popGap + "px");
     root.setProperty("--ctl-pop-hold", touchCfg.popHold + "ms");
     root.setProperty("--ctl-pop-fade", touchCfg.popFade + "ms");
+    root.setProperty("--ctl-pct-height", touchCfg.pctHeight + "px");
+    root.setProperty("--ctl-top-save-pad", touchCfg.topSavePad + "px");
+    root.setProperty("--ctl-pct-offset", touchCfg.pctOffset + "px");
   }
   applyTouchCfg();
 
+  /* Reset Default: restore every touch setting to its default, delete the
+   * saved cookie (and the legacy localStorage copy it migrated from, so
+   * nothing resurrects the old values on reload), then re-apply + re-render. */
+  function resetTouchDefaults() {
+    Object.assign(touchCfg, TOUCH_DEFAULTS);
+    try { localStorage.removeItem(TOUCH_KEY); } catch (_) { /* storage unavailable */ }
+    try {
+      document.cookie = TOUCH_COOKIE + "=; path=/; max-age=0; SameSite=Lax";
+    } catch (_) { /* cookies blocked: settings stay for this page only */ }
+    applyTouchCfg();
+    render();
+  }
+
   function setStatus(text, isError) {
-    $("status").textContent = text;
+    const el = $("status");
+    el.textContent = text;
+    el.classList.toggle("error", !!isError);
     $("errorBox").textContent = isError ? text : "";
   }
   function toast(text) {
@@ -1086,12 +1413,78 @@ if (typeof document !== "undefined") {
     setTimeout(() => { if ($("errorBox").textContent === text) $("errorBox").textContent = ""; }, 5000);
   }
 
+  /* Resource errors (no memory / CPU max / chain full) are non-modal: the
+   * short error goes in the fixed top-bar #status, the detailed message
+   * persists below the Add-effect dropdown (rendered by addHtml). */
+  let addErrorDetail = "";
+  function resourceErrorShort(status) {
+    return status === ST.NO_MEM ? "No memory"
+      : status === ST.CPU ? "CPU max"
+      : status === ST.FULL ? "Chain full" : null;
+  }
+  function showAddError(short, detail) {
+    addErrorDetail = detail || "";
+    const st = $("status");
+    st.textContent = short;
+    st.classList.add("error");
+    $("errorBox").textContent = "";
+    const el = document.getElementById("addError");
+    if (el) el.textContent = addErrorDetail;
+  }
+  function clearAddError() {
+    addErrorDetail = "";
+    const el = document.getElementById("addError");
+    if (el) el.textContent = "";
+  }
+  /* A newly loaded preset invalidates the previous preset's status (e.g. a
+   * "CPU max" / "No memory" from an add there): clear #status and the
+   * Add-dropdown detail. Set when the preset picker reloads the already
+   * active slot (no slot change to detect); consumed by the next refresh. */
+  let pendingPresetLoadClear = false;
+  function clearStatusAndAddError() {
+    clearAddError();
+    const st = $("status");
+    st.textContent = "";
+    st.classList.remove("error");
+  }
+
+  /* CPU-max determination lives entirely on the device: it records the
+   * CPU before/after each add (1s later) and sets cpu_max there. The
+   * editor only reads the recorded result back (1.5s after its add/remove,
+   * via GET_CPU — which reads device state, never polls) and displays it;
+   * it does no comparison itself. A sequence number supersedes a pending
+   * delayed read when a newer add/remove or a preset load intervenes, so
+   * only the latest read updates the status. */
+  let cpuPollSeq = 0;
+  async function readCpuStatus() {
+    try {
+      return await S.client.getCpu();
+    } catch (_) {
+      return null; /* read failed: keep the plain Added/Removed status */
+    }
+  }
+  function applyCpuStatus(info, verb) {
+    if (!info) return;
+    if (info.cpuMax) {
+      showAddError(`CPU Maxed${info.pct != null ? ` (CPU: ${info.pct}%)` : ""}`,
+        `The Box has run out of CPU and disabled an effect. Remove the effect with the red dot on the device and try again.`);
+      render(); /* the read ran after refreshAll's render: show the detail now */
+    } else if (info.pct != null) {
+      setStatus(`Effect ${verb} (CPU: ${info.pct}%)`);
+    }
+  }
+
   async function act(fn, refresh = true) {
     try {
       await fn();
       if (refresh) await refreshAll();
     } catch (e) {
-      toast(e.message || String(e));
+      /* Resource refusals (no memory / CPU / chain full): short error in the
+       * top-bar status, detail below the Add dropdown — no modal alert and
+       * no toast. Anything else keeps the toast. */
+      const short = resourceErrorShort(e.status);
+      if (short) showAddError(short, e.message);
+      else toast(e.message || String(e));
       if (refresh) await refreshAll().catch(() => undefined);
     }
   }
@@ -1111,9 +1504,22 @@ if (typeof document !== "undefined") {
         const [key, it] = pendingParams.entries().next().value;
         pendingParams.delete(key);
         try {
-          const applied = await S.client.setParam(it.idx, it.pidx, it.value);
+          const before = S.fxParams.get(it.idx) && S.fxParams.get(it.idx)[it.pidx];
+          /* Normalized wire values (factory effects) go back in that domain
+           * (log-inverse for CAB cuts); the reply is converted for display. */
+          const sendValue = before && before.wxNorm
+            ? (isLog(before)
+              ? Math.log(Math.max(it.value, before.min) / before.min) / Math.log(before.max / before.min)
+              : (it.value - before.min) / (before.max - before.min))
+            : it.value;
+          const applied = await S.client.setParam(it.idx, it.pidx, sendValue);
           const row = S.fxParams.get(it.idx) && S.fxParams.get(it.idx)[it.pidx];
-          if (row) { row.value = applied; paintParam(it.idx, it.pidx); }
+          if (row) {
+            row.value = row.wxNorm
+              ? factoryFromNorm(row.wxEngine, row.wxVariant, it.pidx, applied, row.wxUnit, row.wxName)
+              : applied;
+            paintParam(it.idx, it.pidx);
+          }
         } catch (e) {
           toast(e.message || String(e));
           await refreshAll().catch(() => undefined);
@@ -1154,6 +1560,13 @@ if (typeof document !== "undefined") {
       fitPopup(pop);
     }
     if (ctl) { ctl.setAttribute("aria-valuenow", String(row.value)); ctl.setAttribute("aria-valuetext", text); }
+    const fill = document.getElementById(`pf-${idx}-${pidx}`);
+    const popFill = document.getElementById(`pfp-${idx}-${pidx}`);
+    if (fill || popFill) {
+      const w = (toPos(row, row.value) / 10) + "%";
+      if (fill) fill.style.width = w;
+      if (popFill) popFill.style.width = w;
+    }
     if (range && document.activeElement !== range) range.value = toPos(row, row.value);
     if (num && document.activeElement !== num) num.value = fmtVal(row, row.value);
   }
@@ -1180,13 +1593,46 @@ if (typeof document !== "undefined") {
   }
 
   const paramIncrement = p => (p.step > 0 ? p.step : (p.max - p.min) / 100);
+  /* Value after `steps` steps from `base`. Converted factory log params
+   * (CAB cuts) step by percent in the normalized domain, like the device
+   * encoder, instead of by a fixed engineering increment. */
+  function stepValue(row, pidx, steps, base) {
+    const from = base !== undefined ? base : row.value;
+    if (row.wxNorm && isLog(row)) {
+      const norm = Math.log(Math.max(from, row.min) / row.min) / Math.log(row.max / row.min);
+      const nn = Math.max(0, Math.min(1, norm + steps * 0.01));
+      return factoryFromNorm(row.wxEngine, row.wxVariant, pidx, nn, row.wxUnit, row.wxName);
+    }
+    return from + steps * paramIncrement(row);
+  }
   let swipeDrag = null;
+  /* Touch activation: at most one effect block accepts swipe gestures.
+   * Inactive blocks are dimmed; releasing a tap/touch on a block activates it. */
+  let touchActiveFx = -1;
+  function setTouchActive(idx) {
+    touchActiveFx = idx;
+    document.querySelectorAll(".fx").forEach(el => {
+      el.classList.toggle("touch-active", Number(el.dataset.fx) === idx);
+    });
+  }
+  /* While any S2–S5 scene exists the Box refuses structural chain edits
+   * (add/remove/move/model/variant). Gate those actions here with an
+   * explanation instead of letting them silently do nothing. */
+  function chainLockedByScenes() {
+    return !!(S.chain && S.chain.scenesSupported && S.chain.presentMask);
+  }
+  function sceneLockAlert() {
+    alert("Delete scenes S2-S5 to edit the chain.");
+  }
+  const popTimers = new WeakMap(); /* per-control popup-hide timers (popshow) */
   let swipeFadeUntil = 0;
 
   /* Clamp/snap a new value into the row, paint it and queue the write.
    * dir (+1/-1) is passed only for swipe steps, to drive the edge −/+ highlight. */
   function commitParamValue(fx, pidx, row, v, dir) {
-    if (row.step > 0) v = snapVal(row, v);
+    /* Converted log params already sit on the device percent grid; a linear
+     * snap in engineering units would knock them off it. */
+    if (row.step > 0 && !(row.wxNorm && isLog(row))) v = snapVal(row, v);
     v = Math.max(row.min, Math.min(row.max, Number(v.toFixed(6))));
     if (v === row.value) return false;
     row.value = v;
@@ -1195,6 +1641,43 @@ if (typeof document !== "undefined") {
     return true;
   }
 
+  /* Long-press repeat on the −/+ edge buttons: after holdDelay, keep
+   * stepping at holdRate steps/s until release. The press itself already
+   * stepped once (pointerdown handler below); repeats stop on
+   * pointerup/cancel for that pointer. */
+  let holdDelayTimer = null;
+  let holdTimer = null;
+  let holdTarget = null; /* {fx, pidx, pointerId} while a hold is armed */
+  function stopHoldRepeat(pointerId) {
+    if (pointerId !== undefined && holdTarget && holdTarget.pointerId !== pointerId) return;
+    if (holdDelayTimer) { clearTimeout(holdDelayTimer); holdDelayTimer = null; }
+    if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }
+    if (holdTarget) {
+      const { fx, pidx } = holdTarget;
+      popDirs.delete(fx + ":" + pidx);
+      const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
+      if (row) paintParam(fx, pidx, 0); /* un-light the edge button */
+      holdTarget = null;
+    }
+  }
+  function startHoldRepeat(fx, pidx, dir, pointerId) {
+    stopHoldRepeat();
+    holdTarget = { fx, pidx, pointerId };
+    holdDelayTimer = setTimeout(() => {
+      holdTimer = setInterval(() => {
+        const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
+        if (!row) { stopHoldRepeat(); return; }
+        commitParamValue(fx, pidx, row, stepValue(row, pidx, dir), dir);
+      }, Math.max(16, 1000 / touchCfg.holdRate));
+    }, touchCfg.holdDelay);
+  }
+  document.addEventListener("pointerup", e => stopHoldRepeat(e.pointerId));
+  document.addEventListener("pointercancel", e => stopHoldRepeat(e.pointerId));
+  /* A long press must not raise the context menu / text selection callout. */
+  document.addEventListener("contextmenu", e => {
+    if (e.target.closest && e.target.closest(".swipeCtl")) e.preventDefault();
+  });
+
   document.addEventListener("pointerdown", e => {
     const el = e.target.closest && e.target.closest(".swipeCtl");
     if (!el || !S.client || swipeDrag) return;
@@ -1202,11 +1685,37 @@ if (typeof document !== "undefined") {
     const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
     const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
     if (!row) return;
+    if (touchActiveFx !== fx) return; /* first touch on an inactive block only activates it (below) */
+    /* Gestures starting on the −/+ edge buttons are not swipe-tracked: the
+     * press itself steps the value immediately (so rapid taps stay exact),
+     * and holding keeps stepping after the long-press delay. A swipe that
+     * started in the swipe zone still tracks over the buttons via pointer
+     * capture in the pointermove handler below. */
+    const btn = e.target.closest && e.target.closest(".swipeCtl-btn");
+    if (btn) {
+      const dir = btn.classList.contains("swipeCtl-minus") ? -1 : 1;
+      flashBtn(btn);
+      commitParamValue(fx, pidx, row, stepValue(row, pidx, dir), dir);
+      startHoldRepeat(fx, pidx, dir, e.pointerId);
+      return;
+    }
     swipeDrag = { id: e.pointerId, el, fx, pidx, value: row.value, lastX: e.clientX,
-      startX: e.clientX, startY: e.clientY, rem: 0, grid: 0, changed: false };
+      startX: e.clientX, startY: e.clientY, steppedPx: 0, grid: 0, changed: false };
     el.classList.remove("stepped");
+    el.classList.remove("popshow");
+    clearTimeout(popTimers.get(el));
     el.classList.add("dragging");
     try { el.setPointerCapture(e.pointerId); } catch (_) { /* capture is best effort */ }
+  });
+
+  /* Pressing a block activates its touch controls (and deactivates any
+   * other block). Registered after the swipe handler so a first gesture on
+   * an inactive block activates without swiping. */
+  document.addEventListener("pointerdown", e => {
+    const sec = e.target.closest && e.target.closest(".fx");
+    if (!sec) return;
+    const idx = Number(sec.dataset.fx);
+    if (Number.isFinite(idx) && touchActiveFx !== idx) setTouchActive(idx);
   });
 
   document.addEventListener("pointermove", e => {
@@ -1216,25 +1725,35 @@ if (typeof document !== "undefined") {
     if (!row) return;
     const dx = e.clientX - d.lastX;
     d.lastX = e.clientX;
-    /* Swipe direction is inverted for the value: finger right lowers it,
-     * finger left raises it. The tick lines, however, follow the finger. */
-    const sdx = -dx;
-    d.rem += sdx;
+    /* Swipe direction is normal for the value: finger right raises it,
+     * finger left lowers it. The tick lines follow the finger. */
     const lines = d.el.querySelector(".swipeCtl-lines");
     if (lines) {
       d.grid = (d.grid + dx) % 24;
       lines.style.backgroundPositionX = d.grid + "px";
     }
-    const steps = Math.trunc(d.rem / touchCfg.speed);
+    /* Initial swipe length: the popup appears from the first movement, but
+     * travel inside the deadzone does not step the value (guards against
+     * accidental changes while scrolling). Steps count travel beyond it. */
+    const total = e.clientX - d.startX;
+    if (Math.abs(total) >= 8) {
+      d.el.classList.add("stepped", "popshow");
+      clearTimeout(popTimers.get(d.el));
+    }
+    const init = touchCfg.initSwipe;
+    const eff = total > init ? total - init : total < -init ? total + init : 0;
+    const steps = Math.trunc((eff - d.steppedPx) / touchCfg.speed);
     if (!steps) return;
-    d.rem -= steps * touchCfg.speed;
-    const v = d.value + steps * paramIncrement(row);
+    d.steppedPx += steps * touchCfg.speed;
+    const v = stepValue(row, d.pidx, steps, d.value);
     if (commitParamValue(d.fx, d.pidx, row, v, steps > 0 ? 1 : -1)) {
       d.value = row.value;
       d.changed = true;
       d.el.classList.add("stepped");  /* popup starts here, not on touch-down */
+      d.el.classList.add("popshow");  /* control pct bar hides while popup is up */
+      clearTimeout(popTimers.get(d.el));
     }
-    if (row.value === row.min || row.value === row.max) d.rem = 0; /* nothing banked past an end */
+    if (row.value === row.min || row.value === row.max) d.steppedPx = eff; /* nothing banked past an end */
   });
 
   const btnFlashTimers = new WeakMap();
@@ -1253,6 +1772,10 @@ if (typeof document !== "undefined") {
      * the edge-button highlight ends with the gesture. */
     d.el.classList.remove("stepped");
     d.el.classList.remove("dir-up", "dir-down");
+    /* popshow (and the hidden control pct bar) lasts until the popup fade ends. */
+    clearTimeout(popTimers.get(d.el));
+    popTimers.set(d.el, setTimeout(() => d.el.classList.remove("popshow"),
+      touchCfg.popHold + touchCfg.popFade + 40));
     popDirs.delete(d.fx + ":" + d.pidx);
     swipeDrag = null;
     /* Keep polling from rebuilding the page while the popup is held/fading. */
@@ -1276,7 +1799,7 @@ if (typeof document !== "undefined") {
     if (!dir) return;
     flashBtn(btn);
     const row = S.fxParams.get(d.fx) && S.fxParams.get(d.fx)[d.pidx];
-    if (row) commitParamValue(d.fx, d.pidx, row, row.value + dir * paramIncrement(row));
+    if (row) commitParamValue(d.fx, d.pidx, row, stepValue(row, d.pidx, dir));
   }
   document.addEventListener("pointerup", endSwipe);
   document.addEventListener("pointercancel", endSwipe);
@@ -1290,12 +1813,21 @@ if (typeof document !== "undefined") {
     e.preventDefault();
     const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
     const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
-    if (row) commitParamValue(fx, pidx, row, row.value + dir * paramIncrement(row));
+    if (!row) return;
+    if (touchActiveFx !== fx) { setTouchActive(fx); return; }
+    commitParamValue(fx, pidx, row, stepValue(row, pidx, dir));
   });
 
   /* ---- rendering ---- */
   function paramHtml(idx, pidx, p) {
     const name = esc(p.name || `Parameter ${pidx + 1}`);
+    if (p.invalid) {
+      /* Unusable metadata (pack reported a broken range): show the raw
+       * value as-is, with no editable range to misinterpret it through. */
+      const raw = esc(String(p.value)) + (p.unit ? " " + esc(p.unit) : "");
+      return `<div class="param"><span class="name">${name}</span>
+        <span class="val" id="pv-${idx}-${pidx}">${raw}</span></div>`;
+    }
     if (p.flags & FLAG.TOGGLE) {
       const on = p.value >= (p.min + p.max) / 2;
       return `<div class="param"><span class="name">${name}</span>
@@ -1322,11 +1854,12 @@ if (typeof document !== "undefined") {
         <div class="swipeCtl-lines"></div>
         <span class="swipeCtl-btn swipeCtl-minus" aria-hidden="true">−</span>
         <span class="swipeCtl-btn swipeCtl-plus" aria-hidden="true">+</span>
-        <div class="swipeCtl-pop" id="pp-${idx}-${pidx}" aria-hidden="true"><span class="swipeCtl-pop-value">${shown}</span></div>
+        <div class="swipeCtl-pop" id="pp-${idx}-${pidx}" aria-hidden="true"><span class="swipeCtl-pop-row"><span class="swipeCtl-pop-value">${shown}</span></span><span class="popPctBar" aria-hidden="true"><span class="popPctFill" id="pfp-${idx}-${pidx}" style="width:${toPos(p, p.value) / 10}%"></span></span></div>
         <div class="swipeCtl-readout">
           <span class="swipeCtl-name">${name}</span>
           <span class="swipeCtl-value" id="pv-${idx}-${pidx}">${shown}</span>
         </div>
+        <div class="pctBar" aria-hidden="true"><div class="pctFill" id="pf-${idx}-${pidx}" style="width:${toPos(p, p.value) / 10}%"></div></div>
       </div></div>`;
   }
 
@@ -1336,47 +1869,117 @@ if (typeof document !== "undefined") {
     const badges = [`<span class="badge">${x.kind === 1 ? "FACTORY" : "RPK"}</span>`];
     if (x.missing) badges.push(`<span class="badge bad">MISSING RPK</span>`);
     if (x.fault) badges.push(`<span class="badge bad">FAULT — RELOAD EFFECTS on the Box</span>`);
-    let tools = `<label><input type="checkbox" data-act="enabled" data-fx="${idx}" ${x.enabled ? "checked" : ""}> On</label>`;
+    const onHtml = `<label class="fx-on"><input type="checkbox" data-act="enabled" data-fx="${idx}" ${x.enabled ? "checked" : ""}> On</label>`;
+    let tools = "";
+    /* Model-bearing factory effects (RESONA/NAM/CAB) get their Model field
+     * on its own line below the reorder/remove tools row. */
+    let modelHtml = "";
     if (bank >= 0) {
       const opts = [`<option value="-1" ${x.modelPos < 0 ? "selected" : ""}>AUTO</option>`]
         .concat(models.map((m, i) =>
           `<option value="${i}" ${x.modelPos === i ? "selected" : ""}>${esc(m.name || `Slot ${i + 1}`)}</option>`)).join("");
-      tools += `<label>Model <select data-act="model" data-fx="${idx}">${opts}</select></label>`;
+      modelHtml = `<label>Model <select data-act="model" data-fx="${idx}">${opts}</select></label>`;
     }
+    /* GATE gets its Type field on its own line below the tools row too. */
+    let typeHtml = "";
     if (x.kind === 1 && x.engine === 1) {
-      tools += `<label>Type <select data-act="variant" data-fx="${idx}">
+      typeHtml = `<label>Type <select data-act="variant" data-fx="${idx}">
         <option value="0" ${x.variant === 0 ? "selected" : ""}>Gate</option>
         <option value="1" ${x.variant === 1 ? "selected" : ""}>Auto Gate</option></select></label>`;
     }
     tools += `<button data-act="left" data-fx="${idx}" ${idx === 0 ? "disabled" : ""} aria-label="Move earlier">◀</button>`;
     tools += `<button data-act="right" data-fx="${idx}" ${idx === S.chain.fx.length - 1 ? "disabled" : ""} aria-label="Move later">▶</button>`;
-    tools += `<button data-act="remove" data-fx="${idx}">Remove</button>`;
+    tools += `<button class="fx-remove" data-act="remove" data-fx="${idx}">Remove</button>`;
     const rows = S.fxParams.get(idx) || [];
     const params = rows.length
       ? rows.map((p, pi) => paramHtml(idx, pi, p)).join("")
       : `<p class="hint">${x.missing ? "No parameters — reinstall the RPK effect." : "No parameters."}</p>`;
-    return `<section class="fx">
-      <div class="fx-head"><span class="fx-title">${idx + 1}. ${esc(x.title)}</span>${badges.join("")}</div>
-      <div class="fx-tools">${tools}</div>${params}</section>`;
+    return `<section class="fx${idx === touchActiveFx ? " touch-active" : ""}" data-fx="${idx}">
+      <div class="fx-head"><span class="fx-title">${idx + 1}. ${esc(x.title)}</span>${badges.join("")}${onHtml}</div>
+      <div class="fx-tools">${tools}</div>
+      ${modelHtml ? `<div class="fx-model">${modelHtml}</div>` : ""}
+      ${typeHtml ? `<div class="fx-type">${typeHtml}</div>` : ""}
+      ${params}</section>`;
   }
 
+  /* Display name for a preset slot, mirroring preset_name_for on the Box:
+   * preset 1 shows the RBOX placeholder while it is empty or unnamed
+   * (an auto-stamped "PATCH 1" counts as unnamed); other slots show their
+   * stored name, or "" (the dropdown then shows just "PRESET n"). */
+  function presetDisplayName(i, s) {
+    if (s.used && s.name && !(i === 0 && s.name === "PATCH 1")) return s.name;
+    return i === 0 ? "RBOX" : "";
+  }
+
+  /* Presets dropdown, like Scenes below: choosing a slot loads it on the
+   * Box straight away (empty slots become the active, unsaved slot). Save
+   * stores the playing chain in the selected slot. */
   function presetsHtml() {
     if (!S.presets) return "";
     const dirty = S.presets.dirty;
-    const slots = S.presets.slots.map((s, i) => {
-      const active = S.presets.slot === i;
-      return `<div class="slot${active ? " active" : ""}">
-        <div class="nm">PATCH ${i + 1}${active && dirty ? ' <span class="dot" title="Unsaved changes">●</span>' : ""}</div>
-        <div>${s.used ? esc(s.name || "—") : "<i>empty</i>"}</div>
-        <div class="row">
-          <button data-act="load" data-slot="${i}" ${s.used && active && !dirty ? "disabled" : ""}>Load</button>
-          <button data-act="save" data-slot="${i}">Save</button>
-        </div></div>`;
+    const active = S.presets.slot;
+    const opts = S.presets.slots.map((s, i) => {
+      const shown = presetDisplayName(i, s);
+      return `<option value="${i}" ${i === active ? "selected" : ""}>PRESET ${i + 1}${shown ? " — " + esc(shown) : ""}${s.used ? "" : " (empty)"}</option>`;
     }).join("");
+    const activeInfo = S.presets.slots[active];
     return `<h2>Presets${dirty ? ' <span class="dot" title="Unsaved changes">●</span>' : ""}</h2>
-      <div class="presets">${slots}</div>
-      <p class="hint">Load replaces the playing chain (unsaved changes are lost). Save stores the
-      playing chain in a slot; saving over a stored preset asks for confirmation.</p>`;
+      <div class="row">
+        <select data-act="preset" id="presetSel" aria-label="Preset slot">${opts}</select>
+      </div>
+      <div class="row">
+        <button data-act="renamepreset" ${activeInfo && activeInfo.used ? "" : "disabled"}>Rename</button>
+        <button data-act="saveaspreset">Save As</button>
+      </div>`;
+  }
+
+  /* Rename/Save As prompt flows. A cancelled prompt (null) just does
+   * nothing; an invalid entry alerts and also sends nothing. The name
+   * limit is 5 printable ASCII chars (the rename input cap); the stored
+   * format still reads names up to 15 chars, so older longer names keep
+   * working. An unchanged name is accepted as-is, even a legacy one
+   * over the cap. */
+  function renameActivePreset() {
+    if (!S.client || !S.presets) return;
+    const sel = document.getElementById("presetSel");
+    const slot = sel ? Number(sel.value) : S.presets.slot;
+    const info = S.presets.slots[slot];
+    if (!info || !info.used) {
+      alert("That preset slot is empty — save a preset there first, then rename it.");
+      return;
+    }
+    const current = presetDisplayName(slot, info) || `PRESET ${slot + 1}`;
+    const entered = prompt(`New name for preset ${slot + 1} (up to 5 characters):`, current);
+    if (entered === null) return;
+    const name = entered.trim();
+    if (name === current) return; /* unchanged: no-op, even over the cap */
+    if (!/^[\x20-\x7e]{1,5}$/.test(name)) {
+      alert("Preset names must be 1-5 printable ASCII characters. Rename cancelled.");
+      return;
+    }
+    act2(() => S.client.renamePreset(slot, name));
+  }
+
+  function saveAsPreset() {
+    if (!S.client || !S.presets) return;
+    const count = S.presets.count;
+    const entered = prompt(`Save the current chain as preset number (1-${count}):`,
+      String(S.presets.slot + 1));
+    if (entered === null) return;
+    const text = entered.trim();
+    if (!/^\d+$/.test(text) || Number(text) < 1 || Number(text) > count) {
+      alert(`Enter a preset number from 1 to ${count}. Save As cancelled.`);
+      return;
+    }
+    const slot = Number(text) - 1;
+    if (slot !== S.presets.slot && S.presets.slots[slot].used &&
+        !confirm(`Preset ${slot + 1} already holds a preset. Overwrite it?`)) {
+      return;
+    }
+    (async () => {
+      try { await S.client.savePreset(slot, true); await refreshAll(); setStatus("Saved."); }
+      catch (e) { toast(e.message); }
+    })();
   }
 
   /* Scenes live directly below Presets. The dropdown shows the active
@@ -1390,19 +1993,19 @@ if (typeof document !== "undefined") {
     const active = S.chain.scene || 1;
     const present = no => no === 1 || (mask & (1 << (no - 2))) !== 0;
     const opts = [1, 2, 3, 4, 5].map(no =>
-      `<option value="${no}" ${no === active ? "selected" : ""} ${present(no) ? "" : "disabled"}>S${no}</option>`).join("");
+      `<option value="${no}" ${no === active ? "selected" : ""} ${present(no) ? "" : "disabled"}>${no === 1 && mask === 0 ? "S" : "S" + no}</option>`).join("");
     const full = (mask & 15) === 15;
     return `<h2>Scenes</h2>
       <div class="row">
-        <label>Scene <select data-act="scene" id="sceneSel" ${supported ? "" : "disabled"}>${opts}</select></label>
+        <select data-act="scene" id="sceneSel" aria-label="Scene" ${supported ? "" : "disabled"}>${opts}</select>
+      </div>
+      <div class="row">
         <button data-act="addscene" ${supported && !full ? "" : "disabled"}>Add Scene</button>
         <button data-act="deletescene" ${supported && active > 1 ? "" : "disabled"}>Delete Scene</button>
       </div>
       ${supported
-        ? `<p class="hint">Choosing a scene switches on the Box (unsaved changes are saved first).
-           Add Scene copies the current scene as the next scene and switches to it; Delete Scene
-           deletes the active scene and returns to S1. Scenes are stored with the preset on Save,
-           and while any scene exists the chain structure is locked.</p>`
+        ? `<p class="hint">Save the preset before switching scenes. Unsaved changes are discarded.<br>
+           Creating a scene locks the chain. Delete scenes S2-S5 to edit the chain.</p>`
         : `<p class="hint">This Box app version does not report scenes — update the Box app to switch, add or delete scenes here.</p>`}`;
   }
 
@@ -1412,43 +2015,15 @@ if (typeof document !== "undefined") {
       `<option value="${i}" ${p.state === 0 ? "" : "disabled"}>${esc(p.label)}${p.state === 3 ? " (in chain)" : p.state === 0 ? "" : " (unavailable)"}</option>`).join("");
     return `<h2>Add an effect</h2><div class="row">
       <label>Effect <select id="addPack">${opts}</select></label>
-      <button data-act="addfx" ${S.chain.fx.length >= 9 ? "disabled" : ""}>Add effect</button></div>`;
+      <button data-act="addfx" ${S.chain.fx.length >= 9 ? "disabled" : ""}>Add effect</button></div>
+      ${addErrorDetail ? `<p id="addError" class="error" role="alert">${esc(addErrorDetail)}</p>` : ""}`;
   }
 
-  function settingsHtml() {
-    const s = S.settings;
-    if (!s) return "";
-    const chOpts = [...Array(17).keys()].map(i =>
-      `<option value="${i}" ${s.midiChannel === i ? "selected" : ""}>${i === 0 ? "OMNI" : i}</option>`).join("");
-    const bandHtml = s.eqBands.map((b, i) => `
-      <div class="eqband"><span>Band ${i + 1}</span>
-        <input type="range" min="-30" max="30" step="1" value="${b}" data-act="eqband" data-band="${i}" aria-label="EQ band ${i + 1}">
-        <span class="val" id="eqb-${i}">${fmtDb(b)}</span></div>`).join("");
-    return `<h2>Settings</h2>
-      <div class="row">
-        <label>Bypass <input type="checkbox" data-act="bypass" ${S.chain && S.chain.bypass ? "checked" : ""}></label>
-        <label>Volume <input type="range" min="0" max="100" value="${s.volume}" data-act="setting" data-id="${SET.VOLUME}"> <span id="sv-${SET.VOLUME}">${s.volume}</span></label>
-        <label>Input gain <input type="range" min="-20" max="20" value="${s.inputGain}" data-act="setting" data-id="${SET.INPUT_GAIN}"> <span id="sv-${SET.INPUT_GAIN}">${signed(s.inputGain)} dB</span></label>
-      </div>
-      <div class="row">
-        <label><input type="checkbox" data-act="setting" data-id="${SET.LOOPBACK}" ${s.loopback ? "checked" : ""}> Loopback</label>
-        <label><input type="checkbox" data-act="setting" data-id="${SET.BT_ENABLE}" ${s.btEnabled ? "checked" : ""}> Bluetooth</label>
-        <label>BT volume <input type="range" min="0" max="100" value="${s.btVolume}" data-act="setting" data-id="${SET.BT_VOLUME}"> <span id="sv-${SET.BT_VOLUME}">${s.btVolume}</span></label>
-        <label>USB volume <input type="range" min="0" max="100" value="${s.usbVolume}" data-act="setting" data-id="${SET.USB_VOLUME}"> <span id="sv-${SET.USB_VOLUME}">${s.usbVolume}</span></label>
-        <label>MIDI channel <select data-act="setting" data-id="${SET.MIDI_CHANNEL}">${chOpts}</select></label>
-        <label>USB out <select data-act="setting" data-id="${SET.USB_SPLIT}">
-          <option value="1" ${s.usbSplit ? "selected" : ""}>WET+DRY</option>
-          <option value="0" ${!s.usbSplit ? "selected" : ""}>STEREO</option></select></label>
-      </div>
-      <h2>Global EQ</h2>
-      <div class="row"><label><input type="checkbox" data-act="eqenabled" ${s.eqEnabled ? "checked" : ""}> Enabled</label>
-      <label>Level <input type="range" min="-24" max="24" value="${s.eqLevel}" data-act="eqlevel"> <span id="eqlevel-v">${fmtDb(s.eqLevel)}</span></label></div>
-      ${bandHtml}
-      <p class="hint">Encoder 2 actions, reload-effects and device restart stay on the Box itself (Settings page).</p>`;
-  }
-
+  let touchCfgVisible = false;
   function touchCfgHtml() {
-    return `<h2>Touch controls</h2>
+    return `<h2>Touch Control Settings</h2>
+      <button id="showTouchBtn" ${touchCfgVisible ? "hidden" : ""}>Show Touch Control Settings</button>
+      <div id="touchCfgBody" ${touchCfgVisible ? "" : "hidden"}>
       <div class="row">
         <label>Swipe speed
           <input class="cfgInput" type="text" inputmode="decimal" id="ctlSpeed"
@@ -1472,37 +2047,67 @@ if (typeof document !== "undefined") {
         <label>Fade time
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopFade"
             value="${touchCfg.popFade}" data-act="touchcfg" data-key="popFade" aria-label="Value popup fade out duration in milliseconds"> ms</label>
+        <label>Percentage bar height
+          <input class="cfgInput" type="text" inputmode="decimal" id="ctlPctHeight"
+            value="${touchCfg.pctHeight}" data-act="touchcfg" data-key="pctHeight" aria-label="Percentage bar height in pixels"> px</label>
+        <label>Percentage bar offset
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlPctOffset"
+            value="${touchCfg.pctOffset}" data-act="touchcfg" data-key="pctOffset" aria-label="Percentage bar offset from bottom of control in pixels"> px</label>
+        <label>Top bar save padding
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlTopSavePad"
+            value="${touchCfg.topSavePad}" data-act="touchcfg" data-key="topSavePad" aria-label="Top bar save button padding in pixels"> px</label>
+        <label>Initial swipe length
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlInitSwipe"
+            value="${touchCfg.initSwipe}" data-act="touchcfg" data-key="initSwipe" aria-label="Initial swipe length in pixels before the first value step"> px</label>
+        <label>Long-press delay
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlHoldDelay"
+            value="${touchCfg.holdDelay}" data-act="touchcfg" data-key="holdDelay" aria-label="Delay before long-press repeat starts, in milliseconds"> ms</label>
+        <label>Long-press rate
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlHoldRate"
+            value="${touchCfg.holdRate}" data-act="touchcfg" data-key="holdRate" aria-label="Long-press adjustment speed in steps per second"> steps/s</label>
       </div>
-      <p class="hint">Drag a coloured parameter bar left or right to change it. Swiping is inverted:
-      swipe right to lower the value, swipe left to raise it, one step per the distance above, with
-      the value shown in the popup above the bar and the −/+ edge button for the direction lit blue
-      while swiping. Tapping the − button at the left edge steps down, tapping the + button at the
-      right edge steps up (each flashes blue for 200ms); taps elsewhere on the bar do nothing. A
-      vertical drag still scrolls the page. Double-tap a bar to reset it to its default. Settings are
-      stored in a cookie.</p>`;
+      <p class="hint">Drag a coloured parameter bar left or right to change it: swipe right to raise
+      the value, swipe left to lower it, one step per the distance above, with the value shown in
+      the popup above the bar and the −/+ edge button for the direction lit blue while swiping.
+      Tapping the − button at the left edge steps down, tapping the + button at the right edge steps
+      up (each flashes blue for 200ms); holding either button down keeps stepping after the
+      long-press delay, at the long-press rate. Taps elsewhere on the bar do nothing. A vertical drag still
+      scrolls the page. Double-tap a bar to reset it to its default. Settings are stored in a
+      cookie.</p>
+      <p><button id="resetTouchBtn">Reset Default</button></p>
+      </div>`;
   }
 
   function render() {
     const c = $("content");
     if (!S.client || !S.chain) { c.innerHTML = ""; return; }
     c.innerHTML = presetsHtml() + scenesHtml()
-      + `<h2>Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
-      + addHtml() + settingsHtml() + touchCfgHtml();
+      + `<h2>Effects Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
+      + addHtml() + touchCfgHtml();
+    setTopSaveLabel();
   }
 
   async function refreshAll() {
     if (!S.client) return;
+    const prevSlot = S.chain ? S.chain.slot : null;
     S.chain = await S.client.getChain();
+    /* New preset loaded (slot changed here or on the Box, or the preset
+     * picker just reloaded): drop the old preset's status/detail, and its
+     * CPU baseline (the next add/remove on this preset records a fresh one). */
+    const presetLoaded = pendingPresetLoadClear
+      || (prevSlot !== null && S.chain.slot !== prevSlot);
+    pendingPresetLoadClear = false;
+    if (presetLoaded) { clearStatusAndAddError(); cpuPollSeq++; }
     S.fxParams = new Map();
     for (let i = 0; i < S.chain.fx.length; i++) {
-      S.fxParams.set(i, await S.client.getFxParams(i));
+      S.fxParams.set(i, toDisplayParams(S.chain.fx[i], await S.client.getFxParams(i)));
       const bank = S.chain.fx[i].kind === 1 ? ENGINE_BANK[S.chain.fx[i].engine] : undefined;
       if (bank != null && !S.models.has(bank)) S.models.set(bank, await S.client.getModels(bank));
     }
     S.packs = await S.client.getPacks();
     S.presets = await S.client.getPresets();
-    S.settings = await S.client.getSettings();
     render();
+    await refreshManager();
   }
 
   /* ---- events ---- */
@@ -1517,23 +2122,6 @@ if (typeof document !== "undefined") {
       row.value = fromPos(row, Number(el.value));
       paintParam(fx, pidx);
       queueParam(fx, pidx);
-    } else if (act === "setting" && el.type === "range") {
-      const id = Number(el.dataset.id);
-      const v = Number(el.value);
-      const label = document.getElementById("sv-" + id);
-      if (label) label.textContent = id === SET.INPUT_GAIN ? `${signed(v)} dB` : String(v);
-      S.client.setSetting(id, v).catch(err => toast(err.message));
-    } else if (act === "eqband" || act === "eqlevel") {
-      const s = S.settings;
-      if (!s) return;
-      if (act === "eqband") {
-        s.eqBands[Number(el.dataset.band)] = Number(el.value);
-        document.getElementById("eqb-" + el.dataset.band).textContent = fmtDb(Number(el.value));
-      } else {
-        s.eqLevel = Number(el.value);
-        document.getElementById("eqlevel-v").textContent = fmtDb(Number(el.value));
-      }
-      S.client.setEq(s.eqEnabled, s.eqLevel, s.eqBands, false).catch(err => toast(err.message));
     } else if (act === "touchcfg") {
       const key = el.dataset.key;
       if (key === "popColor") {
@@ -1549,6 +2137,12 @@ if (typeof document !== "undefined") {
         else if (key === "popGap") touchCfg.popGap = Math.max(0, Math.min(40, v));
         else if (key === "popHold") touchCfg.popHold = Math.max(0, Math.min(3000, v));
         else if (key === "popFade") touchCfg.popFade = Math.max(0, Math.min(3000, v));
+        else if (key === "pctHeight") touchCfg.pctHeight = Math.max(0, Math.min(24, v));
+        else if (key === "topSavePad") touchCfg.topSavePad = Math.max(0, Math.min(24, v));
+        else if (key === "pctOffset") touchCfg.pctOffset = Math.max(0, Math.min(30, v));
+        else if (key === "initSwipe") touchCfg.initSwipe = Math.max(0, Math.min(100, Math.round(v)));
+        else if (key === "holdDelay") touchCfg.holdDelay = Math.max(0, Math.min(3000, Math.round(v)));
+        else if (key === "holdRate") touchCfg.holdRate = Math.max(1, Math.min(60, Math.round(v)));
       }
       saveTouchCfg();
       applyTouchCfg();
@@ -1577,25 +2171,34 @@ if (typeof document !== "undefined") {
       const r = row(); if (!r) return;
       r.value = Number(el.value);
       queueParam(fx, pidx);
-    } else if (act === "eqband" || act === "eqlevel") {
-      const s = S.settings;
-      if (s) S.client.setEq(s.eqEnabled, s.eqLevel, s.eqBands, true).catch(err => toast(err.message));
-    } else if (act === "eqenabled") {
-      const s = S.settings; if (!s) return;
-      s.eqEnabled = el.checked;
-      act2(() => S.client.setEq(s.eqEnabled, s.eqLevel, s.eqBands, true));
-    } else if (act === "setting") {
-      const id = Number(el.dataset.id);
-      const v = el.type === "checkbox" ? (el.checked ? 1 : 0) : Number(el.value);
-      act2(() => S.client.setSetting(id, v));
     } else if (act === "bypass") {
       act2(() => S.client.setBypass(el.checked));
     } else if (act === "enabled") {
       act2(() => S.client.setEnabled(fx, el.checked));
     } else if (act === "model") {
+      if (chainLockedByScenes()) {
+        sceneLockAlert();
+        el.value = String(S.chain.fx[fx] ? S.chain.fx[fx].modelPos : -1);
+        return;
+      }
       act2(() => S.client.setModel(fx, Number(el.value)));
     } else if (act === "variant") {
+      if (chainLockedByScenes()) {
+        sceneLockAlert();
+        el.value = String(S.chain.fx[fx] ? S.chain.fx[fx].variant : 0);
+        return;
+      }
       act2(() => S.client.setVariant(fx, Number(el.value)));
+    } else if (act === "preset") {
+      const slot = Number(el.value);
+      if (slot === S.presets.slot && !S.presets.dirty) return;
+      if (S.presets.dirty && !confirm("Loading this preset discards unsaved changes. Continue?")) {
+        el.value = String(S.presets.slot); /* back to the playing slot */
+        return;
+      }
+      setTouchActive(-1);
+      pendingPresetLoadClear = true; /* also clears when reloading the active slot */
+      act2(() => S.client.loadPreset(slot));
     } else if (act === "scene") {
       act2(() => S.client.setScene(Number(el.value)));
     } else if (act === "touchcfg") {
@@ -1606,7 +2209,7 @@ if (typeof document !== "undefined") {
       } else {
         if (String(el.value).trim() === "") toast("Enter a number.");
         const keys = { speed: "speed", height: "height", popSize: "popSize", popGap: "popGap",
-          popHold: "popHold", popFade: "popFade" };
+          popHold: "popHold", popFade: "popFade", pctHeight: "pctHeight", topSavePad: "topSavePad", pctOffset: "pctOffset", initSwipe: "initSwipe", holdDelay: "holdDelay", holdRate: "holdRate" };
         el.value = String(touchCfg[keys[key]]);
       }
     }
@@ -1614,43 +2217,86 @@ if (typeof document !== "undefined") {
 
   function act2(fn) { act(fn); }
 
+  /* Add-effect flow: a successful add is assumed good and reported at once
+   * as plain "Effect Added". 1.5s later the editor reads the CPU result the
+   * device recorded (its own poll lands at 1s) and updates the status to
+   * "Effect Added (CPU: X%)" — or "CPU Maxed (CPU: X%)" + detail if the
+   * device set cpu_max. The editor compares nothing itself. Resource
+   * refusals show the short status + detail below the dropdown, never a modal. */
+  async function addEffectViaUi(pack, pos) {
+    clearAddError();
+    try {
+      await S.client.addPack(pack, pos);
+    } catch (e) {
+      const short = resourceErrorShort(e.status);
+      if (short) showAddError(short, e.message);
+      else toast(e.message || String(e));
+      await refreshAll().catch(() => undefined);
+      return;
+    }
+    clearAddError();
+    await refreshAll().catch(() => undefined);
+    setStatus("Effect Added");
+    const seq = ++cpuPollSeq;
+    setTimeout(async () => {
+      if (seq !== cpuPollSeq || !S.client) return; /* superseded by a newer add/remove/load */
+      const info = await readCpuStatus();
+      if (seq !== cpuPollSeq) return;
+      applyCpuStatus(info, "Added");
+    }, 1500);
+  }
+
+  /* Remove-effect flow: report "Effect Removed" at once, then read the
+   * device-recorded CPU 1.5s later (the device records at 1s) and show
+   * "Effect Removed (CPU: X%)". */
+  async function removeEffectViaUi(idx) {
+    try {
+      await S.client.removeFx(idx);
+    } catch (e) {
+      const short = resourceErrorShort(e.status);
+      if (short) showAddError(short, e.message);
+      else toast(e.message || String(e));
+      await refreshAll().catch(() => undefined);
+      return;
+    }
+    cpuPollSeq++; /* supersede any pending delayed post-add read */
+    clearAddError();
+    await refreshAll().catch(() => undefined);
+    setStatus("Effect Removed");
+    const seq = ++cpuPollSeq;
+    setTimeout(async () => {
+      if (seq !== cpuPollSeq || !S.client) return;
+      const info = await readCpuStatus();
+      if (seq !== cpuPollSeq) return;
+      applyCpuStatus(info, "Removed");
+    }, 1500);
+  }
+
   document.addEventListener("click", e => {
     const el = e.target.closest && e.target.closest("[data-act]");
     if (!el || !S.client) return;
     const act = el.dataset.act;
     const fx = Number(el.dataset.fx);
     if (act === "left" || act === "right") {
+      if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const to = act === "left" ? fx - 1 : fx + 1;
       if (to >= 0 && to < S.chain.fx.length) act2(() => S.client.moveFx(fx, to));
     } else if (act === "remove") {
-      if (confirm("Remove this effect from the chain?")) act2(() => S.client.removeFx(fx));
-    } else if (act === "load") {
-      const slot = Number(el.dataset.slot);
-      if (S.presets.dirty && !confirm("Loading this preset discards unsaved changes. Continue?")) return;
-      act2(() => S.client.loadPreset(slot));
-    } else if (act === "save") {
-      const slot = Number(el.dataset.slot);
-      (async () => {
-        try {
-          await S.client.savePreset(slot, false);
-          await refreshAll();
-        } catch (err) {
-          if (err.status === ST.CONFIRM) {
-            if (confirm(`PATCH ${slot + 1} already holds a preset. Replace it?`)) {
-              try { await S.client.savePreset(slot, true); await refreshAll(); }
-              catch (e2) { toast(e2.message); }
-            }
-          } else toast(err.message);
-        }
-      })();
+      if (chainLockedByScenes()) { sceneLockAlert(); return; }
+      if (confirm("Remove this effect from the chain?")) void removeEffectViaUi(fx);
     } else if (act === "addfx") {
+      if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const pack = Number($("addPack").value), pos = S.chain ? S.chain.fx.length : 0; // always append at end
-      act2(() => S.client.addPack(pack, pos));
+      void addEffectViaUi(pack, pos);
+    } else if (act === "renamepreset") {
+      renameActivePreset();
+    } else if (act === "saveaspreset") {
+      saveAsPreset();
     } else if (act === "addscene") {
       act2(() => S.client.addScene());
     } else if (act === "deletescene") {
       const no = S.chain ? S.chain.scene : 1;
-      if (no > 1 && confirm(`Delete scene S${no}? The Box switches back to S1. Save the preset (or switch scene) to keep the deletion.`)) {
+      if (no > 1 && confirm(`Delete scene S${no}? The Box switches back to S1. Save the preset to keep the deletion.`)) {
         act2(() => S.client.deleteScene());
       }
     }
@@ -1658,6 +2304,8 @@ if (typeof document !== "undefined") {
 
   document.addEventListener("dblclick", e => {
     const el = e.target;
+    /* Rapid −/+ taps must not be read as a double-tap reset. */
+    if (el.closest && el.closest(".swipeCtl-btn")) return;
     if (el.dataset && el.dataset.act === "range") {
       const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
       const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
@@ -1672,26 +2320,357 @@ if (typeof document !== "undefined") {
     }
   });
 
+  /* ---- Web Manager section (saved effect IDs + backup/restore) ----
+   * Ported from web/index.html (the legacy standalone page); shares this
+   * editor's connection (S.client) instead of its own Connect button. */
+  let mgrDetectedRpk = null; /* {id, name, version} read from the chosen .rpk file, if any */
+  function mgrSetStatus(msg) { setStatus(msg); }
+  /* .rpk META parsing (pure: file bytes -> {id, name, version}). Container
+   * (SDK include/resona/pack.h, format 1): 32-byte "RPAK" header, then
+   * sections of {4-byte tag, u32le length, payload}. An ABI2 effect pack's
+   * META payload is a 16-byte header followed by three u8-length-prefixed
+   * strings: reverse-DNS ID, display name, version. Box App packs (META
+   * byte 0 = 1) are rejected here. */
+  function parseRpkMeta(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const fail = msg => { throw new Error(msg); };
+    if (b.length < 40) fail("that file is too small to be an .rpk pack");
+    const tagAt = o => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+    if (tagAt(0) !== "RPAK") fail("that is not an .rpk pack (missing RPAK header)");
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const format = dv.getUint16(4, true), headerBytes = dv.getUint16(6, true);
+    if (format !== 1 || headerBytes !== 32) fail("unsupported .rpk header (format " + format + ")");
+    let metaOff = -1, metaLen = 0, off = headerBytes;
+    for (let i = 0; i < 16 && off + 8 <= b.length; i++) {
+      const tag = tagAt(off), len = dv.getUint32(off + 4, true);
+      if (tag === "APP1") fail("that .rpk is a Box App, not an effect pack");
+      if (off + 8 + len > b.length) fail("that .rpk is truncated (bad section length)");
+      if (tag === "META") { metaOff = off + 8; metaLen = len; break; }
+      off += 8 + len;
+    }
+    if (metaOff < 0) fail("that .rpk has no META section");
+    if (metaLen < 16) fail("that .rpk has a truncated META section");
+    const end = metaOff + metaLen;
+    if (end > b.length) fail("that .rpk is truncated (META overruns the file)");
+    if (b[metaOff] === 1) fail("that .rpk is a Box App, not an effect pack");
+    if (b[metaOff] !== 2) fail("unsupported effect pack format (META v" + b[metaOff] + "); type its ID by hand instead");
+    let o = metaOff + 16;
+    const rdStr = () => {
+      if (o >= end) fail("truncated META strings in that .rpk");
+      const n = b[o++];
+      if (o + n > end) fail("truncated META strings in that .rpk");
+      const s = new TextDecoder().decode(b.subarray(o, o + n));
+      o += n;
+      return s;
+    };
+    const id = rdStr(), name = rdStr(), version = rdStr();
+    /* Same validity rule the box applies to saved IDs (catalog_id_valid). */
+    if (!/^[A-Za-z0-9._-]{1,60}$/.test(id) || !id.includes("."))
+      fail("the ID inside that pack ('" + id + "') is not a valid reverse-DNS ID");
+    const printable = s => [...s].every(c => c >= " " && c <= "~");
+    if (!name || name.length > 60 || !printable(name)) fail("the name inside that pack is not usable");
+    if (version.length > 20 || !printable(version)) fail("the version inside that pack is not usable");
+    return { id, name, version };
+  }
+  function selectMatchingUnresolved(meta) {
+    const sel = $("mgrPack");
+    for (const opt of sel.options) {
+      if (opt.value && opt.value.toLowerCase() === meta.name.toLowerCase()) { sel.value = opt.value; return true; }
+    }
+    return false;
+  }
+  async function refreshManager() {
+    const sel = $("mgrPack");
+    if (!sel) return;
+    const saved = $("mgrSaved");
+    if (!S.client) {
+      sel.textContent = "";
+      saved.textContent = "(not connected)";
+      $("mgrAdd").disabled = true;
+      $("mgrPack").disabled = true;
+      $("mgrBackup").disabled = true;
+      $("mgrImport").disabled = true;
+      $("mgrExportIds").disabled = true;
+      $("mgrImportIds").disabled = true;
+      mgrSetStatus("Connect in the editor above to use the Manager.");
+      return;
+    }
+    try {
+      const packs = await S.client.getPacks();
+      sel.textContent = "";
+      let any = false;
+      packs.forEach(p => {
+        if (p.state === 1) { /* PACK_NO_ID: the ones this section can fix */
+          const o = document.createElement("option");
+          o.value = p.label; o.textContent = p.label;
+          sel.appendChild(o); any = true;
+        }
+      });
+      if (!any) {
+        const o = document.createElement("option");
+        o.value = ""; /* empty: the Save handler falls back to the .rpk name */
+        o.textContent = "All installed effects resolved";
+        sel.appendChild(o);
+      }
+      if (mgrDetectedRpk) selectMatchingUnresolved(mgrDetectedRpk);
+      const cat = await S.client.getCatalog();
+      saved.textContent = "";
+      cat.forEach((e, i) => {
+        const li = document.createElement("li");
+        li.textContent = e.name + " → " + e.id;
+        const del = document.createElement("button");
+        del.textContent = "Delete";
+        del.onclick = async () => {
+          try { await S.client.delCatalog(i); mgrSetStatus("Deleted. " + (cat.length - 1) + " saved."); await refreshManager(); }
+          catch (err) { mgrSetStatus(err.message); }
+        };
+        li.appendChild(del);
+        saved.appendChild(li);
+      });
+      if (!cat.length) saved.textContent = "(none yet)";
+      $("mgrAdd").disabled = !(any || mgrDetectedRpk);
+      $("mgrPack").disabled = !any;
+      $("mgrBackup").disabled = false;
+      $("mgrExportIds").disabled = false;
+      $("mgrImportIds").disabled = false;
+      $("mgrImport").disabled = !$("mgrImportFile").files.length;
+    } catch (e) {
+      mgrSetStatus("Error: " + e.message);
+    }
+  }
+  /* Exported format: a JSON list of {"name": "...", "id": "..."} objects. The
+   * box stores name -> ID pairs and resolves an installed effect by matching
+   * the stored name to its display name, so the name travels with the ID.
+   * Import also accepts plain ID strings (saved under the ID itself as its
+   * name). The whole list is validated before anything is saved; duplicates
+   * are skipped. */
+  function parseEffectIdsJson(text) {
+    let parsed;
+    try { parsed = JSON.parse(text); }
+    catch { throw new Error("that is not valid JSON"); }
+    if (!Array.isArray(parsed)) throw new Error("expected a JSON list of effect IDs");
+    return parsed.map((entry, i) => {
+      const where = "entry " + (i + 1);
+      let name = null, id = null;
+      if (typeof entry === "string") {
+        id = entry.trim();
+      } else if (entry && typeof entry === "object" && !Array.isArray(entry) &&
+                 typeof entry.id === "string") {
+        id = entry.id.trim();
+        if (entry.name !== undefined) {
+          if (typeof entry.name !== "string") throw new Error(where + " has a name that is not a string");
+          name = entry.name.trim();
+        }
+      } else {
+        throw new Error(where + " is not an effect ID or a {\"name\", \"id\"} object");
+      }
+      if (id.length < 3 || id.length > 60 || !id.includes(".") || id.startsWith(".") ||
+          id.endsWith(".") || id.includes("..") || !/^[A-Za-z0-9._-]+$/.test(id)) {
+        throw new Error(where + " ('" + id + "') is not a valid effect ID");
+      }
+      if (!name) name = id.slice(0, 23);
+      if (!name || name.length > 23 || !/^[\x20-\x7e]+$/.test(name)) {
+        throw new Error(where + " has a name the box cannot save (23 printable characters max)");
+      }
+      return { name, id };
+    });
+  }
+  function download(name, text) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  $("mgrAdd").addEventListener("click", async () => {
+    const id = $("mgrEffectId").value.trim();
+    let name = $("mgrPack").value;
+    if (!name && mgrDetectedRpk) name = mgrDetectedRpk.name;
+    if (!name || !id) { mgrSetStatus("Pick an effect or choose its .rpk file, and make sure the ID is filled in."); return; }
+    if (name.length > 23) { mgrSetStatus("'" + name + "' is too long for the box's saved-ID list (23 characters max). Install the pack on the box, Refresh, and pick it from Unresolved effect instead."); return; }
+    if (!S.client) { mgrSetStatus("Connect to the box first (editor connection above)."); return; }
+    try {
+      await S.client.addCatalog(name, id);
+      $("mgrEffectId").value = "";
+      mgrDetectedRpk = null;
+      $("mgrRpkFile").value = "";
+      $("mgrRpkInfo").textContent = "";
+      mgrSetStatus("Saved Effect ID for " + name + ". It is stored on the box now.");
+      await refreshManager();
+    } catch (e) { mgrSetStatus("Error: " + e.message); }
+  });
+  $("mgrRpkFile").addEventListener("change", async () => {
+    const f = $("mgrRpkFile").files[0];
+    mgrDetectedRpk = null;
+    $("mgrRpkInfo").textContent = "";
+    if (!f) return;
+    if (f.size > 0x810000) {
+      $("mgrRpkInfo").textContent = "Could not read that file: file is larger than any effect pack (8 MiB max).";
+      return;
+    }
+    try {
+      const meta = parseRpkMeta(await f.arrayBuffer());
+      mgrDetectedRpk = meta;
+      $("mgrEffectId").value = meta.id;
+      const matched = selectMatchingUnresolved(meta);
+      $("mgrRpkInfo").textContent = "Read from file: " + meta.name +
+        (meta.version ? " v" + meta.version : "") + " — " + meta.id +
+        (matched ? ". It matches the unresolved effect selected above."
+                 : ". No matching unresolved effect yet — if this pack is not installed on the box yet, install it first, Refresh, then Save.");
+      $("mgrAdd").disabled = !S.client;
+    } catch (e) {
+      $("mgrRpkInfo").textContent = "Could not read that file: " + e.message + ".";
+    }
+  });
+  $("mgrExportIds").addEventListener("click", async () => {
+    if (!S.client) { mgrSetStatus("Connect to the box first."); return; }
+    try {
+      const cat = await S.client.getCatalog();
+      $("mgrEffectIdsExportJson").value = JSON.stringify(cat.map(e => ({ name: e.name, id: e.id })), null, 2);
+      mgrSetStatus("Exported " + cat.length + " effect ID(s) as JSON. Copy the text and save it to a file.");
+    } catch (e) { mgrSetStatus("Error: " + e.message); }
+  });
+  $("mgrImportIds").addEventListener("click", async () => {
+    if (!S.client) { mgrSetStatus("Connect to the box first."); return; }
+    let entries;
+    try { entries = parseEffectIdsJson($("mgrEffectIdsImportJson").value); }
+    catch (e) {
+      const msg = "Could not import effect IDs: " + e.message + ". Nothing was imported.";
+      mgrSetStatus("Error: " + e.message + " — nothing imported.");
+      alert(msg);
+      return;
+    }
+    if (!entries.length) {
+      const msg = "Could not import effect IDs: the JSON list is empty. Nothing was imported.";
+      mgrSetStatus("Error: the JSON list is empty — nothing imported.");
+      alert(msg);
+      return;
+    }
+    try {
+      const cat = await S.client.getCatalog();
+      const seenIds = new Set(cat.map(e => e.id.toLowerCase()));
+      const seenNames = new Set(cat.map(e => e.name.toLowerCase()));
+      const fresh = [];
+      let skipped = 0;
+      for (const e of entries) {
+        const idKey = e.id.toLowerCase(), nameKey = e.name.toLowerCase();
+        if (seenIds.has(idKey) || seenNames.has(nameKey)) { skipped++; continue; }
+        seenIds.add(idKey); seenNames.add(nameKey); fresh.push(e);
+      }
+      if (cat.length + fresh.length > 20) {
+        mgrSetStatus("Error: importing " + fresh.length + " new ID(s) would exceed the box's limit of 20 saved IDs (it already has " + cat.length + ") — nothing imported.");
+        return;
+      }
+      for (const e of fresh) await S.client.addCatalog(e.name, e.id);
+      await refreshManager();
+      mgrSetStatus(fresh.length
+        ? "Imported " + fresh.length + " effect ID(s)." + (skipped ? " " + skipped + " duplicate(s) skipped." : "")
+        : "Nothing new to import — " + skipped + " duplicate(s) skipped.");
+    } catch (e) { mgrSetStatus("Error: " + e.message); }
+  });
+  $("mgrImportFile").addEventListener("change", () => {
+    $("mgrImport").disabled = !S.client || !$("mgrImportFile").files.length;
+  });
+  $("mgrBackup").addEventListener("click", async () => {
+    if (!S.client) { mgrSetStatus("Connect to the box first."); return; }
+    try {
+      let hex = "", total = 0, off = 0;
+      while (true) {
+        const p = await S.client.getStorePage(off, STORE_PAGE);
+        if (off === 0) total = p.total;
+        else if (p.total !== total) throw new Error("store size changed during backup");
+        hex += bytesToHex(p.bytes);
+        off += p.bytes.length;
+        mgrSetStatus("Backing up… " + off + "/" + total);
+        if (off >= total) break;
+        if (!p.bytes.length) throw new Error("short read from the box");
+      }
+      if (hex.length / 2 !== total) throw new Error("backup size mismatch");
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      download("rbox95-backup-" + stamp + ".json", JSON.stringify({
+        magic: "rbox95-backup", version: 1, appId: "org.tonio.rbox95",
+        size: total, exportedAt: new Date().toISOString(), data: hex,
+      }, null, 1));
+      mgrSetStatus("Backup saved (" + total + " bytes).");
+    } catch (e) { mgrSetStatus("Error: " + e.message); }
+  });
+  $("mgrImport").addEventListener("click", async () => {
+    const file = $("mgrImportFile").files[0];
+    if (!file) { mgrSetStatus("Choose a backup file first."); return; }
+    if (!S.client) { mgrSetStatus("Connect to the box first."); return; }
+    try {
+      let obj;
+      try { obj = JSON.parse(await file.text()); }
+      catch { throw new Error("that file is not an rbox95 backup (bad JSON)"); }
+      if (!obj || !["rbox95-backup", "box3-backup"].includes(obj.magic) ||
+          !["org.tonio.rbox95", "org.example.box3"].includes(obj.appId) ||
+          typeof obj.data !== "string") {
+        throw new Error("that file is not an rbox95 backup");
+      }
+      const bytes = hexToBytes(obj.data);
+      if (obj.size !== bytes.length) throw new Error("backup size mismatch");
+      const probe = await S.client.getStorePage(0, 1);
+      if (probe.total !== bytes.length)
+        throw new Error("backup is " + bytes.length + " bytes but the box store is " +
+          probe.total + " bytes — refusing a partial import");
+      if (!confirm("Replace ALL presets, settings and saved effect IDs on the box with this backup?"))
+        { mgrSetStatus("Import cancelled."); return; }
+      for (let off = 0; off < bytes.length; off += STORE_PAGE) {
+        await S.client.setStorePage(off, bytes.subarray(off, off + STORE_PAGE));
+        mgrSetStatus("Importing… " + Math.min(off + STORE_PAGE, bytes.length) + "/" + bytes.length);
+      }
+      await S.client.reloadStore();
+      await refreshAll();
+      mgrSetStatus("Import complete. Load a preset slot to hear it.");
+    } catch (e) { mgrSetStatus("Error: " + e.message); }
+  });
+
   /* ---- connection ---- */
+  /* Top-bar Save Preset: first tap arms ("Save?"), second tap within 3s saves
+   * to the dropdown-selected slot with no confirm popup. */
+  let saveArmed = false, saveArmTimer = null;
+  /* Label states (dirty dot when there are unsaved changes), padded with
+   * trailing spaces to the longest text ("Save Preset •") so the fixed-width
+   * button never changes size. */
+  function setTopSaveLabel() {
+    const b = document.getElementById("topSaveBtn");
+    if (!b) return;
+    const dirty = !!(S.presets && S.presets.dirty);
+    const base = saveArmed ? (dirty ? "Save? •" : "Save?") : (dirty ? "Save Preset •" : "Save Preset");
+    b.textContent = base.padEnd(13);
+    b.classList.toggle("arming", saveArmed);
+  }
+  function disarmTopSave() {
+    saveArmed = false;
+    clearTimeout(saveArmTimer);
+    setTopSaveLabel();
+  }
   function disconnect(text) {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     if (S.transport) { try { S.transport.close(); } catch (e) { /* already gone */ } }
     if (S.input) S.input.onmidimessage = null;
     if (S.client) S.client.close();
     Object.assign(S, { client: null, transport: null, input: null, output: null, chain: null,
-      fxParams: new Map(), models: new Map(), packs: [], presets: null, settings: null, hello: null });
+      fxParams: new Map(), models: new Map(), packs: [], presets: null, hello: null });
+    cpuPollSeq++;
+    pendingPresetLoadClear = false;
     pendingParams.clear();
     $("connectBtn").textContent = "Connect";
     $("connectBtn").disabled = false;
-    if ($("transportSel")) $("transportSel").disabled = false;
-    $("refreshBtn").disabled = true;
+    $("topSaveBtn").disabled = true;
+    $("managerBtn").hidden = true;
+    const ms = document.getElementById("managerSection");
+    if (ms) ms.hidden = true;
+    disarmTopSave();
+    $("refreshBtn").hidden = true;
     $("portRow").hidden = true;
     render();
+    refreshManager();
     setStatus(text || "Not connected.");
   }
 
-  /* A transport is { onMessage, send(bytes), close() }: USB-MIDI ports and
-   * BleMidiTransport both fit, so tryConnectTransport is transport-blind. */
+  /* A transport is { onMessage, send(bytes), close() }; tryConnectTransport
+   * is transport-blind. */
   function usbMidiTransport(input, output) {
     const transport = {
       onMessage: null,
@@ -1705,7 +2684,6 @@ if (typeof document !== "undefined") {
 
   async function tryConnectTransport(transport, label, extra = {}) {
     const client = new Client(bytes => transport.send(bytes));
-    if (transport instanceof BleMidiTransport) client.timeoutMs = 15000; /* 20-byte BLE chunks are slow */
     transport.onMessage = data => client.handleMessage(data);
     let hello;
     try {
@@ -1726,37 +2704,17 @@ if (typeof document !== "undefined") {
     Object.assign(S, { client, transport, input: extra.input || null, output: extra.output || null, hello });
     $("connectBtn").textContent = "Disconnect";
     $("connectBtn").disabled = false;
-    if ($("transportSel")) $("transportSel").disabled = true;
-    $("refreshBtn").disabled = false;
+    $("managerBtn").hidden = false;
+    $("topSaveBtn").disabled = false;
+    $("refreshBtn").hidden = false;
     $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · ${label}`;
     await refreshAll();
-    setStatus(`Connected · ${label}`);
+    setStatus("Connected · RBOX95");
     startPolling();
   }
 
   async function tryConnect(input, output, label) {
     await tryConnectTransport(usbMidiTransport(input, output), label, { input, output });
-  }
-
-  async function tryConnectBle() {
-    if (!window.isSecureContext || !navigator.bluetooth) {
-      throw new Error("Web Bluetooth needs Chrome or Edge on a secure (HTTPS) page. On a phone use Chrome on Android and serve this page over HTTPS.");
-    }
-    const transport = new BleMidiTransport();
-    transport.onDisconnect = () => {
-      if (S.transport === transport) disconnect("Bluetooth LE MIDI device disconnected.");
-    };
-    let label;
-    try {
-      label = await transport.open();
-    } catch (e) {
-      transport.close();
-      if (e && e.name === "NotFoundError") {
-        throw new Error("Bluetooth connection cancelled or no BLE MIDI device was chosen.");
-      }
-      throw new Error(`Could not connect over Bluetooth LE (${e.message || e}). Make sure Bluetooth is enabled on the Box (Settings), pick its MIDI device (not its Audio device), and disconnect any other Bluetooth MIDI host first.`);
-    }
-    await tryConnectTransport(transport, `Bluetooth LE · ${label}`);
   }
 
   function startPolling() {
@@ -1777,7 +2735,7 @@ if (typeof document !== "undefined") {
         /* Same shape: reflect knob turns on the Box in the sliders (unless focused). */
         for (const x of chain.fx) {
           const idx = chain.fx.indexOf(x);
-          const rows = await S.client.getFxParams(idx);
+          const rows = toDisplayParams(chain.fx[idx], await S.client.getFxParams(idx));
           rows.forEach((r2, pi) => {
             const local = S.fxParams.get(idx) && S.fxParams.get(idx)[pi];
             if (local && local.value !== r2.value
@@ -1788,7 +2746,7 @@ if (typeof document !== "undefined") {
           });
         }
       } catch (e) { /* transient; next tick retries */ }
-    }, S.transport instanceof BleMidiTransport ? 4000 : 2000);
+    }, 2000);
   }
 
   function fillPortSelects(inputs, outputs) {
@@ -1820,20 +2778,17 @@ if (typeof document !== "undefined") {
         const hello = await client.hello();
         Object.assign(S, { client, transport: null, hello, input: null, output: null });
         $("connectBtn").textContent = "Disconnect";
-        $("refreshBtn").disabled = false;
+        $("managerBtn").hidden = false;
+        $("topSaveBtn").disabled = false;
+        $("refreshBtn").hidden = false;
         $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · demo (simulated Box)`;
         await refreshAll();
         setStatus("Demo connected.");
         startPolling();
         return;
       }
-      if ($("transportSel") && $("transportSel").value === "ble") {
-        await tryConnectBle();
-        $("portRow").hidden = true;
-        return;
-      }
       if (!navigator.requestMIDIAccess) {
-        throw new Error("This browser has no Web MIDI. Open this page in Chrome or Edge on a computer, or choose Bluetooth LE here in Chrome on Android.");
+        throw new Error("This browser has no Web MIDI. Open this page in Chrome or Edge on a computer with the Box plugged in over USB-C.");
       }
       let access;
       try {
@@ -1870,6 +2825,43 @@ if (typeof document !== "undefined") {
   }
 
   $("connectBtn").addEventListener("click", connect);
+  $("managerBtn").addEventListener("click", () => {
+    const s = document.getElementById("managerSection");
+    if (!s) return;
+    if (s.hidden) {
+      s.hidden = false;
+      s.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      s.hidden = true;
+    }
+  });
+  document.addEventListener("click", e => {
+    if (e.target && e.target.id === "showTouchBtn") {
+      touchCfgVisible = true;
+      const b = document.getElementById("touchCfgBody");
+      if (b) b.hidden = false;
+      e.target.hidden = true;
+    }
+    if (e.target && e.target.id === "resetTouchBtn") {
+      resetTouchDefaults();
+    }
+  });
+  $("topSaveBtn").addEventListener("click", async () => {
+    const btn = $("topSaveBtn");
+    if (btn.disabled || !S.client || !S.presets) return;
+    if (!saveArmed) {
+      saveArmed = true;
+      setTopSaveLabel();
+      clearTimeout(saveArmTimer);
+      saveArmTimer = setTimeout(disarmTopSave, 3000);
+      return;
+    }
+    disarmTopSave();
+    const sel = document.getElementById("presetSel");
+    const slot = sel ? Number(sel.value) : S.presets.slot;
+    try { await S.client.savePreset(slot, true); await refreshAll(); setStatus("Saved."); }
+    catch (e) { toast(e.message); }
+  });
   $("refreshBtn").addEventListener("click", () => act(async () => undefined));
   $("usePortsBtn").addEventListener("click", async () => {
     const input = S.access.inputs.get($("inSel").value);
@@ -1884,19 +2876,41 @@ if (typeof document !== "undefined") {
     } finally { S.connecting = false; }
   });
 
-  /* On a phone there is usually no USB MIDI, so default to Bluetooth
-   * where it exists; the user can still switch back to USB. */
-  if ($("transportSel") && typeof navigator !== "undefined" && navigator.bluetooth
-      && (/Android/i.test(navigator.userAgent || "") || !navigator.requestMIDIAccess)) {
-    $("transportSel").value = "ble";
-  }
-
   const params = new URLSearchParams(location.search);
   if (params.get("demo") === "1") {
     S.demo = true;
     $("connectBtn").textContent = "Connect demo Box";
     connect();
   }
+}
+</script>
+<script>
+"use strict";
+/* PWA: register the service worker (its precached shell lets the
+ * installed app launch offline) and show the Install app button only
+ * while the browser is offering to install this page. */
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => { /* the offline shell is best-effort */ });
+}
+{
+  const installBtn = document.getElementById("installBtn");
+  let deferredInstall = null;
+  addEventListener("beforeinstallprompt", e => {
+    e.preventDefault();
+    deferredInstall = e;
+    if (installBtn) installBtn.hidden = false;
+  });
+  addEventListener("appinstalled", () => {
+    deferredInstall = null;
+    if (installBtn) installBtn.hidden = true;
+  });
+  if (installBtn) installBtn.addEventListener("click", async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    await deferredInstall.userChoice;
+    deferredInstall = null;
+    installBtn.hidden = true;
+  });
 }
 </script>
 </body>

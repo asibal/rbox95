@@ -1,0 +1,12 @@
+{
+  "name": "Micro Reverb",
+  "id": "org.tonio.rbox95.fx.reverb",
+  "version": "0.2.0",
+  "api": 1,
+  "description": "Lightweight reverb meant to be used inside RBOX95 Multi FX Box App for the Resona Box",
+  "sources": [
+    "src/dsp.cpp",
+    "src/ui.cpp",
+    "src/main.cpp"
+  ]
+}

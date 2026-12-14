@@ -31,6 +31,14 @@ static int g_entries; /* directory entries in use (presets + catalog slot) */
 static uint32_t g_payload; /* first payload offset for g_entries */
 
 static uint8_t g_dirimage[CS_DIR_HDR + CS_DIR_ENTRIES_MAX * CS_ENTRY_BYTES];
+
+/* Last settings image queued by cs_save_settings, used as the reserved-bytes
+ * base instead of re-reading flash on every save. All known fields are
+ * overwritten from the caller's struct on each save, so the cache only ever
+ * carries the reserved/future bytes forward. Invalidated by cs_init (a raw
+ * store import re-reads flash underneath us). */
+static uint8_t g_settings_image[CS_SETTINGS_BYTES];
+static bool g_settings_image_valid;
 static uint8_t g_tx[CS_RECORD_BUF];
 static uint8_t g_compact[CS_COMPACT_BUF];
 
@@ -238,6 +246,7 @@ void cs_init(const resona_platform *platform)
     memset(g_txns, 0, sizeof(g_txns));
     g_txn_count = 0; /* (re-)init drops any queued writes: RAM state is
                       * reloaded from flash below */
+    g_settings_image_valid = false;
     if (g_store_size < CS_DIR_OFFSET + CS_DIR_HDR + CS_ENTRY_BYTES + 128U) {
         return;
     }
@@ -404,9 +413,13 @@ int cs_save_settings(const cs_settings_t *in)
         return RESONA_ERR_ARG;
     }
     /* Start from the stored image so reserved/future bytes survive saves
-     * made by code that does not know them. */
-    memset(buf, 0, sizeof(buf));
-    (void)P->app_store_read(0U, buf, sizeof(buf));
+     * made by code that does not know them (cached after the first save). */
+    if (g_settings_image_valid) {
+        memcpy(buf, g_settings_image, sizeof(buf));
+    } else {
+        memset(buf, 0, sizeof(buf));
+        (void)P->app_store_read(0U, buf, sizeof(buf));
+    }
     put32(buf, 0U, CS_SETTINGS_MAGIC);
     buf[4] = CS_FORMAT_VERSION;
     buf[5] = in->active_slot;
@@ -427,7 +440,15 @@ int cs_save_settings(const cs_settings_t *in)
     /* Queued, not written here: the caller may already have a slot save
      * in flight in this same event (save_current_preset), and batching
      * the writes would exceed the 200 ms event budget (see CS_TXN_*). */
-    return txn_enqueue_settings(buf) ? RESONA_OK : RESONA_ERR_BUSY;
+    {
+        int rc = txn_enqueue_settings(buf) ? RESONA_OK : RESONA_ERR_BUSY;
+
+        if (rc == RESONA_OK) {
+            memcpy(g_settings_image, buf, sizeof(buf));
+            g_settings_image_valid = true;
+        }
+        return rc;
+    }
 }
 
 /* ---- generic blob placement (preset slots and the catalog entry) --------------- */

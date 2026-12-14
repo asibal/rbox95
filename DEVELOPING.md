@@ -25,15 +25,18 @@ milestone status: `PROGRESS.md`.
 - `src/renderer.c` / `.h` — pixel UI (320×172 RGB565), pedal art in
   `src/generated/box_ui_pedal_assets.inc`. Header has a fourth item, SAVE (`BOX_UI_MAIN_SAVE`);
   the last tile is the dashed `+` ADD tile (`BOX_UI_MAX_EFFECTS` 9 = 8 pedals + ADD).
-- `editor/index.html` — the single-page web editor (plain HTML/JS, Web MIDI over USB or Web
-  Bluetooth BLE-MIDI, `?demo=1` runs a simulated box in-page). It speaks the app-owned SysEx
-  protocol below; edit the two sides together. The `controller/` Creator Lab scaffold is still
-  the untouched CC20/CC21 example — the web editor does not use it. The BLE transport
-  (`BleMidiTransport`/`bleSysExPackets`/`BleMidiDecoder`, duplicated in `web/index.html`)
-  only adds standard BLE-MIDI framing (service `03B80E5A…`, characteristic `7772E5DB…`,
-  20-byte chunks because Web Bluetooth exposes no MTU) around whole SysEx frames; the Box
-  needs no change because `wx_handle` replies on the port the request arrived on. BLE
-  needs a secure context, so phone testing means an HTTPS page (e.g. GitHub Pages).
+- `editor/index.html` — the single-page web editor (plain HTML/JS, Web MIDI over USB,
+  `?demo=1` runs a simulated box in-page). It speaks the app-owned SysEx
+  protocol below; edit the two sides together. Device Settings and Global EQ are currently not
+  supported in the web editor (commands `11`–`13` remain in the firmware protocol but are unused
+  by the editor UI) — those stay on the Box's Settings page. Both pages (`editor/` and `web/`)
+  are installable PWAs — each folder carries its own `manifest.webmanifest`, `sw.js` and
+  `icons/` (generated from `images/cover.png`); bump the `CACHE` name in both `sw.js`
+  files when the cached shell changes.
+- `controller/` — Creator Lab companion interfaces for the same app SysEx protocol:
+  `mobile/` is the phone touch controller and `shared/rbox95-protocol.js` is its protocol
+  client (mirrors `editor/index.html`). Native Lab Control hosts provide raw MIDI/BLE framing;
+  the controller still pages replies to the same BLE-safe sizes as the editor.
 
 ## Why App-owned presets
 
@@ -52,9 +55,11 @@ Listing installed RPKs by their reverse-DNS pack ID needs `resona_platform.entry
 tail-extension added after `effects_status` in SDK 1.1.0 (`RESONA_PLATFORM_VERSION` stays 1).
 `cg_has_entry_pack_id()` checks `P->size` before touching the tail pointer; on older firmware
 the App falls back to a compiled catalog of the supported workspace pack IDs (Micro Gain
-`org.tonio.gain`, Micro EQ `org.tonio.eq`, Micro Delay `org.tonio.delay` and Micro Reverb
-`org.tonio.reverb`, from the gain1, eq1, delay1 and reverb_freeverb projects) matched by
-entry name, and marks anything else `ID ?`.
+`org.tonio.rbox95.fx.gain`, Micro EQ `org.tonio.rbox95.fx.eq`, Micro Delay
+`org.tonio.rbox95.fx.delay`, Micro Reverb `org.tonio.rbox95.fx.reverb`, Micro Chorus
+`org.tonio.rbox95.fx.chorus`, Micro Flanger `org.tonio.rbox95.fx.flanger` and Micro
+Tremolo `org.tonio.rbox95.fx.tremolo`, from the App-owned `algorithms/micro-*` projects)
+matched by entry name, and marks anything else `ID ?`.
 
 The 1.1.0 SDK is installed in the shared cache from a working copy
 (`…/T/opencode/resona-sdk-1.1.0`, hash in `resona.sdk.lock`). **Do not run bare
@@ -79,18 +84,40 @@ save/reboot restore can only be verified on a box.
 
 ## Packaging the app + effect packs (one install for users)
 
-`resona-lab app bundle` packages the compiled app `.rpk` together with effect pack
-`.rpk` files into a single Community-upload bundle, so users install the app and its
-packs at once. Verified 2026-12-12 with standalone sibling packs (eq1; eq1+reverb2):
+The seven Micro packs are App-owned algorithms nested in `algorithms/micro-gain`,
+`algorithms/micro-eq`, `algorithms/micro-delay`, `algorithms/micro-reverb`,
+`algorithms/micro-chorus`, `algorithms/micro-flanger` and `algorithms/micro-tremolo`
+(ids `org.tonio.rbox95.fx.gain` / `.eq` / `.delay` / `.reverb` / `.chorus` / `.flanger` /
+`.tremolo` — an owned algorithm's ID must start with the app's ID plus `.fx.`). Lab
+discovers them (`resona-lab app algorithms .` lists all seven), so releasing from this
+project —
+Creator Lab GUI upload, or `resona-lab app prepare-install .` followed by
+`resona-lab app install-plan <plan>` — ships the app and its packs as one Community
+package. Plain `app install .` installs the app only; it does not refresh the bundled
+packs on the box.
+
+The manual equivalent (what `rbox95-bundle.sh` runs before its local install-checked
+step) assembles the same bundle from the compiled pack `.rpk` files. Verified
+2026-12-17 with the nested algorithms under SDK 1.1.0:
 
 ```bash
 LAB="/Applications/ResonaLab.app/Contents/MacOS/resona-lab"
 $LAB app build .                          # build/org-tonio-rbox95.rpk
-(cd ../eq1 && $LAB pack build .)          # ../eq1/build/org-example-eq1.rpk
-(cd ../reverb2 && $LAB pack build .)      # ../reverb2/build/org-example-reverb2.rpk
+$LAB pack build algorithms/micro-gain     # algorithms/micro-gain/build/org-tonio-rbox95-fx-gain.rpk
+$LAB pack build algorithms/micro-eq       # .../org-tonio-rbox95-fx-eq.rpk
+$LAB pack build algorithms/micro-delay    # .../org-tonio-rbox95-fx-delay.rpk
+$LAB pack build algorithms/micro-reverb   # .../org-tonio-rbox95-fx-reverb.rpk
+$LAB pack build algorithms/micro-chorus   # .../org-tonio-rbox95-fx-chorus.rpk
+$LAB pack build algorithms/micro-flanger  # .../org-tonio-rbox95-fx-flanger.rpk
+$LAB pack build algorithms/micro-tremolo  # .../org-tonio-rbox95-fx-tremolo.rpk
 $LAB app bundle \
-  --algorithm ../eq1/build/org-example-eq1.rpk \
-  --algorithm ../reverb2/build/org-example-reverb2.rpk \
+  --algorithm algorithms/micro-gain/build/org-tonio-rbox95-fx-gain.rpk \
+  --algorithm algorithms/micro-eq/build/org-tonio-rbox95-fx-eq.rpk \
+  --algorithm algorithms/micro-delay/build/org-tonio-rbox95-fx-delay.rpk \
+  --algorithm algorithms/micro-reverb/build/org-tonio-rbox95-fx-reverb.rpk \
+  --algorithm algorithms/micro-chorus/build/org-tonio-rbox95-fx-chorus.rpk \
+  --algorithm algorithms/micro-flanger/build/org-tonio-rbox95-fx-flanger.rpk \
+  --algorithm algorithms/micro-tremolo/build/org-tonio-rbox95-fx-tremolo.rpk \
   --out rbox95-bundle.bin \
   build/org-tonio-rbox95.rpk
 # Upload rbox95-bundle.bin via Creator Lab (Community upload).
@@ -100,12 +127,41 @@ Gotchas (all verified empirically):
 
 - Arguments are **compiled `.rpk` files** (app last), not project directories —
   passing a directory fails with `Is a directory (os error 21)`.
-- `--algorithm` is repeatable, one flag per pack. Standalone sibling-pack `.rpk`
-  files are accepted directly; the `app new-algorithm` Flow-algorithm route
-  (`algorithms/<name>` inside the app project) is not required for these.
+- `--algorithm` is repeatable, one flag per pack.
 - The output is a Lab bundle container, **not a zip**, whatever the filename.
 - Bundling does not embed DSP in the app binary: installs deliver the packs into
   the device pool and the app still resolves them there at runtime by pack ID.
+- The packs were renamed when they moved under `algorithms/`: the first four from the
+  standalone IDs (`org.tonio.gain` / `.eq` / `.delay` / `.reverb` in the old sibling
+  projects), Chorus/Flanger/Tremolo from the SDK example IDs (`org.example.sdk-chorus` /
+  `.sdk-flanger` / `.sdk-tremolo`, display names `sdk_chorus` etc. → `Micro Chorus` etc.).
+  Presets saved under the old IDs were migrated on the one device that ran them
+  (load via a temporary alias in 0.2.118, then re-save); the alias code was removed in
+  0.2.119 — preset records now reference the owned IDs directly.
+- Bundled pack versions are 0.2.0 (0.2.120 app): percent params are `STEPPED 1.0`
+  across the set, the Chorus/Flanger/Tremolo RATEs are `LOG` (DECAY already was), and
+  Micro Delay's TIME default is 150 ms. The ext tables live in `params.h` (in
+  `main.cpp` for Delay) — Flow-generated files, so rebaseline the six template packs
+  with `flow <p> from-code --replace-flow` after editing them, before `app build`.
+  Micro Delay is single-file hand-written C++: Flow reports "cannot sync:
+  src/dsp.cpp is missing", which `app build` tolerates (only Flow-ahead mismatches
+  gate); `pack build` regenerates its `flow.json`. Do not "fix" it by splitting files.
+- Updating bundled packs on a box leaves the superseded entries in the device pool
+  alongside the new ones. Preset records saved with CRC 0 then fail to instantiate
+  (`PACK_AMBIGUOUS` → MISSING RPK tiles; verified on device 2026-12-17). After an
+  update, delete the old unreferenced entries (`storage view` → `storage delete`
+  with `used_by: []` and matching CRCs), then reboot the app — the running app did
+  not rescan its catalog promptly after the pool change, but boot scan + active-slot
+  load revives the placeholders with their stored parameters intact.
+- Keep each `algorithms/*/resona.sdk.lock` at this project's 1.1.0 lock (write
+  `version`/`sha256` by hand — never bare `sdk sync`, see above). Trust is per nested
+  project: `resona-lab trust allow algorithms/<name> --acknowledge-native-code` once
+  before `check`/`pack build`.
+- `app build` Flow-syncs the owned algorithms and refuses hand-edited code. If one
+  drifts (micro-reverb's and micro-chorus's Flows were already ahead of their code), rebaseline with
+  `resona-lab flow algorithms/<name> from-code --replace-flow`: it rebuilds `flow.json`
+  from the code and leaves `src/` untouched (verified by hash). Never "fix" drift with
+  `flow sync --replace-code` — that regenerates the DSP from the Flow graph.
 - On firmware without `entry_pack_id`, the shipped app build must already contain
   catalog entries (compiled `catalog[]` in `fallback_pack_id`) for the bundled
   packs — user-entered IDs are per-device and do not ship. Once the
@@ -122,8 +178,21 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
 
 - Request `F0 7D 42 33 CMD SEQ args… F7` (`CMD < 0x40`); reply `F0 7D 42 33 CMD|0x40 SEQ STATUS
   payload… F7`, `STATUS` 0 ok / 1 bad argument / 2 save needs confirm (resend with force=1) /
-  3 failed. One request, one reply, at most 512 bytes — the editor pages parameters (6/page),
-  models (12) and packs (16).
+  3 failed / 4 out of memory / 5 CPU budget / 6 chain full (last three from `wx_status_for_rc` on
+  the `0A`/`06`/`08` create paths, so the editor can show the specific refusal (short text in the
+  top-bar status, detail under the Add dropdown); older editors degrade to the generic failure
+  text). BLE MIDI transports/hosts (Lab Control on phones, Web Bluetooth) drop a single SysEx
+  frame near 256 bytes, so every reply is kept within 240 bytes: the editor/controller page
+  parameters (3/page), models (5), packs (6) and the saved-ID catalog (2), GET_CHAIN trims
+  titles only when an 8-effect chain would exceed the budget, and store pages cap at 111 bytes.
+  A graph commit is not CPU-benchmarked, so CPU overload surfaces
+  later as a latched `fault` flag in `02` (the unit's time guard bypasses the effect). CPU-max
+  determination lives entirely on the device: every successful add/remove (Box UI or web
+  editor) captures the CPU before the change (adds) and records it again 1 s later
+  (`TIMER_CPU`); an add whose settled CPU drops by more than 10 points versus its before
+  value sets `cpu_max` (and toasts "CPU Maxed" on the Box) — adding an effect should raise
+  CPU, never drop it. The editor shows "Effect Added" at once, then reads the recorded
+  result back 1.5 s later and displays it without comparing anything itself.
 - Integers are 7-bit-safe: `u8` is one raw byte (<128 by construction); `u32`/`i32`/`f32` are
   five 7-bit little-endian groups. Strings are a `u8` length + sanitized ASCII.
 - Commands: `01` hello (protocol/app id/version), `02` chain headers + bypass/slot/dirty/volume,
@@ -136,22 +205,28 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   `0E` load preset (an empty slot becomes active keeping the chain, like the Box UI), `0F` save
   preset (another slot becomes active first, unsaved-in-it, like `activate_empty_slot`), `10`
   bypass, `11` settings + Global EQ read, `12` set setting (volume/input gain/loopback/BT/USB
-  volume/MIDI channel/USB-out split), `13` set Global EQ (persist 0 while dragging, 1 on release),
-  `1A` switch scene (arg scene 1–5; auto-save-then-apply path), `1B` add scene (append-copy of
+  volume/MIDI channel/USB-out split), `13` set Global EQ (persist 0 while dragging, 1 on release;
+  `11`–`13` are not used by the web editor UI — Device Settings/Global EQ are Box-page only),
+  `1A` switch scene (arg scene 1–5; discards unsaved tweaks, writes nothing), `1B` add scene (append-copy of
   the current scene, switches to it), `1C` delete the active scene (falls back to S1). `02`
   ends with two trailing bytes — active scene and present-scene mask (bit0=S2..bit3=S5) —
   absent on older builds, which the editor detects to disable its scene controls. Scene
-  replies are (active scene, mask, requested/created/deleted aux byte). Commands `14`–`19`
-  are the Web Manager's catalog/store commands.
+  replies are (active scene, mask, requested/created/deleted aux byte), `1D` rename preset
+  (args slot, name — 1-5 printable ASCII, the rename input cap; the slot record still reads
+  names up to 15 chars, so older longer names load as before; stored slots only, the
+  live chain and its dirty state untouched; the editor's Save As is `0F` with force), `1E`
+  last recorded CPU (one `i32` percent, -1 = none recorded yet since preset load, plus one
+  `u8` cpu_max flag; reads device state only and never polls the platform — the editor calls
+  it once, 1.5 s after its add/remove, to report "Effect Added/Removed (CPU: X%)").
+  Commands `14`–`19` are the Web Manager's catalog/store commands.
 - The handler reuses the UI's own paths (`toggle_effect`, `cg_recreate`, `add_effect_now`,
   `load_slot`, `save_current_preset`, …) in `app_event`, so dirty flags, toasts and rebuild
   rollbacks behave exactly as on the Box. Preview does not simulate MIDI transport, so only the
-  `?demo=1` fake exercises the page off-device; the real chain needs a box (USB recommended —
-  BLE works through the same handler but is slower; replies go back on the port the request
-  arrived on, so no Box-side change was needed for BLE).
+  `?demo=1` fake exercises the page off-device; the real chain needs a box over USB MIDI.
 
 ## Known limits (v1)
 
+- Device Settings and Global EQ are not supported in the web editor; use the Box's Settings page.
 - `MAX_FX` 8 (the 5 factory engines, each at most once, plus RPK effects; the chain starts
   empty), `MAX_PARAMS` 16. A pack exposing more parameters shows and saves only the first 16.
 - Encoder 2's effect mapping stores a chain *index*, remapped on insert/move/remove
@@ -176,5 +251,5 @@ reorder while playing, model/variant changes with changing parameter counts, sav
 restore, missing-pack restore after reinstall, USB/Bluetooth monitoring and capture routing,
 bypass behaviour, block-size changes, CPU-overload fault markers, a long soak of edits and
 rebuilds, and the web editor over USB (`editor/index.html` against the installed app: connect,
-drag every parameter type, add/move/remove, save/load each slot, EQ persist). Install with
+drag every parameter type, add/move/remove, save/load each slot). Install with
 `resona-lab app install .`.

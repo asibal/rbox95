@@ -194,6 +194,13 @@ DEVELOPING.md "Still to verify on a box").
 - ITG STROBO TUNER support (0.2.66): catalog entry `itg strobo tuner →
   org.itg.strobo-tuner-dsp`; pack already installed on the device (pool 98), no
   workspace source found to verify. Web editor untouched per AGENTS.md.
+- Auto-discard instead of auto-save (0.2.78): scene switches (S-box, Enc2 SCENE, MIDI
+  CC22–24, WX `1A`/`1B`) no longer silently save a dirty preset first — unsaved live
+  tweaks are discarded and nothing is written (SCENES-SPEC §3.4 reversed; scene-table
+  changes stay dirty in RAM until SAVE). Reboot-solo entry no longer writes the chain
+  snapshot to the app store; returning reloads the stored preset (legacy snapshot flag
+  cleared once at boot, never applied). Store format unchanged (snapshot entry/API
+  retained in chain_store, now unused by chain.c).
 - Remaining, in order: M0b firmware `entry_pack_id()` (platform owner); device verification of
   the §18 matrix (auto-install when connected per AGENTS.md); optional follow-ups — confirm-on-dirty-load,
   missing-pack parameter restore, Enc2 mapping by identity instead of index.

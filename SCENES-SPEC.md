@@ -7,7 +7,9 @@ chain-lock toast wording (§3.5) updated in 0.2.60; lock widened to
 visibility (§3.6), and dirty scene-switch block (§3.4) in 0.2.62;
 ADD SCENE dirty refusal + immediate switch (§3.6) in 0.2.63;
 dirty-block/toast replaced by silent auto-save on switch (§3.4) in
-0.2.64; DELETE SCENE closes the Scenes screen (§3.6) in 0.2.65.
+0.2.64; DELETE SCENE closes the Scenes screen (§3.6) in 0.2.65;
+auto-save on switch replaced by auto-discard (§3.4) in 0.2.78;
+S-only header label when no optional scene exists (§3.8) in 0.2.79.
 Decision I confirmed by the requester; decisions A–H are implemented as
 assumed below.
 Applies to: rbox95 app storage format v2 (`src/chain_store.c` / `src/chain_store.h`),
@@ -123,35 +125,37 @@ The Encoder-2 Scene action (§3.9) and MIDI scene selection (§3.10)
 MUST use this same activation path: immediate, any-to-any, no
 browse/confirm step.
 
-### 3.4 Switching scenes auto-saves a dirty preset first
+### 3.4 Switching scenes discards unsaved tweaks (no auto-save)
 
 A user-initiated scene switch (S-box click-apply, Encoder-2 **SCENE**,
-MIDI CC22–CC24) **silently saves the preset first when it is dirty**
-(the yellow-dot state: unsaved parameter/enabled edits, scene
-creation/deletion, or other unsaved preset changes) — a forced save to
-the current slot with no overwrite-confirmation and no success toast —
-then applies the target scene via §3.3. No message is shown for the
-save itself. If the save fails (e.g. storage full), the switch is
-aborted with the active scene and live tweaks unchanged (the save
-error toast still shows). This supersedes both the original
-discard-on-switch rule and the later refuse-and-toast rule; there is
-no “SAVE THE PRESET BEFORE SWITCHING SCENES” message any more.
-Absent-scene and no-other-scene attempts stay silent no-ops (and do
-not trigger a save).
+MIDI CC22–CC24) **discards unsaved live tweaks and writes nothing**:
+the target scene is applied via §3.3 (full restore when the live
+values diverge from the active scene), so parameters/enabled edits
+made since the last SAVE are thrown away on switch. Persisting tweaks
+into a scene is SAVE's job alone (§3.7) — press SAVE before switching
+to keep them. This supersedes the 0.2.64 silent auto-save on switch
+(and returns to a discard rule, now without any save flash write);
+there is no “SAVE THE PRESET BEFORE SWITCHING SCENES” message.
+Scene-table changes (creation/deletion) are not tweaks: they live in
+RAM, stay dirty across switches, and are persisted by the next SAVE.
+If the graph commit refuses the switch, it rolls back to the previous
+scene with live tweaks unchanged (tweaks are only discarded once the
+switch applies). Absent-scene and no-other-scene attempts stay silent
+no-ops.
 
-The switch inside ADD SCENE (§3.6) uses this same path: pending
-changes — including the just-created scene — are auto-saved before the
-switch, so creation is persisted at ADD time in the normal case. The
-one exempt internal switch is scene deletion (§3.6: deleting the
+The switch inside ADD SCENE (§3.6) uses this same path, with the new
+scene copied from the live values first: pending tweaks therefore
+become the new scene's RAM content, but nothing is auto-saved —
+creation stays dirty until SAVE. Scene deletion (§3.6: deleting the
 active S2–S5 scene applies S1 directly, discarding that scene's live
-tweaks, with no auto-save; the deletion itself marks the preset dirty
-for the next save/switch). Loading a preset is unaffected and still
+tweaks) likewise writes nothing; the deletion itself marks the preset
+dirty for the next SAVE. Loading a preset is unaffected and still
 discards unsaved changes, as today.
 
 Edits made while a scene is active otherwise behave as edits **to that
-scene**: they mark the preset dirty (§3.7), are written into that
-scene’s stored values on SAVE, and are auto-saved by the next scene
-switch. Once saved, activation uses the §3.3 blind-union path.
+scene**: they mark the preset dirty (§3.7) and are written into that
+scene’s stored values on SAVE. Once saved, activation uses the §3.3
+blind-union path.
 
 ### 3.5 Chain lock while scenes exist
 
@@ -201,12 +205,10 @@ be edited structurally as today.
     open decision C.)
   - On creation the active scene **immediately switches to the new
     scene** and the Scenes screen closes (back to the main page). The
-    switch uses the §3.4 path: any pending changes — including live
-    tweaks copied into the new scene and the creation itself — are
-    silently auto-saved before switching, so the new scene is
-    persisted at ADD time in the normal case (if that save fails, the
-    switch is aborted, the new scene stays present but unsaved, and
-    the main page still opens on the previously active scene).
+    switch uses the §3.4 path: live tweaks were copied into the new
+    scene above, so they survive as its content, but nothing is
+    auto-saved — the new scene (and any other pending changes) stays
+    dirty in RAM until SAVE persists it.
   - If S5 is present the row is disabled (`FULL`); activation MUST NOT
     create a scene (and does not auto-save). See open decision D for
     holes below S5.
@@ -216,11 +218,10 @@ be edited structurally as today.
     screen has just the ADD SCENE row (and turning cannot select a
     second row). S1 can never be deleted.
   - Activation deletes the current scene’s stored/logical values and
-    marks the preset dirty (persisted on SAVE or the next scene
-    switch’s auto-save).
+    marks the preset dirty (persisted on SAVE).
   - Deleting the active scene (S2–S5) immediately makes **S1** the
     active scene (base values applied; this internal fallback is
-    exempt from the §3.4 auto-save) and **closes the Scenes screen**
+    internal switch: no save, tweaks discarded per §3.4) and **closes the Scenes screen**
     (back to the main page).
   - Deleting a scene shrinks the union recomputed at next SAVE: a
     parameter that only the deleted scene had changed drops out.
@@ -255,12 +256,11 @@ be edited structurally as today.
 ### 3.8 Rendering of the S box
 
 - Main value: `S1`…`S5` — the active scene normally, the target scene
-  while browsing.
-- Dots under the value: **one dot per present scene** (S1 always),
-  ascending, centred as a group; the displayed scene’s dot uses the
-  current foreground colour (cyan focused / yellow browsing), the rest
-  use the grid colour. Absent scenes have no dot. (Fixed-five-positions
-  alternative: open decision G.)
+  while browsing. Exception: with no optional scene present, the lone
+  base scene reads just `S` (no digit).
+- No dots: the label is drawn at the maximum size that fits `S1` in
+  the S box (scale 3), vertically centred. (Scene-presence dots under
+  the value were removed in 0.2.90; see decision G.)
 
 ### 3.9 Encoder-2 action: “Scene”
 
@@ -274,8 +274,8 @@ be edited structurally as today.
   the active scene to the next present scene in ascending order
   (S1 → first present optional scene → … → last present scene → S1),
   skipping absent scenes (§3.2), and **applies it immediately** via the
-  §3.3 activation path — no browse/confirm step; a dirty preset is
-  silently auto-saved first (§3.4). Repeated presses cycle through all
+  §3.3 activation path — no browse/confirm step; unsaved tweaks are
+  discarded (§3.4). Repeated presses cycle through all
   present scenes, giving any-to-any switching by repeated presses.
 - If only S1 is present, activation is a no-op (the active scene stays
   S1).
@@ -312,9 +312,9 @@ on; the web-editor SysEx protocol is unchanged.
 | Program Change `v` | Load preset slot `v+1` directly (`v` 0–11 for slots 1–12) if that slot is used; an empty slot shows `EMPTY SLOT` and changes nothing. Loading resets to that preset’s S1 (§3.1) and discards unsaved tweaks. Values ≥ slot count are ignored. |
 
 Scene/preset switches from MIDI use exactly the on-box activation
-paths (§3.3/§3.7), including the §3.4 auto-save before scene switches
-(preset loads still discard unsaved changes) and the §3.5 chain lock
-while scenes exist.
+paths (§3.3/§3.7), including the §3.4 discard-on-switch rule for
+scenes (preset loads likewise discard unsaved changes) and the §3.5
+chain lock while scenes exist.
 
 Settings also shows a read-only **BLE MIDI** row with the best peer
 information the platform exposes (there is no peer-name/address API):
@@ -415,7 +415,7 @@ On preset load, the retained state MUST be expandable to:
 
 Activation (§3.3) writes only union entries from the expanded table; an
 implementation may equivalently keep and restore full-copies internally
-provided the observable behaviour (including §3.4 auto-save
+provided the observable behaviour (including §3.4 discard-on-switch
 semantics) is identical.
 
 ## 6. Compatibility
@@ -460,9 +460,10 @@ Settings state, not scene or preset content.
 3. Union example (§3.3 table): with S2/S3 as defined, switching
    S1→S3→S2→S1→S3 (non-sequential) always lands on the correct absolute
    values; stored S2 contains b at its S1 value and vice versa.
-4. Unsaved tweak in S2, switch to S3: the preset is silently auto-saved
-   (tweak stored in S2, no toast), S3 applies; switching back to S2
-   shows the tweak — and after reload it is still there.
+4. Unsaved tweak in S2, switch to S3: the tweak is discarded (no
+   write), S3 applies; switching back to S2 shows S2's stored values,
+   not the tweak. With SAVE pressed in S2 before switching, the
+   tweak is stored in S2 and survives the switch and a reload.
 5. In S2: ADD tile absent (and unreachable by turning), long-press pedal
    changes nothing but shows the “DELETE ALL SCENES TO EDIT THE CHAIN”
    toast, model/variant edits likewise refuse with that toast;
@@ -471,9 +472,9 @@ Settings state, not scene or preset content.
    parameter changed): clicking + ADD and long-pressing a pedal refuse
    with that toast and change nothing; deleting the last scene lifts
    the lock immediately.
-6. Scenes screen: ADD appends highest+1 copying the current scene,
-   auto-saves (including any pending tweaks and the new scene),
-   immediately switches to it and returns to the main page; ADD at S5
+6. Scenes screen: ADD appends highest+1 copying the current scene
+   (live tweaks included, in RAM only — dirty until SAVE), immediately
+   switches to it and returns to the main page; ADD at S5
    present shows `FULL` and creates nothing; DELETE in S3 removes S3,
    leaves S1 active and returns to the main page; on S1 the Scenes
    screen shows only the ADD SCENE row.
@@ -490,7 +491,7 @@ Settings state, not scene or preset content.
 11. With ENC2 PRESS set to SCENE and scenes S1/S2/S4 present: each
     press (main page) applies the next present scene immediately —
     S1→S2→S4→S1 — with correct absolute values at every step;
-    unsaved tweaks are silently auto-saved first (§3.4), not discarded
+    unsaved tweaks are discarded (§3.4), not saved
     and not refused. The chain stays locked whenever scenes exist,
     including back on S1. With only S1 present, pressing does nothing.
     Existing users’ saved
@@ -530,10 +531,11 @@ E. **Locked editor controls:** TYPE/MODEL/variant focus while S2–S5
    in 0.2.60, updated in 0.2.62). Alternative: skip those rows in
    editor focus.
 F. **Bypass scope:** assumed whole-chain bypass is never scene content
-   and is not restored/changed by scene switches (§3.4 applies to params
-   + enabled only). Confirm.
-G. **S-box dots:** assumed one dot per **present** scene (§3.8).
-   Alternative: five fixed positions with absent scenes dimmed.
+   and is not restored/changed by scene switches (§3.4 discards params
+   + enabled tweaks only). Confirm.
+G. **S-box dots (removed in 0.2.90):** were one dot per **present**
+   scene (§3.8); the S label now uses the whole box at maximum size
+   instead.
 H. **Browse preview vs. apply-on-click:** assumed turning in S-browse
    only changes the displayed target and **click applies**, mirroring
    preset browse (§3.2). Alternative: each turn step applies audibly.

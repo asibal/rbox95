@@ -1,0 +1,12 @@
+{
+  "name": "Micro Gain",
+  "id": "org.tonio.rbox95.fx.gain",
+  "version": "0.2.0",
+  "api": 1,
+  "description": "Lightweight clean gain/level effect meant to be used inside RBOX95 Multi FX Box App for the Resona Box. Based on the stock gain effect example. From -60 dB to +24 dB.",
+  "sources": [
+    "src/dsp.cpp",
+    "src/ui.cpp",
+    "src/main.cpp"
+  ]
+}
