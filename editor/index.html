@@ -41,21 +41,35 @@
     border-radius: inherit; transition: opacity 90ms ease;
     background-image: repeating-linear-gradient(90deg, var(--ctl-line, rgba(255, 255, 255, .16)) 0 2px, transparent 2px 24px); }
   .swipeCtl.stepped .swipeCtl-lines { opacity: 1; }
-  /* Value popup above the bar, centered, shown only while it is being swiped.
-   * Everything scales with --ctl-pop-size so the box grows with the text. */
-  .swipeCtl-pop { position: absolute; left: 50%; bottom: calc(100% + var(--ctl-pop-gap, 15px)); z-index: 5;
-    min-width: 5.2em; padding: .32em .72em; border-radius: .4em;
+  /* Value popup above the bar, shown only while it is being swiped.
+   * Everything scales with --ctl-pop-size so the box grows with the text.
+   * The popup margin is a bottom margin only: the gap between the popup's
+   * bottom edge and the top of the bar, with no top or side margin added.
+   * Width always fills its container (the bar): the popup stays aligned over
+   * the control, cannot clip at the screen edges, and its size/position never
+   * change while the value is moving. (The bar the popup sits in, rather than
+   * the screen width, is the available width.) The arrows are permanent
+   * elements pinned to the left/right edges and toggled by visibility only,
+   * so showing one never shifts the layout. */
+  .swipeCtl-pop { position: absolute; left: 0; bottom: calc(100% + var(--ctl-pop-bottom-margin, 30px)); z-index: 5;
+    box-sizing: border-box; width: 100%; margin: 0;
+    display: flex; align-items: center;
+    padding: .32em .72em; border-radius: .4em;
     background: var(--ctl-pop-bg, #3000e0); color: #fff;
     font-size: var(--ctl-pop-size, 40px); font-weight: 700; line-height: 1.25;
-    text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums;
+    white-space: nowrap; font-variant-numeric: tabular-nums;
     box-shadow: 0 4px 12px rgba(0, 0, 0, .28);
-    pointer-events: none; opacity: 0; transform: translate(-50%, 4px);
+    pointer-events: none; opacity: 0; transform: translateY(4px);
     transition: opacity var(--ctl-pop-fade, 300ms) ease var(--ctl-pop-hold, 200ms),
       transform var(--ctl-pop-fade, 300ms) ease var(--ctl-pop-hold, 200ms); }
+  .swipeCtl-arrow { flex: 0 0 1.25em; text-align: center; visibility: hidden; }
+  .swipeCtl-pop.rising .swipeCtl-arrow--right,
+  .swipeCtl-pop.falling .swipeCtl-arrow--left { visibility: visible; }
+  .swipeCtl-pop-value { flex: 1 1 auto; min-width: 0; text-align: center; }
   /* Appears only once a gesture has actually stepped the value (not on
    * touch-down), then stays for the hold time before fading out. */
   .swipeCtl.stepped .swipeCtl-pop {
-    opacity: 1; transform: translate(-50%, 0);
+    opacity: 1; transform: translateY(0);
     transition-duration: 90ms; transition-delay: 0s; }
   .swipeCtl-readout { position: absolute; inset: 0; display: flex; align-items: center;
     justify-content: space-between; gap: .75rem; padding: 0 .85rem;
@@ -992,9 +1006,9 @@ if (typeof document !== "undefined") {
   const TOUCH_KEY = "rbox95.editor.touch";
   const TOUCH_COOKIE = "rbox95_editor_touch";
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
-  const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 15,
+  const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 30,
     popHold: 200, popFade: 300 };
-  const TOUCH_CFG_VERSION = 3;
+  const TOUCH_CFG_VERSION = 5;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -1030,10 +1044,9 @@ if (typeof document !== "undefined") {
       return;
     }
     if (raw.v !== TOUCH_CFG_VERSION) {
-      /* Cookie from an older build: let the new popup defaults take over. */
-      delete raw.popSize;
-      delete raw.popHold;
-      delete raw.popFade;
+      /* Older cookie: drop the removed invert-swipe key (direction is now
+       * always inverted); all other tuned settings are kept. */
+      delete raw.invertSwipe;
     }
     touchCfgFrom(raw);
     saveTouchCfg();
@@ -1050,7 +1063,7 @@ if (typeof document !== "undefined") {
     root.setProperty("--ctl-height", touchCfg.height + "px");
     root.setProperty("--ctl-pop-bg", touchCfg.popColor);
     root.setProperty("--ctl-pop-size", touchCfg.popSize + "px");
-    root.setProperty("--ctl-pop-gap", touchCfg.popGap + "px");
+    root.setProperty("--ctl-pop-bottom-margin", touchCfg.popGap + "px");
     root.setProperty("--ctl-pop-hold", touchCfg.popHold + "ms");
     root.setProperty("--ctl-pop-fade", touchCfg.popFade + "ms");
   }
@@ -1100,17 +1113,37 @@ if (typeof document !== "undefined") {
       }
     } finally { draining = false; }
   }
-  function paintParam(idx, pidx) {
+  /* Last swipe direction per parameter, for the popup arrow. Kept in a map
+   * so the async write repaint in drainParams does not drop the arrow while
+   * the popup is still up; a non-swipe commit clears it. */
+  const popDirs = new Map();
+  function paintParam(idx, pidx, dir) {
     const row = S.fxParams.get(idx) && S.fxParams.get(idx)[pidx];
     const range = document.getElementById(`pr-${idx}-${pidx}`);
     const read = document.getElementById(`pv-${idx}-${pidx}`);
     const num = document.getElementById(`pn-${idx}-${pidx}`);
     const ctl = document.getElementById(`pc-${idx}-${pidx}`);
     if (!row) return;
+    const key = idx + ":" + pidx;
+    if (dir !== undefined) {
+      if (dir) popDirs.set(key, dir > 0 ? 1 : -1);
+      else popDirs.delete(key);
+    }
+    const popDir = popDirs.get(key) || 0;
     const text = fmtVal(row, row.value) + (row.unit ? " " + row.unit : "");
     if (read) read.textContent = text;
     const pop = document.getElementById(`pp-${idx}-${pidx}`);
-    if (pop) { pop.textContent = text; fitPopup(pop); }
+    if (pop) {
+      /* Arrows are permanent edge elements: only their CSS visibility is
+       * toggled (via rising/falling classes), never added or removed, so
+       * the popup box does not move or resize when direction flips. */
+      pop.classList.toggle("rising", popDir > 0);
+      pop.classList.toggle("falling", popDir < 0);
+      const popValue = pop.querySelector(".swipeCtl-pop-value");
+      if (popValue) popValue.textContent = text;
+      else pop.textContent = text;
+      fitPopup(pop);
+    }
     if (ctl) { ctl.setAttribute("aria-valuenow", String(row.value)); ctl.setAttribute("aria-valuetext", text); }
     if (range && document.activeElement !== range) range.value = toPos(row, row.value);
     if (num && document.activeElement !== num) num.value = fmtVal(row, row.value);
@@ -1119,17 +1152,21 @@ if (typeof document !== "undefined") {
   /* ---- swipe bars: a horizontal drag moves one parameter ----
    * Fixed distance per step (no acceleration). The bar keeps pan-y so the
    * page still scrolls vertically; a vertical gesture cancels the drag. */
-  /* Keep the popup inside its bar: only a value too wide for the bar shrinks
-   * the font, so a big Popup size still shows short values at full size. */
+  /* Keep the popup text inside its bar: only a value too wide for the
+   * (full-width) popup shrinks the font, so a big Popup size still shows
+   * short values at full size. The popup is width:100%, whose scrollWidth
+   * would hide flex overflow, so measure at max-content first. */
   function fitPopup(pop) {
     pop.style.fontSize = "";
     const bar = pop.parentElement;
     if (!bar) return;
     const avail = bar.clientWidth;
     if (avail <= 0) return;
+    pop.style.width = "max-content";
     const natural = pop.scrollWidth;
+    pop.style.width = "";
     if (natural > avail) {
-      pop.style.fontSize = Math.max(9, Math.floor(touchCfg.popSize * avail / natural)) + "px";
+      pop.style.fontSize = Math.max(9, Math.floor(touchCfg.popSize * (avail - 2) / natural)) + "px";
     }
   }
 
@@ -1137,13 +1174,14 @@ if (typeof document !== "undefined") {
   let swipeDrag = null;
   let swipeFadeUntil = 0;
 
-  /* Clamp/snap a new value into the row, paint it and queue the write. */
-  function commitParamValue(fx, pidx, row, v) {
+  /* Clamp/snap a new value into the row, paint it and queue the write.
+   * dir (+1/-1) is passed only for swipe steps, to drive the popup arrow. */
+  function commitParamValue(fx, pidx, row, v, dir) {
     if (row.step > 0) v = snapVal(row, v);
     v = Math.max(row.min, Math.min(row.max, Number(v.toFixed(6))));
     if (v === row.value) return false;
     row.value = v;
-    paintParam(fx, pidx);
+    paintParam(fx, pidx, dir || 0);
     queueParam(fx, pidx);
     return true;
   }
@@ -1169,8 +1207,10 @@ if (typeof document !== "undefined") {
     if (!row) return;
     const dx = e.clientX - d.lastX;
     d.lastX = e.clientX;
-    d.rem += dx;
-    /* Move the tick lines with the finger (same feel as control1.html). */
+    /* Swipe direction is inverted for the value: finger right lowers it,
+     * finger left raises it. The tick lines, however, follow the finger. */
+    const sdx = -dx;
+    d.rem += sdx;
     const lines = d.el.querySelector(".swipeCtl-lines");
     if (lines) {
       d.grid = (d.grid + dx) % 24;
@@ -1180,7 +1220,7 @@ if (typeof document !== "undefined") {
     if (!steps) return;
     d.rem -= steps * touchCfg.speed;
     const v = d.value + steps * paramIncrement(row);
-    if (commitParamValue(d.fx, d.pidx, row, v)) {
+    if (commitParamValue(d.fx, d.pidx, row, v, steps > 0 ? 1 : -1)) {
       d.value = row.value;
       d.changed = true;
       d.el.classList.add("stepped");  /* popup starts here, not on touch-down */
@@ -1198,14 +1238,15 @@ if (typeof document !== "undefined") {
     /* Keep polling from rebuilding the page while the popup is held/fading. */
     swipeFadeUntil = performance.now() + touchCfg.popHold + touchCfg.popFade + 40;
 
-    /* A single tap (no swipe) on an outer quarter nudges the value one step. */
+    /* A single tap (no swipe) on an outer quarter nudges the value one step,
+     * in the same inverted direction swiping toward that side would. */
     if (e.type !== "pointerup") return;
     const travel = Math.hypot(e.clientX - d.startX, e.clientY - d.startY);
     if (d.changed || travel > 10) return;
     const rect = d.el.getBoundingClientRect();
     if (!rect.width) return;
     const frac = (e.clientX - rect.left) / rect.width;
-    const dir = frac <= 0.25 ? -1 : frac >= 0.75 ? 1 : 0;
+    const dir = frac <= 0.25 ? 1 : frac >= 0.75 ? -1 : 0;
     if (!dir) return;
     const row = S.fxParams.get(d.fx) && S.fxParams.get(d.fx)[d.pidx];
     if (row) commitParamValue(d.fx, d.pidx, row, row.value + dir * paramIncrement(row));
@@ -1252,7 +1293,7 @@ if (typeof document !== "undefined") {
         aria-valuetext="${shown}" aria-label="${name}"
         data-act="swipe" data-fx="${idx}" data-p="${pidx}">
         <div class="swipeCtl-lines"></div>
-        <div class="swipeCtl-pop" id="pp-${idx}-${pidx}" aria-hidden="true">${shown}</div>
+        <div class="swipeCtl-pop" id="pp-${idx}-${pidx}" aria-hidden="true"><span class="swipeCtl-arrow swipeCtl-arrow--left" aria-hidden="true">←</span><span class="swipeCtl-pop-value">${shown}</span><span class="swipeCtl-arrow swipeCtl-arrow--right" aria-hidden="true">→</span></div>
         <div class="swipeCtl-readout">
           <span class="swipeCtl-name">${name}</span>
           <span class="swipeCtl-value" id="pv-${idx}-${pidx}">${shown}</span>
@@ -1393,9 +1434,9 @@ if (typeof document !== "undefined") {
         <label>Popup size
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopSize"
             value="${touchCfg.popSize}" data-act="touchcfg" data-key="popSize" aria-label="Value popup font size in pixels"> px</label>
-        <label>Popup margin
+        <label>Popup bottom margin
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopGap"
-            value="${touchCfg.popGap}" data-act="touchcfg" data-key="popGap" aria-label="Gap between the value popup and the control in pixels"> px</label>
+            value="${touchCfg.popGap}" data-act="touchcfg" data-key="popGap" aria-label="Bottom margin between the value popup and the control in pixels"> px</label>
         <label>Popup hold
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopHold"
             value="${touchCfg.popHold}" data-act="touchcfg" data-key="popHold" aria-label="How long the value popup stays visible after swiping, in milliseconds"> ms</label>
@@ -1403,11 +1444,13 @@ if (typeof document !== "undefined") {
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopFade"
             value="${touchCfg.popFade}" data-act="touchcfg" data-key="popFade" aria-label="Value popup fade out duration in milliseconds"> ms</label>
       </div>
-      <p class="hint">Drag a coloured parameter bar left or right to change it: swiping right
-      raises the value, left lowers it, one step per the distance above, with the value shown in
-      the popup above the bar. A single tap on the left quarter steps down, on the right quarter
-      steps up, and the middle half ignores taps. A vertical drag still scrolls the page.
-      Double-tap a bar to reset it to its default. Settings are stored in a cookie.</p>`;
+      <p class="hint">Drag a coloured parameter bar left or right to change it. Swiping is inverted:
+      swipe right to lower the value, swipe left to raise it, one step per the distance above. The
+      popup above the bar shows an arrow at the edge that points the way the value is moving:
+      <code>← 90%</code> while it is falling and <code>90% →</code> while it is rising. A single tap on an outer quarter steps the value the
+      same way swiping toward that side would, and the middle half ignores taps. A vertical drag still
+      scrolls the page. Double-tap a bar to reset it to its default. Settings are stored in a
+      cookie.</p>`;
   }
 
   function render() {
