@@ -46,14 +46,15 @@
   .swipeCtl-pop { position: absolute; left: 50%; bottom: calc(100% + var(--ctl-pop-gap, 15px)); z-index: 5;
     min-width: 5.2em; padding: .32em .72em; border-radius: .4em;
     background: var(--ctl-pop-bg, #3000e0); color: #fff;
-    font-size: var(--ctl-pop-size, 60px); font-weight: 700; line-height: 1.25;
+    font-size: var(--ctl-pop-size, 40px); font-weight: 700; line-height: 1.25;
     text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums;
     box-shadow: 0 4px 12px rgba(0, 0, 0, .28);
     pointer-events: none; opacity: 0; transform: translate(-50%, 4px);
-    transition: opacity var(--ctl-pop-fade, 500ms) ease var(--ctl-pop-hold, 200ms),
-      transform var(--ctl-pop-fade, 500ms) ease var(--ctl-pop-hold, 200ms); }
-  /* Appears quickly, then stays for the hold time before fading out. */
-  .swipeCtl.dragging .swipeCtl-pop {
+    transition: opacity var(--ctl-pop-fade, 300ms) ease var(--ctl-pop-hold, 200ms),
+      transform var(--ctl-pop-fade, 300ms) ease var(--ctl-pop-hold, 200ms); }
+  /* Appears only once a gesture has actually stepped the value (not on
+   * touch-down), then stays for the hold time before fading out. */
+  .swipeCtl.stepped .swipeCtl-pop {
     opacity: 1; transform: translate(-50%, 0);
     transition-duration: 90ms; transition-delay: 0s; }
   .swipeCtl-readout { position: absolute; inset: 0; display: flex; align-items: center;
@@ -991,9 +992,9 @@ if (typeof document !== "undefined") {
   const TOUCH_KEY = "rbox95.editor.touch";
   const TOUCH_COOKIE = "rbox95_editor_touch";
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
-  const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 60, popGap: 15,
-    popHold: 200, popFade: 500 };
-  const TOUCH_CFG_VERSION = 2;
+  const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 15,
+    popHold: 200, popFade: 300 };
+  const TOUCH_CFG_VERSION = 3;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -1156,6 +1157,7 @@ if (typeof document !== "undefined") {
     if (!row) return;
     swipeDrag = { id: e.pointerId, el, fx, pidx, value: row.value, lastX: e.clientX,
       startX: e.clientX, startY: e.clientY, rem: 0, grid: 0, changed: false };
+    el.classList.remove("stepped");
     el.classList.add("dragging");
     try { el.setPointerCapture(e.pointerId); } catch (_) { /* capture is best effort */ }
   });
@@ -1178,7 +1180,11 @@ if (typeof document !== "undefined") {
     if (!steps) return;
     d.rem -= steps * touchCfg.speed;
     const v = d.value + steps * paramIncrement(row);
-    if (commitParamValue(d.fx, d.pidx, row, v)) { d.value = row.value; d.changed = true; }
+    if (commitParamValue(d.fx, d.pidx, row, v)) {
+      d.value = row.value;
+      d.changed = true;
+      d.el.classList.add("stepped");  /* popup starts here, not on touch-down */
+    }
     if (row.value === row.min || row.value === row.max) d.rem = 0; /* nothing banked past an end */
   });
 
@@ -1186,6 +1192,8 @@ if (typeof document !== "undefined") {
     const d = swipeDrag;
     if (!d || e.pointerId !== d.id) return;
     d.el.classList.remove("dragging");
+    /* Dropping `stepped` hides the popup after the hold, then fades it. */
+    d.el.classList.remove("stepped");
     swipeDrag = null;
     /* Keep polling from rebuilding the page while the popup is held/fading. */
     swipeFadeUntil = performance.now() + touchCfg.popHold + touchCfg.popFade + 40;
