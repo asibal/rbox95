@@ -25,17 +25,13 @@ milestone status: `PROGRESS.md`.
 - `src/renderer.c` / `.h` — pixel UI (320×172 RGB565), pedal art in
   `src/generated/box_ui_pedal_assets.inc`. Header has a fourth item, SAVE (`BOX_UI_MAIN_SAVE`);
   the last tile is the dashed `+` ADD tile (`BOX_UI_MAX_EFFECTS` 9 = 8 pedals + ADD).
-- `editor/index.html` — the single-page web editor (plain HTML/JS, Web MIDI over USB or Web
-  Bluetooth BLE-MIDI, `?demo=1` runs a simulated box in-page). It speaks the app-owned SysEx
+- `editor/index.html` — the single-page web editor (plain HTML/JS, Web MIDI over USB,
+  `?demo=1` runs a simulated box in-page). It speaks the app-owned SysEx
   protocol below; edit the two sides together. Device Settings and Global EQ are currently not
   supported in the web editor (commands `11`–`13` remain in the firmware protocol but are unused
-  by the editor UI) — those stay on the Box's Settings page. The `controller/` Creator Lab scaffold is still
-  the untouched CC20/CC21 example — the web editor does not use it. The BLE transport
-  (`BleMidiTransport`/`bleSysExPackets`/`BleMidiDecoder`, duplicated in `web/index.html`)
-  only adds standard BLE-MIDI framing (service `03B80E5A…`, characteristic `7772E5DB…`,
-  20-byte chunks because Web Bluetooth exposes no MTU) around whole SysEx frames; the Box
-  needs no change because `wx_handle` replies on the port the request arrived on. BLE
-  needs a secure context, so phone testing means an HTTPS page (e.g. GitHub Pages).
+  by the editor UI) — those stay on the Box's Settings page. Bluetooth LE is not supported by
+  either web page (`editor/` or `web/`); both connect over USB MIDI only. The `controller/` Creator Lab scaffold is still
+  the untouched CC20/CC21 example — the web editor does not use it.
 
 ## Why App-owned presets
 
@@ -149,9 +145,7 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
 - The handler reuses the UI's own paths (`toggle_effect`, `cg_recreate`, `add_effect_now`,
   `load_slot`, `save_current_preset`, …) in `app_event`, so dirty flags, toasts and rebuild
   rollbacks behave exactly as on the Box. Preview does not simulate MIDI transport, so only the
-  `?demo=1` fake exercises the page off-device; the real chain needs a box (USB recommended —
-  BLE works through the same handler but is slower; replies go back on the port the request
-  arrived on, so no Box-side change was needed for BLE).
+  `?demo=1` fake exercises the page off-device; the real chain needs a box over USB MIDI.
 
 ## Known limits (v1)
 

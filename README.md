@@ -139,10 +139,6 @@ value triggering.
   Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
   of the current one) or delete the active scene — the same rules as on the Box, including
   saving unsaved changes first when switching.
-  In Chrome on Android (or desktop Chrome) you can instead choose **Bluetooth LE** as the
-  connection, enable Bluetooth on the Box, press **Connect** and pick the Box's MIDI device:
-  the page must be served over HTTPS for Bluetooth to be available in the browser. The separate
-  Web Manager page in `web/` offers the same Bluetooth LE choice.
   Add `?demo=1` to the page address to preview it against a simulated Box, no hardware needed.
   For effects the box cannot yet identify, the separate page in `web/` (`web/index.html`,
   also hostable via GitHub Pages — see `web/README.md`) reads an effect's ID from its
