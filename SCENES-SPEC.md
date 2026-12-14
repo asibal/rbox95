@@ -8,7 +8,8 @@ visibility (§3.6), and dirty scene-switch block (§3.4) in 0.2.62;
 ADD SCENE dirty refusal + immediate switch (§3.6) in 0.2.63;
 dirty-block/toast replaced by silent auto-save on switch (§3.4) in
 0.2.64; DELETE SCENE closes the Scenes screen (§3.6) in 0.2.65;
-auto-save on switch replaced by auto-discard (§3.4) in 0.2.78.
+auto-save on switch replaced by auto-discard (§3.4) in 0.2.78;
+S-only header label when no optional scene exists (§3.8) in 0.2.79.
 Decision I confirmed by the requester; decisions A–H are implemented as
 assumed below.
 Applies to: rbox95 app storage format v2 (`src/chain_store.c` / `src/chain_store.h`),
@@ -255,7 +256,8 @@ be edited structurally as today.
 ### 3.8 Rendering of the S box
 
 - Main value: `S1`…`S5` — the active scene normally, the target scene
-  while browsing.
+  while browsing. Exception: with no optional scene present, the lone
+  base scene reads just `S` (no digit).
 - Dots under the value: **one dot per present scene** (S1 always),
   ascending, centred as a group; the displayed scene’s dot uses the
   current foreground colour (cyan focused / yellow browsing), the rest

@@ -478,8 +478,13 @@ static void draw_scene_box(uint16_t *fb, uint8_t scene_index,
              3, (int)BOX_UI_SCENE_BOX_H, browse ? UI_YELLOW : UI_CYAN);
     }
     label[0] = 'S';
-    label[1] = (char)('1' + scene_index);
-    label[2] = '\0';
+    if (scene_index == 0U && present_mask == 0U) {
+        /* No S2-S5 scenes: the lone base scene reads just "S" (§3.8). */
+        label[1] = '\0';
+    } else {
+        label[1] = (char)('1' + scene_index);
+        label[2] = '\0';
+    }
     text_center(fb, cx, (int)BOX_UI_SCENE_BOX_Y + 3, label, fg, 2, 1);
     /* One dot per present scene (S1 always), centred as a group (§3.8). */
     for (i = 0U; i < BOX_UI_SCENE_COUNT; ++i) {

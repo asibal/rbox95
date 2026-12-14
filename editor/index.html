@@ -1408,7 +1408,7 @@ if (typeof document !== "undefined") {
     const active = S.chain.scene || 1;
     const present = no => no === 1 || (mask & (1 << (no - 2))) !== 0;
     const opts = [1, 2, 3, 4, 5].map(no =>
-      `<option value="${no}" ${no === active ? "selected" : ""} ${present(no) ? "" : "disabled"}>S${no}</option>`).join("");
+      `<option value="${no}" ${no === active ? "selected" : ""} ${present(no) ? "" : "disabled"}>${no === 1 && mask === 0 ? "S" : "S" + no}</option>`).join("");
     const full = (mask & 15) === 15;
     return `<h2>Scenes</h2>
       <div class="row">

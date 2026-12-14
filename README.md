@@ -37,7 +37,7 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 - If an effect cannot be added (unrecognized effect ID), use the Web Manager to save the effect ID for that effect.
 
 ## Scenes
-- Create a scene: long press S1 > Add Scene
+- Create a scene: long press the scene box (**S** — shown as just `S` while no S2–S5 scenes exist, then `S1`–`S5`) > Add Scene
 - Delete a scene: long press on S2/S3/S4/S5 > Delete Scene
 - Duplicate a scene: long press on the scene you want to duplicate > Add Scene. The scene will be duplicated.
 - You can use Encoder 2 to switch scenes. Go to Settings > ENC 2 Press > Scene.
@@ -81,7 +81,8 @@ and save the result to one of twelve preset slots.
 The main page shows your chain as pedals, plus the header row: preset, volume, settings and
 **SAVE**. Next to the preset number is a small **S** box that selects a **scene**, handled like
 the preset header: focus it, click it, turn Encoder 1 to choose a scene, click again to apply
-it. Each preset has up to five scenes (**S1**–**S5**): S1 is the preset as saved, and S2–S5 are
+it. It reads just **S** while the preset has no S2–S5 scenes, and shows the scene number
+once they exist. Each preset has up to five scenes (**S1**–**S5**): S1 is the preset as saved, and S2–S5 are
 optional variants with the same effects in the same order but different parameter values and
 on/off states — tweak parameters while a scene is active, then SAVE to store them in that scene.
 While any scene S2–S5 exists — whether one is currently active, or the preset was saved
@@ -218,6 +219,11 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.79
+
+- The scene box on the main page now reads just **S** while a preset has no S2–S5 scenes;
+  it shows the scene number (**S1**–**S5**) as soon as an extra scene exists.
 
 ### 0.2.78
 

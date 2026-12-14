@@ -21,8 +21,9 @@
 #define BOX_UI_MAIN_SAVE 4U
 #define BOX_UI_MAIN_EFFECT0 5U
 /* The second header box beside the preset number: the active scene
- * (S1..S5), behaving like the preset header (focus, click, turn to scroll
- * the target, click to apply). See SCENES-SPEC.md. */
+ * (S1..S5; just "S" while no S2-S5 scene exists), behaving like the preset
+ * header (focus, click, turn to scroll the target, click to apply).
+ * See SCENES-SPEC.md. */
 #define BOX_UI_SCENE_COUNT 5U
 #define BOX_UI_SCENE_BOX_X 121U
 #define BOX_UI_SCENE_BOX_Y 32U
