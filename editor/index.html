@@ -40,7 +40,7 @@
   .swipeCtl-lines { position: absolute; inset: 0; opacity: 0; pointer-events: none;
     border-radius: inherit; transition: opacity 90ms ease;
     background-image: repeating-linear-gradient(90deg, var(--ctl-line, rgba(255, 255, 255, .16)) 0 2px, transparent 2px 24px); }
-  .swipeCtl.dragging .swipeCtl-lines { opacity: 1; }
+  .swipeCtl.stepped .swipeCtl-lines { opacity: 1; }
   /* Value popup above the bar, centered, shown only while it is being swiped.
    * Everything scales with --ctl-pop-size so the box grows with the text. */
   .swipeCtl-pop { position: absolute; left: 50%; bottom: calc(100% + var(--ctl-pop-gap, 15px)); z-index: 5;
