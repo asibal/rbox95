@@ -599,9 +599,9 @@ const FP = (name, unit, min, max, def, step = 0, flags = 0) => ({ name, unit, mi
 const FACTORY_PARAMS = {
   1: v => v ? [FP("Sensitivity", "dB", -60, 60, -40, 1), FP("Release", "ms", 20, 300, 80, 1)]
            : [FP("Threshold", "dB", -100, 0, -60, 1), FP("Release", "ms", 5, 100, 30, 1)],
-  2: () => [FP("Threshold", "dB", -60, 0, -24, 0.5), FP("Ratio", ":1", 1, 20, 4, 0.1),
-           FP("Knee", "dB", 0, 24, 12, 0.5), FP("Attack", "ms", 0, 200, 10, 1),
-           FP("Release", "ms", 0, 1000, 120, 10), FP("Makeup", "dB", -24, 24, 0, 0.5)],
+  2: () => [FP("Threshold", "dB", -60, 0, -24, 0.6), FP("Ratio", ":1", 1, 20, 4, 0.19),
+           FP("Knee", "dB", 0, 24, 12, 0.24), FP("Attack", "ms", 0, 200, 10, 2),
+           FP("Release", "ms", 0, 1000, 120, 10), FP("Makeup", "dB", -24, 24, 0, 0.48)],
   3: () => [FP("Gain", "", 0, 10, 5, 0.1), FP("Bass", "", 0, 10, 5, 0.1), FP("Mid", "", 0, 10, 5, 0.1),
            FP("Treble", "", 0, 10, 5, 0.1), FP("Presence", "", 0, 10, 5, 0.1),
            FP("Bright", "", 0, 1, 0, 1, FLAG.TOGGLE), FP("Level", "dB", -12, 12, 0, 0.5)],
@@ -988,13 +988,136 @@ if (typeof document !== "undefined") {
     if (p.step > 0) v = p.min + Math.round((v - p.min) / p.step) * p.step;
     return Math.max(p.min, Math.min(p.max, Number(v.toFixed(6))));
   };
+  /* CAB cut frequencies as the device formats them: tenths below 100 Hz
+   * (low cut only), whole Hz, and kHz with one decimal from 10 kHz. */
+  function fmtCabHz(p, v) {
+    const hz = Math.round(v);
+    if (p.cabHz === 0 && v < 100) {
+      const t = Math.round(v * 10);
+      return t % 10 === 0 ? `${t / 10} HZ` : `${Math.trunc(t / 10)}.${Math.abs(t % 10)} HZ`;
+    }
+    if (hz >= 10000) {
+      const tk = Math.trunc((hz + 50) / 100);
+      return tk % 10 === 0 ? `${tk / 10} KHZ` : `${Math.trunc(tk / 10)}.${Math.abs(tk % 10)} KHZ`;
+    }
+    return `${hz} HZ`;
+  }
   const decimals = p => {
+    if (typeof p.dec === "number") return p.dec;
     const s = p.step > 0 ? p.step : (p.max - p.min) / 100;
     return s >= 1 ? 0 : s >= 0.1 ? 1 : 2;
   };
-  const fmtVal = (p, v) => (p.flags & FLAG.TOGGLE)
-    ? (v >= (p.min + p.max) / 2 ? "On" : "Off")
-    : Number(v).toFixed(decimals(p)).replace(/^-0(\.0+)?$/, "0");
+  const fmtVal = (p, v) => {
+    if (p.invalid) return String(v); /* unusable pack metadata: show raw */
+    if (p.cabHz !== undefined) return fmtCabHz(p, v);
+    return (p.flags & FLAG.TOGGLE)
+      ? (v >= (p.min + p.max) / 2 ? "On" : "Off")
+      : Number(v).toFixed(decimals(p)).replace(/^-0(\.0+)?$/, "0");
+  };
+
+  /* Factory effects (kind 1) are reported by the Box normalized (min 0,
+   * max 1, no unit, step 0.01, no flags); the device screen converts the
+   * percent to display units with per-engine formulas (build_editor_rows in
+   * src/chain.c). Mirror those formulas here so the editor shows exactly
+   * what the Box shows, and convert back when sending. Rows that already
+   * carry engineering ranges (the demo FakeBox) are left alone.
+   *
+   * RPK packs self-describe engineering metadata and the device displays it
+   * generically, so packs are never converted. If a pack's metadata is
+   * structurally unusable (non-finite values or max <= min), its row is
+   * marked invalid and displayed raw, without an editable range. */
+  function pctOf(norm) {
+    return Math.max(0, Math.min(100, Math.round(norm * 100)));
+  }
+  function factorySpec(engine, variant, i, orig) {
+    const S = (min, max, step, unit, extra) => Object.assign({ min, max, step, unit, flags: 0 }, extra);
+    switch (engine) {
+      case 1: /* GATE */
+        if (variant === 1) return i === 0 ? S(-6, 6, 0.12, "dB") : i === 1 ? S(20, 300, 2.8, "ms") : null;
+        return i === 0 ? S(-100, 0, 1, "dB") : i === 1 ? S(5, 100, 0.95, "ms", { dec: 0 }) : null;
+      case 2: /* COMP */
+        return [
+          S(-60, 0, 0.6, "dB"), S(1, 20, 0.19, ":1"), S(0, 24, 0.24, "dB"),
+          S(0, 200, 2, "ms"), S(0, 1000, 10, "ms"), S(-24, 24, 0.48, "dB"),
+        ][i] || null;
+      case 3: /* RESONA amp: unit/name decide, as on the device */
+        if (orig.unit === "dB") return S(-10, 10, 0.2, "dB");
+        if (orig.name === "LEVEL") return S(0, 100, 1, "");
+        return S(0, 10, 0.1, "");
+      case 4: /* NAM */
+        return i === 0 ? S(-10, 10, 0.2, "dB") : S(0, 10, 0.1, "");
+      case 5: /* CAB */
+        if (i === 0) return S(20, 500, 1, "", { flags: FLAG.LOG, cabHz: 0 });
+        if (i === 1) return S(2000, 20000, 10, "", { flags: FLAG.LOG, cabHz: 1 });
+        if (i === 2) return S(-12, 12, 0.5, "dB");
+        return null;
+      default:
+        return null;
+    }
+  }
+  function factoryFromNorm(engine, variant, i, norm, origUnit, origName) {
+    const p = pctOf(norm);
+    switch (engine) {
+      case 1:
+        if (variant === 1) return i === 0 ? (-60 + Math.trunc(p * 120 / 100)) / 10 : 20 + Math.trunc(p * 280 / 100);
+        return i === 0 ? -100 + p : 5 + Math.trunc(p * 95 / 100);
+      case 2:
+        switch (i) {
+          case 0: return (-600 + p * 6) / 10;
+          case 1: return (10 + Math.trunc(p * 190 / 100)) / 10;
+          case 2: return Math.trunc(p * 240 / 100) / 10;
+          case 3: return p * 2;
+          case 4: return p * 10;
+          case 5: return (-240 + Math.trunc(p * 48 / 10)) / 10;
+          default: return norm;
+        }
+      case 3:
+        if (origUnit === "dB") return (p - 50) * 0.2;
+        if (origName === "LEVEL") return p;
+        return p / 10;
+      case 4:
+        return i === 0 ? (p - 50) * 0.2 : p / 10;
+      case 5: {
+        const n = Math.max(0, Math.min(1, norm));
+        if (i === 0) return 20 * Math.pow(500 / 20, p / 100);
+        if (i === 1) return 2000 * Math.pow(20000 / 2000, p / 100);
+        if (i === 2) return (Math.floor(n * 240 + 0.5) - 120) / 10;
+        return norm;
+      }
+      default:
+        return norm;
+    }
+  }
+  function toDisplayParams(fx, rows) {
+    if (!rows) return rows;
+    if (!fx || fx.kind !== 1) {
+      /* RPK pack: trust its self-described metadata as-is; only a
+       * structurally unusable range falls back to raw display. */
+      rows.forEach((row, i) => {
+        const bad = !Number.isFinite(row.min) || !Number.isFinite(row.max)
+          || !Number.isFinite(row.value) || row.max <= row.min
+          || !Number.isFinite(row.step) || row.step < 0;
+        if (bad) rows[i] = Object.assign({}, row, { invalid: true });
+      });
+      return rows;
+    }
+    rows.forEach((row, i) => {
+      const normalized = row.min === 0 && row.max === 1 && row.step > 0 && row.step < 0.02
+        && !(row.flags & (FLAG.TOGGLE | FLAG.CHOICE));
+      if (!normalized) return;
+      const spec = factorySpec(fx.engine, fx.variant, i, row);
+      if (!spec) return;
+      rows[i] = Object.assign({}, row, {
+        wxNorm: true, wxEngine: fx.engine, wxVariant: fx.variant,
+        wxUnit: row.unit, wxName: row.name,
+        unit: spec.unit, min: spec.min, max: spec.max, step: spec.step,
+        flags: spec.flags, dec: spec.dec, cabHz: spec.cabHz,
+        def: factoryFromNorm(fx.engine, fx.variant, i, row.def, row.unit, row.name),
+        value: factoryFromNorm(fx.engine, fx.variant, i, row.value, row.unit, row.name),
+      });
+    });
+    return rows;
+  }
   const SLIDER = 1000;
   const toPos = (p, v) => p.max <= p.min ? 0
     : Math.round(Math.max(0, Math.min(1, isLog(p)
@@ -1111,9 +1234,22 @@ if (typeof document !== "undefined") {
         const [key, it] = pendingParams.entries().next().value;
         pendingParams.delete(key);
         try {
-          const applied = await S.client.setParam(it.idx, it.pidx, it.value);
+          const before = S.fxParams.get(it.idx) && S.fxParams.get(it.idx)[it.pidx];
+          /* Normalized wire values (factory effects) go back in that domain
+           * (log-inverse for CAB cuts); the reply is converted for display. */
+          const sendValue = before && before.wxNorm
+            ? (isLog(before)
+              ? Math.log(Math.max(it.value, before.min) / before.min) / Math.log(before.max / before.min)
+              : (it.value - before.min) / (before.max - before.min))
+            : it.value;
+          const applied = await S.client.setParam(it.idx, it.pidx, sendValue);
           const row = S.fxParams.get(it.idx) && S.fxParams.get(it.idx)[it.pidx];
-          if (row) { row.value = applied; paintParam(it.idx, it.pidx); }
+          if (row) {
+            row.value = row.wxNorm
+              ? factoryFromNorm(row.wxEngine, row.wxVariant, it.pidx, applied, row.wxUnit, row.wxName)
+              : applied;
+            paintParam(it.idx, it.pidx);
+          }
         } catch (e) {
           toast(e.message || String(e));
           await refreshAll().catch(() => undefined);
@@ -1296,6 +1432,13 @@ if (typeof document !== "undefined") {
   /* ---- rendering ---- */
   function paramHtml(idx, pidx, p) {
     const name = esc(p.name || `Parameter ${pidx + 1}`);
+    if (p.invalid) {
+      /* Unusable metadata (pack reported a broken range): show the raw
+       * value as-is, with no editable range to misinterpret it through. */
+      const raw = esc(String(p.value)) + (p.unit ? " " + esc(p.unit) : "");
+      return `<div class="param"><span class="name">${name}</span>
+        <span class="val" id="pv-${idx}-${pidx}">${raw}</span></div>`;
+    }
     if (p.flags & FLAG.TOGGLE) {
       const on = p.value >= (p.min + p.max) / 2;
       return `<div class="param"><span class="name">${name}</span>
@@ -1495,7 +1638,7 @@ if (typeof document !== "undefined") {
     S.chain = await S.client.getChain();
     S.fxParams = new Map();
     for (let i = 0; i < S.chain.fx.length; i++) {
-      S.fxParams.set(i, await S.client.getFxParams(i));
+      S.fxParams.set(i, toDisplayParams(S.chain.fx[i], await S.client.getFxParams(i)));
       const bank = S.chain.fx[i].kind === 1 ? ENGINE_BANK[S.chain.fx[i].engine] : undefined;
       if (bank != null && !S.models.has(bank)) S.models.set(bank, await S.client.getModels(bank));
     }
@@ -1777,7 +1920,7 @@ if (typeof document !== "undefined") {
         /* Same shape: reflect knob turns on the Box in the sliders (unless focused). */
         for (const x of chain.fx) {
           const idx = chain.fx.indexOf(x);
-          const rows = await S.client.getFxParams(idx);
+          const rows = toDisplayParams(chain.fx[idx], await S.client.getFxParams(idx));
           rows.forEach((r2, pi) => {
             const local = S.fxParams.get(idx) && S.fxParams.get(idx)[pi];
             if (local && local.value !== r2.value
