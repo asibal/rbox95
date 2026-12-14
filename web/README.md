@@ -4,7 +4,9 @@ A minimal page for teaching the box new effect IDs (up to 20, persisted in the
 box's app store): pick the effect's `.rpk` file and the ID (and display name) are
 read from the pack's META section automatically, or type an ID by hand; then pick
 the matching unresolved effect and save. Also Backup/Import of the box's whole app
-storage (all 12 presets, settings and saved IDs) to/from a JSON file. It talks to
+storage (all 12 presets, settings and saved IDs) to/from a JSON file, and Export/Import
+of just the saved effects as a JSON list of `{"name","id"}` pairs in a text box
+(duplicates are skipped; invalid JSON shows an error and imports nothing). It talks to
 rbox95 over USB MIDI using the same
 WX protocol as `editor/index.html`, but with plain controls only. Bluetooth LE is not supported.
 

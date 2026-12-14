@@ -7,8 +7,9 @@
 <style>
   body { font-family: system-ui, sans-serif; margin: 1.5em; max-width: 42em; }
   label { display: block; margin-top: 1em; }
-  input, select, button { font-size: 1em; padding: 0.35em 0.6em; margin-top: 0.25em; }
+  input, select, button, textarea { font-size: 1em; padding: 0.35em 0.6em; margin-top: 0.25em; }
   input[type="text"] { width: 22em; max-width: 90vw; }
+  textarea { display: block; width: 34em; max-width: 90vw; font-family: monospace; }
   li { margin: 0.4em 0; }
   li button { margin-left: 0.8em; }
   #status, #rpkInfo { color: #555; }
@@ -52,6 +53,16 @@ the Box's MIDI device (not its Audio device); this page must be served over HTTP
 
 <h2>Saved Effect IDs</h2>
 <ul id="saved"></ul>
+
+<p><label for="effectIdsJson">Effect IDs (JSON)</label>
+<textarea id="effectIdsJson" rows="10" cols="60" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea></p>
+<p><button id="exportIds" disabled>Export effect IDs (json)</button>
+<button id="importIds" disabled>Import effect IDs (json)</button></p>
+<p style="font-size:.9em;color:#555">Export fills the box with a JSON list of the saved effects, each as a
+<code>{"name","id"}</code> pair — the name is how the box maps the ID to an installed effect.
+Import reads that list back and saves any entries that are not already saved (duplicates are skipped);
+a plain ID string is also accepted and saved with the ID itself as its name.
+If the JSON is invalid, nothing is imported.</p>
 
 <hr>
 
@@ -404,6 +415,8 @@ function resetConnection(msg) {
   $("refresh").disabled = true;
   $("backup").disabled = true;
   $("import").disabled = true;
+  $("exportIds").disabled = true;
+  $("importIds").disabled = true;
   setStatus(msg);
 }
 
@@ -481,6 +494,8 @@ async function connect() {
   $("refresh").disabled = false;
   $("backup").disabled = false;
   $("import").disabled = !$("importFile").files.length;
+  $("exportIds").disabled = false;
+  $("importIds").disabled = false;
   setStatus("Connected to rbox95 " + hello.version + (demo ? " (demo)" : " via " + transportLabel));
   await refresh();
 }
@@ -539,6 +554,97 @@ $("rpkFile").addEventListener("change", async () => {
     $("rpkInfo").textContent = "Could not read that file: " + e.message + ".";
   }
 });
+
+/* ---- export / import saved effect IDs as JSON ---- */
+/* Exported format: a JSON list of {"name": "...", "id": "..."} objects, e.g.
+ * [{"name": "digital delay", "id": "org.example.delay"}]. The box stores
+ * the list as name -> ID pairs and resolves an installed effect by matching
+ * the stored name against the effect's display name (fallback_pack_id), so
+ * the name must travel with the ID. Import also accepts plain ID strings
+ * for convenience: such an entry is saved under the ID itself (truncated
+ * to the box's 23-character name limit) as its name, which only matches a
+ * pack whose own name is that ID. The whole list is parsed and validated
+ * before anything is saved: any problem shows an error and nothing is
+ * imported. Entries already saved (or repeated in the list) are skipped as
+ * duplicates. */
+function parseEffectIdsJson(text) {
+  let parsed;
+  try { parsed = JSON.parse(text); }
+  catch { throw new Error("that is not valid JSON"); }
+  if (!Array.isArray(parsed)) throw new Error("expected a JSON list of effect IDs");
+  return parsed.map((entry, i) => {
+    const where = "entry " + (i + 1);
+    let name = null, id = null;
+    if (typeof entry === "string") {
+      id = entry.trim();
+    } else if (entry && typeof entry === "object" && !Array.isArray(entry) &&
+               typeof entry.id === "string") {
+      id = entry.id.trim();
+      if (entry.name !== undefined) {
+        if (typeof entry.name !== "string") throw new Error(where + " has a name that is not a string");
+        name = entry.name.trim();
+      }
+    } else {
+      throw new Error(where + " is not an effect ID or a {\"name\", \"id\"} object");
+    }
+    /* Same validity rule the box applies to saved IDs (catalog_id_valid). */
+    if (id.length < 3 || id.length > 60 || !id.includes(".") || id.startsWith(".") ||
+        id.endsWith(".") || id.includes("..") || !/^[A-Za-z0-9._-]+$/.test(id)) {
+      throw new Error(where + " ('" + id + "') is not a valid effect ID");
+    }
+    if (!name) name = id.slice(0, 23);
+    if (!name || name.length > 23 || !/^[\x20-\x7e]+$/.test(name)) {
+      throw new Error(where + " has a name the box cannot save (23 printable characters max)");
+    }
+    return { name, id };
+  });
+}
+$("exportIds").onclick = async () => {
+  if (!client) { setStatus("Connect to the box first."); return; }
+  try {
+    const cat = await client.getCatalog();
+    $("effectIdsJson").value = JSON.stringify(cat.map(e => ({ name: e.name, id: e.id })), null, 2);
+    setStatus("Exported " + cat.length + " effect ID(s) as JSON.");
+  } catch (e) { setStatus("Error: " + e.message); }
+};
+$("importIds").onclick = async () => {
+  if (!client) { setStatus("Connect to the box first."); return; }
+  let entries;
+  try { entries = parseEffectIdsJson($("effectIdsJson").value); }
+  catch (e) {
+    const msg = "Could not import effect IDs: " + e.message + ". Nothing was imported.";
+    setStatus("Error: " + e.message + " — nothing imported.");
+    alert(msg);
+    return;
+  }
+  if (!entries.length) {
+    const msg = "Could not import effect IDs: the JSON list is empty. Nothing was imported.";
+    setStatus("Error: the JSON list is empty — nothing imported.");
+    alert(msg);
+    return;
+  }
+  try {
+    const cat = await client.getCatalog();
+    const seenIds = new Set(cat.map(e => e.id.toLowerCase()));
+    const seenNames = new Set(cat.map(e => e.name.toLowerCase()));
+    const fresh = [];
+    let skipped = 0;
+    for (const e of entries) {
+      const idKey = e.id.toLowerCase(), nameKey = e.name.toLowerCase();
+      if (seenIds.has(idKey) || seenNames.has(nameKey)) { skipped++; continue; }
+      seenIds.add(idKey); seenNames.add(nameKey); fresh.push(e);
+    }
+    if (cat.length + fresh.length > 20) {
+      setStatus("Error: importing " + fresh.length + " new ID(s) would exceed the box's limit of 20 saved IDs (it already has " + cat.length + ") — nothing imported.");
+      return;
+    }
+    for (const e of fresh) await client.addCatalog(e.name, e.id);
+    await refresh();
+    setStatus(fresh.length
+      ? "Imported " + fresh.length + " effect ID(s)." + (skipped ? " " + skipped + " duplicate(s) skipped." : "")
+      : "Nothing new to import — " + skipped + " duplicate(s) skipped.");
+  } catch (e) { setStatus("Error: " + e.message); }
+};
 
 /* ---- backup / restore (whole app_store, hex-paged over WX) ---- */
 function download(name, text) {

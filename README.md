@@ -53,6 +53,11 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 - Go to the [RBOX95 Web Manager](https://asibal.github.io/rbox95/web/), connect your device, select the installed effect, upload the effect RPK file, click Save.
 - You can now add the new effect to your chain.
 - The Web Manager can also backup/restore your data.
+- In the Web Manager, **Export effect IDs (json)** copies your saved effects into a text box as
+  a JSON list of `{"name","id"}` pairs (the effect name is what maps the ID to the installed
+  effect), and **Import effect IDs (json)** saves the entries in that box back onto the box
+  (entries that are already saved are skipped; if the JSON is invalid, an error is shown and
+  nothing is imported) — handy for moving your saved IDs to another Box.
 
 ## CPU/DSP/memory limit
 If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). 
@@ -219,6 +224,23 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.82
+
+- In the Web Manager, an invalid Effect IDs JSON on Import now shows the error in an alert box
+  (and still imports nothing).
+
+### 0.2.81
+
+- Web Manager **Export effect IDs (json)** now writes `{"name","id"}` pairs instead of bare ID
+  strings, so an imported list keeps the effect names the box uses to map each ID to an
+  installed effect.
+
+### 0.2.80
+
+- The Web Manager gained **Export effect IDs (json)** and **Import effect IDs (json)** buttons
+  with a text box: export your saved effect IDs as a JSON list, or paste such a list to save
+  those IDs on the box (duplicates are skipped; invalid JSON shows an error and imports nothing).
 
 ### 0.2.79
 
