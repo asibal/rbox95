@@ -484,7 +484,8 @@ class FakeBox {
     this.scene = 1;
     this.scenePresent = [false, false, false, false]; /* S2..S5 */
     this.sceneData = {}; /* scene no -> {enabled:[], values:[[...]]} */
-    this.baseData = null; /* S1's logical values, captured on switch/save */
+    this.baseData = null; /* S1's logical values, captured on save/load */
+    this.tablesDirty = false; /* scene tables diverge from the stored preset */
   }
   /* Add catalog: the five factory engines first (state 3 = already in chain),
    * then the installed packs. Mirrors g_packs in chain.c. */
@@ -506,6 +507,7 @@ class FakeBox {
     this.sceneData = o.sceneData || {};
     this.baseData = o.baseData || null;
     this.scene = 1; /* loading a preset activates S1 */
+    this.tablesDirty = false;
     if (this.baseData) this.restoreValues(1);
     else this.baseData = this.captureValues();
   }
@@ -684,6 +686,7 @@ class FakeBox {
             this.scene = 1;
             this.scenePresent = [false, false, false, false];
             this.sceneData = {};
+            this.tablesDirty = false;
             this.baseData = this.captureValues();
           }
           this.slot = slot;
@@ -704,6 +707,7 @@ class FakeBox {
           if (!this.presets[slot].name) this.presets[slot].name = `PATCH ${slot + 1}`;
           this.presets[slot].snap = this.snapshot();
           this.dirty = false;
+          this.tablesDirty = false;
           w.u8(this.slot); w.u8(0);
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -712,10 +716,12 @@ class FakeBox {
           if (no < 1 || no > 5 || (no > 1 && !this.scenePresent[no - 2])) {
             return this.reply(cmd, seq, ST.ARG, null);
           }
-          this.captureScene(this.scene); /* switch auto-saves the scene being left */
+          /* No capture and no save on switch: unsaved live tweaks are
+           * discarded, exactly as on the Box (§3.4). Scene-table
+           * changes stay dirty in RAM until SAVE. */
           this.restoreValues(no);
           this.scene = no;
-          this.dirty = false;
+          this.dirty = this.tablesDirty || !this.presets[this.slot].used;
           w.u8(this.scene); w.u8(this.sceneMask()); w.u8(no);
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -726,11 +732,11 @@ class FakeBox {
             w.u8(this.scene); w.u8(this.sceneMask()); w.u8(0);
             return this.reply(cmd, seq, ST.FAILED, w);
           }
-          this.captureScene(this.scene);
-          this.sceneData[next] = this.captureValues(); /* copy of the current scene */
+          this.sceneData[next] = this.captureValues(); /* copy of the live values */
           this.scenePresent[next - 2] = true;
           this.scene = next;
-          this.dirty = false; /* creation auto-saves on the switch */
+          this.dirty = true; /* creation is unsaved until SAVE (no auto-save) */
+          this.tablesDirty = true;
           w.u8(this.scene); w.u8(this.sceneMask()); w.u8(next);
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -744,7 +750,8 @@ class FakeBox {
           this.scenePresent[no - 2] = false;
           this.scene = 1;
           this.restoreValues(1); /* the deleted scene's live tweaks go with it */
-          this.dirty = true; /* persisted on the next save or scene switch */
+          this.dirty = true; /* persisted on the next SAVE */
+          this.tablesDirty = true;
           w.u8(this.scene); w.u8(this.sceneMask()); w.u8(no);
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -1410,7 +1417,7 @@ if (typeof document !== "undefined") {
         <button data-act="deletescene" ${supported && active > 1 ? "" : "disabled"}>Delete Scene</button>
       </div>
       ${supported
-        ? `<p class="hint">Choosing a scene switches on the Box (unsaved changes are saved first).
+        ? `<p class="hint">Choosing a scene switches on the Box (unsaved changes are discarded — Save first to keep them).
            Add Scene copies the current scene as the next scene and switches to it; Delete Scene
            deletes the active scene and returns to S1. Scenes are stored with the preset on Save,
            and while any scene exists the chain structure is locked.</p>`
@@ -1624,7 +1631,7 @@ if (typeof document !== "undefined") {
       act2(() => S.client.addScene());
     } else if (act === "deletescene") {
       const no = S.chain ? S.chain.scene : 1;
-      if (no > 1 && confirm(`Delete scene S${no}? The Box switches back to S1. Save the preset (or switch scene) to keep the deletion.`)) {
+      if (no > 1 && confirm(`Delete scene S${no}? The Box switches back to S1. Save the preset to keep the deletion.`)) {
         act2(() => S.client.deleteScene());
       }
     }

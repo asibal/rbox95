@@ -93,9 +93,9 @@ the **+ ADD** tile is also hidden while S2–S5 is active). Trying to edit the c
 the main page; **DELETE SCENE** (shown only while S2–S5 is active) deletes the current scene,
 switches back to S1 and returns to the main page.
 In Settings, **ENC2 PRESS** can be set to **SCENE** so each Encoder 2 press steps straight to
-the next scene. Switching scenes with unsaved changes (yellow dot) saves the preset first,
-automatically and silently, then switches — no need to press **SAVE** beforehand; scenes
-are stored with the preset and also saved with **SAVE**.
+the next scene. Switching scenes discards unsaved changes (yellow dot) — press **SAVE**
+before switching to store your tweaks in the scene you're leaving; scenes are stored with
+the preset and saved with **SAVE**.
 Over MIDI (honouring the **MIDI CHANNEL** setting, 0 = OMNI): **CC20**/**CC21** step the preset
 up/down, **CC22**/**CC23** step to the next/previous scene, **CC24** with value 0–4 selects
 S1–S5 directly, and **Program Change** 0–11 jumps straight to preset slots 1–12 — all with any
@@ -159,8 +159,8 @@ runs in its editor (long-press Encoder 1 to go back). An RPK effect — for exam
 **Tuner** RPK (`org.example.tuner1`), which needs to be installed — instead reboots the
 Box into that effect alone, exactly as on the factory screen: the effect shows its own
 screen and both encoders belong to it. Long-press Encoder 1 to reboot back into RBOX95;
-your chain is restored from a snapshot taken when you left (unsaved scene tweaks revert
-to S1). USB OUT and MUTE MODE do not apply while a solo effect is running. Settings also
+your saved preset reloads as it stands — unsaved changes made before going solo are
+discarded, so press **SAVE** first if you want to keep them. USB OUT and MUTE MODE do not apply while a solo effect is running. Settings also
 holds **RELOAD EFFECTS**
 (recreates every effect with its current settings — use this if an effect has been disabled by
 CPU overload, the red marker on its tile) and **RESTART DEVICE** (click twice to confirm); these
@@ -203,7 +203,7 @@ no peer identity, and typical BLE MIDI devices do not answer identity inquiries)
 | Encoder 2 long-press on a parameter | Map Encoder 2 to that parameter; long-press again to unmap |
 | Solo effect editor (factory engine): Encoder 1 long-press | Back to Settings; the effect chain reloads as it was |
 | Solo effect screen (RPK): both encoders | Belong to the effect (its own screen) |
-| Solo effect screen (RPK): Encoder 1 long-press | Reboot back to RBOX95; the chain is restored from its snapshot |
+| Solo effect screen (RPK): Encoder 1 long-press | Reboot back to RBOX95; the saved preset reloads (unsaved changes are discarded) |
 
 To free up the chain, turn effects off from their editor (**STATE**). Bypass (Encoder 2 action)
 plays the guitar dry around the whole chain.
@@ -218,6 +218,13 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.78
+
+- Switching scenes no longer saves the preset automatically: unsaved tweaks are discarded
+  on a scene switch (press **SAVE** first to keep them), and entering an RPK solo effect
+  no longer snapshots the live chain — returning reloads the saved preset. Fewer writes
+  to storage for the same playing.
 
 ### 0.2.77
 

@@ -148,7 +148,7 @@ static bool g_mute_wet;
  * settings record so the mode survives the reboot into it and back. */
 static bool g_solo_cfg_active;
 static uint32_t g_solo_cfg_entry;
-static bool g_solo_cfg_has_snapshot;
+static bool g_solo_cfg_has_snapshot; /* legacy: only ever cleared now (see init) */
 static bool g_solo_mode; /* running after reboot, preset-chain solo */
 static bool g_solo_active; /* a factory-engine solo is running (editor page) */
 static bool g_solo_saved_dirty; /* preset-dirty flag snapshot for solo restore */
@@ -1348,9 +1348,6 @@ static bool apply_scene_values(uint8_t no, bool full)
     return true;
 }
 
-/* Auto-save used before a user scene switch (§3.4); defined below. */
-static int save_current_preset(bool force, bool quiet);
-
 static void apply_scene_internal(uint8_t no)
 {
     bool full;
@@ -1401,18 +1398,16 @@ static void apply_scene_internal(uint8_t no)
     g_dirty = true;
 }
 
-/* User-initiated scene switch (§3.4): a dirty preset is silently
- * saved first (forced overwrite of the current slot, no toast on
- * success), then the switch applies. A failed save aborts the switch
- * with the active scene and live tweaks unchanged. */
+/* User-initiated scene switch (§3.4): unsaved live tweaks are
+ * discarded (apply_scene_internal full-restores the target scene when
+ * the live values diverge from the active scene) and nothing is
+ * written to flash — persisting tweaks is SAVE's job alone. Unsaved
+ * scene-table changes stay dirty in RAM until SAVE. A refused graph
+ * commit rolls back to the previous scene/tweaks inside
+ * apply_scene_internal. */
 static void apply_scene(uint8_t no)
 {
     if (!scene_is_present(no)) {
-        return;
-    }
-    if (g_preset_dirty && save_current_preset(true, true) != 0) {
-        g_scene_target = g_scene_index;
-        g_dirty = true;
         return;
     }
     apply_scene_internal(no);
@@ -2265,9 +2260,10 @@ static void reload_all_effects(void)
  * only offers for preset-chain packs — and preset edits are refused while
  * this App owns the graph — so an RPK solo reboots into a preset-chain
  * mode (solo_mode_begin below) where the pack plays as the preset and
- * draws its own screen; Encoder 1 long-press reboots back, restoring the
- * chain from the snapshot saved in the app store. Nothing here costs CPU
- * or memory until invoked. */
+ * draws its own screen; Encoder 1 long-press reboots back and reloads
+ * the stored preset — no chain snapshot is taken, so unsaved tweaks
+ * are discarded across a reboot-solo (SAVE beforehand to keep them).
+ * Nothing here costs CPU or memory until invoked. */
 
 static bool g_picker_solo; /* the picker was opened from Settings > SOLO EFFECT */
 static fx_t g_solo_saved[CG_MAX_FX];
@@ -2372,17 +2368,19 @@ static void solo_exit(void)
 
 /* ---- reboot-solo (RPK packs: their own screen, factory-style) -------------------
  *
- * Entering: snapshot the live chain into the app store, set the persisted
- * solo flag/entry, reboot. app_init then sees the flag and runs
- * solo_mode_begin instead of taking the graph: it makes the picked pack
- * the playing preset with a program_edit job (refused while an App owns
- * the graph, which is why the edit happens here, after the reboot) and
- * the pack draws its own screen. Exiting (Encoder 1 long-press) clears
- * the flag and reboots; the normal init applies the snapshot once. */
+ * Entering: set the persisted solo flag/entry, reboot. app_init then
+ * sees the flag and runs solo_mode_begin instead of taking the graph:
+ * it makes the picked pack the playing preset with a program_edit job
+ * (refused while an App owns the graph, which is why the edit happens
+ * here, after the reboot) and the pack draws its own screen. Exiting
+ * (Encoder 1 long-press) clears the flag and reboots; the normal init
+ * reloads the stored preset (unsaved tweaks discarded — unlike the
+ * in-app solo above, nothing preserves the live chain across the
+ * reboots, and no snapshot is written to flash). */
 
 /* App-store writes are stepped across timer events (see chain_store.c),
  * so a reboot requested right after saving must wait until the queue
- * drains or the just-written snapshot/settings are lost. */
+ * drains or the just-written settings are lost. */
 static bool g_reboot_after_store;
 
 static void reboot_when_store_idle(void)
@@ -2403,38 +2401,16 @@ static void solo_reboot_exit(void)
 
 static void solo_reboot_enter(const pack_item_t *it)
 {
-    static cs_slot_t snap;
-    int rc;
-
-    slot_from_chain(&snap, g_preset_slot >= 0 ? g_preset_slot : 0);
-    if (g_scene_index != 1U) {
-        /* Return lands on S1 (apply_slot always activates S1): snapshot
-         * the retained S1 base, not the live scene values, so unsaved
-         * scene tweaks revert instead of silently becoming the new S1. */
-        for (uint8_t e = 0U; e < snap.count && e < g_base_count; ++e) {
-            snap.fx[e].enabled = g_base_enabled[e];
-            for (uint32_t p = 0U; p < snap.fx[e].param_count &&
-                                 p < CG_MAX_PARAMS; ++p) {
-                snap.fx[e].q[p] = g_base_q[e][p];
-            }
-        }
-    }
-    /* Carry the scenes along: without them apply_slot would drop S2-S5
-     * from RAM and the next SAVE would erase them from the slot. */
-    memcpy(snap.scene_present, g_scene_present, sizeof(snap.scene_present));
-    memcpy(snap.scene_enabled, g_scene_enabled, sizeof(snap.scene_enabled));
-    memcpy(snap.scene_q, g_scene_q, sizeof(snap.scene_q));
-    rc = cs_save_snapshot(&snap);
-    g_solo_cfg_has_snapshot = rc == RESONA_OK;
-    if (rc != RESONA_OK) {
-        P->log("solo: snapshot failed, chain will reload from its slot");
-    }
+    /* No snapshot: returning from the reboot-solo reloads the stored
+     * preset and discards whatever was unsaved at entry. Only the
+     * persisted solo flag/entry (settings) is written. */
+    g_solo_cfg_has_snapshot = false;
     g_solo_cfg_active = true;
     g_solo_cfg_entry = it->entry;
     store_save_settings();
     P->log("solo: rebooting into pack");
-    /* The snapshot + settings writes above are queued; rebooting now
-     * would lose them, so TIMER_STORE drains the queue first. */
+    /* The settings write above is queued; rebooting now would lose
+     * it, so TIMER_STORE drains the queue first. */
     reboot_when_store_idle(); /* does not return on the device once idle */
 }
 
@@ -2638,9 +2614,9 @@ static void move_scenes_selection(int delta)
 
 /* Append a copy of the current scene (live values) as the new last
  * scene, switch straight to it and return to the main page (§3.6).
- * The switch goes through apply_scene(), whose auto-save (§3.4)
- * silently persists any pending changes — including the new scene —
- * before switching. */
+ * The switch goes through apply_scene() (§3.4): no auto-save — the
+ * copy carries the live tweaks into the new scene in RAM, and the
+ * creation stays dirty (g_tables_dirty) until SAVE persists it. */
 static void add_scene_now(void)
 {
     static char label[24];
@@ -4118,18 +4094,10 @@ static int app_init(void *state, const resona_platform *platform)
             loaded = true;
         }
         if (g_solo_cfg_has_snapshot) {
-            /* Returning from a reboot-solo: the snapshot taken on entry
-             * overrides the slot so unsaved tweaks survive the reboot.
-             * One-shot: consumed here. */
-            static cs_slot_t snap;
-
-            if (cs_load_snapshot(&snap) && apply_slot(&snap, active)) {
-                loaded = true;
-                /* The snapshot may carry unsaved tweaks the stored slot
-                 * does not: mark dirty so SAVE confirms before it
-                 * overwrites that slot. */
-                g_preset_dirty = true;
-            }
+            /* Legacy flag from a build that snapshotted the chain before a
+             * reboot-solo: auto-discard policy — the snapshot is never
+             * applied now; clear the flag once so it is not persisted
+             * again. The stored slot loaded above stands. */
             g_solo_cfg_has_snapshot = false;
             store_save_settings();
         }
@@ -4964,9 +4932,9 @@ static void wx_handle(const resona_app_event *ev)
         } else {
             aux = (uint8_t)no;
             scene_cancel_pending();
-            apply_scene((uint8_t)no); /* auto-saves a dirty preset first (§3.4) */
+            apply_scene((uint8_t)no); /* discards unsaved tweaks, no write (§3.4) */
             if (g_scene_index != (uint8_t)no) {
-                status = WX_ST_FAILED; /* auto-save failed, or the switch rolled back */
+                status = WX_ST_FAILED; /* the switch rolled back (graph refused) */
             }
         }
         wx_put_u8(&out, g_scene_index);
@@ -4985,7 +4953,7 @@ static void wx_handle(const resona_app_event *ev)
         } else {
             aux = next;
             scene_cancel_pending();
-            add_scene_now(); /* copies the live scene, auto-saves, switches to it */
+            add_scene_now(); /* copies the live scene, switches to it (no write) */
         }
         wx_put_u8(&out, g_scene_index);
         wx_put_u8(&out, scene_present_mask());

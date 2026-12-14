@@ -53,6 +53,9 @@ These paths are specific to this Mac — quote them in shell commands, as they c
 - `build/` is output; never edit it.
 - The standalone web page in `web/` (`web/index.html`, hosted via GitHub Pages) is
   referred to as the **Web Manager**.
+- Keep the **web editor** (`editor/`) in sync automatically: when a Box-side change affects
+  behavior or protocol the editor mirrors (including its `?demo=1` fake), update `editor/`
+  in the same change without waiting to be asked.
 
 ## The loop
 
@@ -106,9 +109,6 @@ Write it for players, not developers; developer notes go in `DEVELOPING.md`.
 
 ## Do not
 
-- Do not update the **web editor** (`editor/`) unless the user explicitly asks for an editor
-  change. Leave it untouched even if a Box-side change seems to need a matching editor change;
-  flag the mismatch in your summary instead.
 - Edit cached/bundled SDK files or `docs/resona/`. Use an explicit `resona-lab sdk sync .` to update this project; other projects keep their pins.
 - Commit `build/`.
 - Clear a box's data unless the user asks. Installing the latest build on a connected box is

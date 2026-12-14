@@ -114,9 +114,10 @@ bool cs_load_settings(cs_settings_t *out);
 int cs_save_settings(const cs_settings_t *in);
 bool cs_load_slot(int slot, cs_slot_t *out);
 int cs_save_slot(int slot, const cs_slot_t *in);
-/* The solo snapshot: a slot-format record (no scenes section) saved before
- * a reboot-solo launch and applied once on return, so the live chain
- * survives the reboot. Lives in its own directory entry. */
+/* The solo snapshot: a slot-format record in its own directory entry.
+ * Retained for on-flash compatibility with stores written by older
+ * builds; chain.c no longer saves or loads it (reboot-solo reloads the
+ * stored preset — auto-discard, 0.2.78). */
 bool cs_load_snapshot(cs_slot_t *out);
 int cs_save_snapshot(const cs_slot_t *in);
 /* Returns the number of entries loaded (0 = none stored/invalid). */

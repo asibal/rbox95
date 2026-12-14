@@ -136,7 +136,7 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   bypass, `11` settings + Global EQ read, `12` set setting (volume/input gain/loopback/BT/USB
   volume/MIDI channel/USB-out split), `13` set Global EQ (persist 0 while dragging, 1 on release;
   `11`–`13` are not used by the web editor UI — Device Settings/Global EQ are Box-page only),
-  `1A` switch scene (arg scene 1–5; auto-save-then-apply path), `1B` add scene (append-copy of
+  `1A` switch scene (arg scene 1–5; discards unsaved tweaks, writes nothing), `1B` add scene (append-copy of
   the current scene, switches to it), `1C` delete the active scene (falls back to S1). `02`
   ends with two trailing bytes — active scene and present-scene mask (bit0=S2..bit3=S5) —
   absent on older builds, which the editor detects to disable its scene controls. Scene
