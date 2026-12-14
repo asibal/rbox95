@@ -32,26 +32,30 @@
   /* Parameter bars: swipe left/right to change, label left, value right. */
   .param.ctl { display: block; margin: .35rem 0; }
   .swipeCtl { position: relative; height: var(--ctl-height, 64px); border-radius: 8px;
-    background: var(--ctl-color, #000); color: #fff;
+    background: var(--ctl-color, #333); color: #fff;
     touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent; outline: none; }
-  .swipeCtl.dragging { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .16); }
+  .swipeCtl.dragging { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .18); }
   .swipeCtl:focus-visible { box-shadow: 0 0 0 2px #e8a800; }
   .swipeCtl-lines { position: absolute; inset: 0; opacity: 0; pointer-events: none;
     border-radius: inherit; transition: opacity 90ms ease;
-    background-image: repeating-linear-gradient(90deg, var(--ctl-line, #3a3a3a) 0 2px, transparent 2px 24px); }
+    background-image: repeating-linear-gradient(90deg, var(--ctl-line, rgba(255, 255, 255, .16)) 0 2px, transparent 2px 24px); }
   .swipeCtl.dragging .swipeCtl-lines { opacity: 1; }
   /* Value popup above the bar, centered, shown only while it is being swiped.
    * Everything scales with --ctl-pop-size so the box grows with the text. */
-  .swipeCtl-pop { position: absolute; left: 50%; bottom: calc(100% + 6px); z-index: 5;
+  .swipeCtl-pop { position: absolute; left: 50%; bottom: calc(100% + var(--ctl-pop-gap, 15px)); z-index: 5;
     min-width: 5.2em; padding: .32em .72em; border-radius: .4em;
     background: var(--ctl-pop-bg, #3000e0); color: #fff;
-    font-size: var(--ctl-pop-size, 15px); font-weight: 700; line-height: 1.25;
+    font-size: var(--ctl-pop-size, 60px); font-weight: 700; line-height: 1.25;
     text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums;
     box-shadow: 0 4px 12px rgba(0, 0, 0, .28);
     pointer-events: none; opacity: 0; transform: translate(-50%, 4px);
-    transition: opacity 90ms ease, transform 90ms ease; }
-  .swipeCtl.dragging .swipeCtl-pop { opacity: 1; transform: translate(-50%, 0); }
+    transition: opacity var(--ctl-pop-fade, 500ms) ease var(--ctl-pop-hold, 200ms),
+      transform var(--ctl-pop-fade, 500ms) ease var(--ctl-pop-hold, 200ms); }
+  /* Appears quickly, then stays for the hold time before fading out. */
+  .swipeCtl.dragging .swipeCtl-pop {
+    opacity: 1; transform: translate(-50%, 0);
+    transition-duration: 90ms; transition-delay: 0s; }
   .swipeCtl-readout { position: absolute; inset: 0; display: flex; align-items: center;
     justify-content: space-between; gap: .75rem; padding: 0 .85rem;
     font-size: .95rem; font-weight: 600; pointer-events: none; }
@@ -982,10 +986,14 @@ if (typeof document !== "undefined") {
   const signed = v => (v >= 0 ? "+" : "") + v;
 
   /* ---- touch control settings (swipe speed, bar height, value popup) ----
-   * Shared by every parameter bar; kept in localStorage so the phone keeps
-   * the feel it was tuned to. */
+   * Shared by every parameter bar. Stored in a cookie so the phone keeps the
+   * feel it was tuned to; old localStorage values are migrated on first load. */
   const TOUCH_KEY = "rbox95.editor.touch";
-  const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 15 };
+  const TOUCH_COOKIE = "rbox95_editor_touch";
+  const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+  const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 60, popGap: 15,
+    popHold: 200, popFade: 500 };
+  const TOUCH_CFG_VERSION = 2;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -994,23 +1002,56 @@ if (typeof document !== "undefined") {
     if (v.length === 3) v = v[0] + v[0] + v[1] + v[1] + v[2] + v[2];
     return "#" + v.toLowerCase();
   }
-  (function loadTouchCfg() {
+  function readCookie(name) {
     try {
-      const raw = JSON.parse(localStorage.getItem(TOUCH_KEY) || "null");
-      if (raw && Number.isFinite(raw.speed) && raw.speed > 0) touchCfg.speed = Math.min(200, raw.speed);
-      if (raw && Number.isFinite(raw.height) && raw.height > 0) touchCfg.height = Math.max(28, Math.min(160, raw.height));
-      if (raw && normHex(raw.popColor)) touchCfg.popColor = normHex(raw.popColor);
-      if (raw && Number.isFinite(raw.popSize) && raw.popSize > 0) touchCfg.popSize = Math.max(10, Math.min(28, raw.popSize));
-    } catch (e) { /* storage blocked: keep the defaults */ }
+      const m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
+      return m ? decodeURIComponent(m[1]) : null;
+    } catch (e) { return null; }
+  }
+  function touchCfgFrom(raw) {
+    if (!raw) return;
+    if (Number.isFinite(raw.speed) && raw.speed > 0) touchCfg.speed = Math.min(200, raw.speed);
+    if (Number.isFinite(raw.height) && raw.height > 0) touchCfg.height = Math.max(28, Math.min(160, raw.height));
+    if (normHex(raw.popColor)) touchCfg.popColor = normHex(raw.popColor);
+    if (Number.isFinite(raw.popSize) && raw.popSize > 0) touchCfg.popSize = Math.max(10, Math.min(100, raw.popSize));
+    if (Number.isFinite(raw.popGap) && raw.popGap >= 0) touchCfg.popGap = Math.max(0, Math.min(40, raw.popGap));
+    if (Number.isFinite(raw.popHold) && raw.popHold >= 0) touchCfg.popHold = Math.max(0, Math.min(3000, raw.popHold));
+    if (Number.isFinite(raw.popFade) && raw.popFade >= 0) touchCfg.popFade = Math.max(0, Math.min(3000, raw.popFade));
+  }
+  (function loadTouchCfg() {
+    let raw = null;
+    try { raw = JSON.parse(readCookie(TOUCH_COOKIE) || "null"); } catch (e) { raw = null; }
+    if (!raw) {
+      /* One-time migration from the earlier localStorage store. */
+      try { raw = JSON.parse(localStorage.getItem(TOUCH_KEY) || "null"); } catch (e) { raw = null; }
+      touchCfgFrom(raw);
+      if (raw) saveTouchCfg();
+      return;
+    }
+    if (raw.v !== TOUCH_CFG_VERSION) {
+      /* Cookie from an older build: let the new popup defaults take over. */
+      delete raw.popSize;
+      delete raw.popHold;
+      delete raw.popFade;
+    }
+    touchCfgFrom(raw);
+    saveTouchCfg();
   })();
   function saveTouchCfg() {
-    try { localStorage.setItem(TOUCH_KEY, JSON.stringify(touchCfg)); } catch (e) { /* ignore */ }
+    try {
+      document.cookie = TOUCH_COOKIE + "="
+        + encodeURIComponent(JSON.stringify(Object.assign({ v: TOUCH_CFG_VERSION }, touchCfg)))
+        + "; path=/; max-age=" + TOUCH_COOKIE_MAX_AGE + "; SameSite=Lax";
+    } catch (e) { /* cookies blocked: settings stay for this page only */ }
   }
   function applyTouchCfg() {
     const root = document.documentElement.style;
     root.setProperty("--ctl-height", touchCfg.height + "px");
     root.setProperty("--ctl-pop-bg", touchCfg.popColor);
     root.setProperty("--ctl-pop-size", touchCfg.popSize + "px");
+    root.setProperty("--ctl-pop-gap", touchCfg.popGap + "px");
+    root.setProperty("--ctl-pop-hold", touchCfg.popHold + "ms");
+    root.setProperty("--ctl-pop-fade", touchCfg.popFade + "ms");
   }
   applyTouchCfg();
 
@@ -1068,7 +1109,7 @@ if (typeof document !== "undefined") {
     const text = fmtVal(row, row.value) + (row.unit ? " " + row.unit : "");
     if (read) read.textContent = text;
     const pop = document.getElementById(`pp-${idx}-${pidx}`);
-    if (pop) pop.textContent = text;
+    if (pop) { pop.textContent = text; fitPopup(pop); }
     if (ctl) { ctl.setAttribute("aria-valuenow", String(row.value)); ctl.setAttribute("aria-valuetext", text); }
     if (range && document.activeElement !== range) range.value = toPos(row, row.value);
     if (num && document.activeElement !== num) num.value = fmtVal(row, row.value);
@@ -1077,8 +1118,23 @@ if (typeof document !== "undefined") {
   /* ---- swipe bars: a horizontal drag moves one parameter ----
    * Fixed distance per step (no acceleration). The bar keeps pan-y so the
    * page still scrolls vertically; a vertical gesture cancels the drag. */
+  /* Keep the popup inside its bar: only a value too wide for the bar shrinks
+   * the font, so a big Popup size still shows short values at full size. */
+  function fitPopup(pop) {
+    pop.style.fontSize = "";
+    const bar = pop.parentElement;
+    if (!bar) return;
+    const avail = bar.clientWidth;
+    if (avail <= 0) return;
+    const natural = pop.scrollWidth;
+    if (natural > avail) {
+      pop.style.fontSize = Math.max(9, Math.floor(touchCfg.popSize * avail / natural)) + "px";
+    }
+  }
+
   const paramIncrement = p => (p.step > 0 ? p.step : (p.max - p.min) / 100);
   let swipeDrag = null;
+  let swipeFadeUntil = 0;
 
   /* Clamp/snap a new value into the row, paint it and queue the write. */
   function commitParamValue(fx, pidx, row, v) {
@@ -1098,7 +1154,8 @@ if (typeof document !== "undefined") {
     const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
     const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
     if (!row) return;
-    swipeDrag = { id: e.pointerId, el, fx, pidx, value: row.value, lastX: e.clientX, rem: 0 };
+    swipeDrag = { id: e.pointerId, el, fx, pidx, value: row.value, lastX: e.clientX,
+      startX: e.clientX, startY: e.clientY, rem: 0, grid: 0, changed: false };
     el.classList.add("dragging");
     try { el.setPointerCapture(e.pointerId); } catch (_) { /* capture is best effort */ }
   });
@@ -1111,11 +1168,17 @@ if (typeof document !== "undefined") {
     const dx = e.clientX - d.lastX;
     d.lastX = e.clientX;
     d.rem += dx;
+    /* Move the tick lines with the finger (same feel as control1.html). */
+    const lines = d.el.querySelector(".swipeCtl-lines");
+    if (lines) {
+      d.grid = (d.grid + dx) % 24;
+      lines.style.backgroundPositionX = d.grid + "px";
+    }
     const steps = Math.trunc(d.rem / touchCfg.speed);
     if (!steps) return;
     d.rem -= steps * touchCfg.speed;
     const v = d.value + steps * paramIncrement(row);
-    if (commitParamValue(d.fx, d.pidx, row, v)) d.value = row.value;
+    if (commitParamValue(d.fx, d.pidx, row, v)) { d.value = row.value; d.changed = true; }
     if (row.value === row.min || row.value === row.max) d.rem = 0; /* nothing banked past an end */
   });
 
@@ -1124,6 +1187,20 @@ if (typeof document !== "undefined") {
     if (!d || e.pointerId !== d.id) return;
     d.el.classList.remove("dragging");
     swipeDrag = null;
+    /* Keep polling from rebuilding the page while the popup is held/fading. */
+    swipeFadeUntil = performance.now() + touchCfg.popHold + touchCfg.popFade + 40;
+
+    /* A single tap (no swipe) on an outer quarter nudges the value one step. */
+    if (e.type !== "pointerup") return;
+    const travel = Math.hypot(e.clientX - d.startX, e.clientY - d.startY);
+    if (d.changed || travel > 10) return;
+    const rect = d.el.getBoundingClientRect();
+    if (!rect.width) return;
+    const frac = (e.clientX - rect.left) / rect.width;
+    const dir = frac <= 0.25 ? -1 : frac >= 0.75 ? 1 : 0;
+    if (!dir) return;
+    const row = S.fxParams.get(d.fx) && S.fxParams.get(d.fx)[d.pidx];
+    if (row) commitParamValue(d.fx, d.pidx, row, row.value + dir * paramIncrement(row));
   }
   document.addEventListener("pointerup", endSwipe);
   document.addEventListener("pointercancel", endSwipe);
@@ -1308,11 +1385,21 @@ if (typeof document !== "undefined") {
         <label>Popup size
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopSize"
             value="${touchCfg.popSize}" data-act="touchcfg" data-key="popSize" aria-label="Value popup font size in pixels"> px</label>
+        <label>Popup margin
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopGap"
+            value="${touchCfg.popGap}" data-act="touchcfg" data-key="popGap" aria-label="Gap between the value popup and the control in pixels"> px</label>
+        <label>Popup hold
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopHold"
+            value="${touchCfg.popHold}" data-act="touchcfg" data-key="popHold" aria-label="How long the value popup stays visible after swiping, in milliseconds"> ms</label>
+        <label>Fade time
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopFade"
+            value="${touchCfg.popFade}" data-act="touchcfg" data-key="popFade" aria-label="Value popup fade out duration in milliseconds"> ms</label>
       </div>
       <p class="hint">Drag a coloured parameter bar left or right to change it: swiping right
       raises the value, left lowers it, one step per the distance above, with the value shown in
-      the popup above the bar. A vertical drag still scrolls the page. Double-tap a bar to reset it
-      to its default. Settings are stored in this browser.</p>`;
+      the popup above the bar. A single tap on the left quarter steps down, on the right quarter
+      steps up, and the middle half ignores taps. A vertical drag still scrolls the page.
+      Double-tap a bar to reset it to its default. Settings are stored in a cookie.</p>`;
   }
 
   function render() {
@@ -1375,10 +1462,13 @@ if (typeof document !== "undefined") {
         touchCfg.popColor = hex;
       } else {
         const v = parseFloat(el.value);
-        if (!Number.isFinite(v) || v <= 0) return;
-        if (key === "speed") touchCfg.speed = Math.min(200, v);
-        else if (key === "height") touchCfg.height = Math.max(28, Math.min(160, v));
-        else if (key === "popSize") touchCfg.popSize = Math.max(10, Math.min(28, v));
+        if (!Number.isFinite(v) || v < 0) return;
+        if (key === "speed") { if (v > 0) touchCfg.speed = Math.min(200, v); }
+        else if (key === "height") { if (v > 0) touchCfg.height = Math.max(28, Math.min(160, v)); }
+        else if (key === "popSize") { if (v > 0) touchCfg.popSize = Math.max(10, Math.min(100, v)); }
+        else if (key === "popGap") touchCfg.popGap = Math.max(0, Math.min(40, v));
+        else if (key === "popHold") touchCfg.popHold = Math.max(0, Math.min(3000, v));
+        else if (key === "popFade") touchCfg.popFade = Math.max(0, Math.min(3000, v));
       }
       saveTouchCfg();
       applyTouchCfg();
@@ -1434,8 +1524,10 @@ if (typeof document !== "undefined") {
         if (!normHex(el.value)) { toast("Popup colour must be a hex colour, e.g. #3000e0."); }
         el.value = touchCfg.popColor;
       } else {
-        if (String(el.value).trim() === "") toast("Enter a number greater than 0.");
-        el.value = String(touchCfg[key === "speed" ? "speed" : key === "height" ? "height" : "popSize"]);
+        if (String(el.value).trim() === "") toast("Enter a number.");
+        const keys = { speed: "speed", height: "height", popSize: "popSize", popGap: "popGap",
+          popHold: "popHold", popFade: "popFade" };
+        el.value = String(touchCfg[keys[key]]);
       }
     }
   });
@@ -1593,7 +1685,8 @@ if (typeof document !== "undefined") {
     pollTimer = setInterval(async () => {
       /* Never rebuild the page mid-drag: a re-render would drop the bar the
        * finger is on. Polling resumes on the next tick after the drag ends. */
-      if (!S.client || document.hidden || draining || pendingParams.size || S.connecting || swipeDrag) return;
+      if (!S.client || document.hidden || draining || pendingParams.size || S.connecting
+          || swipeDrag || performance.now() < swipeFadeUntil) return;
       try {
         const chain = await S.client.getChain();
         const sig = JSON.stringify(chain);
