@@ -53,7 +53,7 @@
    * edge −/+ buttons on the bar itself, not in the popup. */
   .swipeCtl-pop { position: absolute; left: 0; bottom: calc(100% + var(--ctl-pop-bottom-margin, 30px)); z-index: 5;
     box-sizing: border-box; width: 100%; margin: 0;
-    display: flex; align-items: center;
+    display: flex; align-items: center; justify-content: center;
     padding: .32em .72em; border-radius: .4em;
     background: var(--ctl-pop-bg, #3000e0); color: #fff;
     font-size: var(--ctl-pop-size, 40px); font-weight: 700; line-height: 1.25;
@@ -62,7 +62,14 @@
     pointer-events: none; opacity: 0; transform: translateY(4px);
     transition: opacity var(--ctl-pop-fade, 300ms) ease var(--ctl-pop-hold, 200ms),
       transform var(--ctl-pop-fade, 300ms) ease var(--ctl-pop-hold, 200ms); }
-  .swipeCtl-pop-value { flex: 1 1 auto; min-width: 0; text-align: center; }
+  .swipeCtl-pop-value { position: relative; z-index: 1; flex: 1 1 auto; min-width: 0; text-align: center; }
+  /* Ring icon behind the popup value (blue popup background, then this
+   * black ring, then the white value text on top). Rotated by the swipe
+   * movement itself: clockwise while rising, counter-clockwise falling. */
+  .swipeCtl-spin { position: absolute; left: calc(50% + var(--ctl-spin-x, 0px)); top: 50%; transform: translate(-50%, -50%);
+    width: calc(1.05em * var(--ctl-spin-scale, 1)); height: calc(1.05em * var(--ctl-spin-scale, 1));
+    line-height: 0; pointer-events: none; }
+  .swipeCtl-spin svg { width: 100%; height: 100%; display: block; }
   /* Edge step buttons: tap − to step down, + to step up. They turn blue
    * (the popup colour) for 200ms when tapped, and stay blue while a swipe
    * is stepping down (−) or up (+) respectively. */
@@ -1102,7 +1109,7 @@ if (typeof document !== "undefined") {
       return rows;
     }
     rows.forEach((row, i) => {
-      const normalized = row.min === 0 && row.max === 1 && row.step > 0 && row.step < 0.02
+      const normalized = row.min === 0 && row.max === 1 && row.step > 0 && row.step < 0.03
         && !(row.flags & (FLAG.TOGGLE | FLAG.CHOICE));
       if (!normalized) return;
       const spec = factorySpec(fx.engine, fx.variant, i, row);
@@ -1138,8 +1145,8 @@ if (typeof document !== "undefined") {
   const TOUCH_COOKIE = "rbox95_editor_touch";
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
   const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 30,
-    popHold: 200, popFade: 300 };
-  const TOUCH_CFG_VERSION = 5;
+    popHold: 200, popFade: 300, spinScale: 200, spinX: -100, spinSpeed: 1.5 };
+  const TOUCH_CFG_VERSION = 9;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -1163,6 +1170,9 @@ if (typeof document !== "undefined") {
     if (Number.isFinite(raw.popGap) && raw.popGap >= 0) touchCfg.popGap = Math.max(0, Math.min(40, raw.popGap));
     if (Number.isFinite(raw.popHold) && raw.popHold >= 0) touchCfg.popHold = Math.max(0, Math.min(3000, raw.popHold));
     if (Number.isFinite(raw.popFade) && raw.popFade >= 0) touchCfg.popFade = Math.max(0, Math.min(3000, raw.popFade));
+    if (Number.isFinite(raw.spinScale) && raw.spinScale > 0) touchCfg.spinScale = Math.max(10, Math.min(500, Math.round(raw.spinScale)));
+    if (Number.isFinite(raw.spinX)) touchCfg.spinX = Math.max(-200, Math.min(200, Math.round(raw.spinX)));
+    if (Number.isFinite(raw.spinSpeed)) touchCfg.spinSpeed = Math.max(0, Math.min(20, Math.round(raw.spinSpeed * 100) / 100));
   }
   (function loadTouchCfg() {
     let raw = null;
@@ -1175,9 +1185,12 @@ if (typeof document !== "undefined") {
       return;
     }
     if (raw.v !== TOUCH_CFG_VERSION) {
-      /* Older cookie: drop the removed invert-swipe key (swipe direction is
-       * now fixed); all other tuned settings are kept. */
+      /* Older cookie: drop keys whose defaults changed (removed invert-swipe,
+       * ring size/offset before v8, rotation speed before v9); all other
+       * tuned settings are kept. */
       delete raw.invertSwipe;
+      if (raw.v < 8) { delete raw.spinScale; delete raw.spinX; }
+      delete raw.spinSpeed;
     }
     touchCfgFrom(raw);
     saveTouchCfg();
@@ -1197,6 +1210,8 @@ if (typeof document !== "undefined") {
     root.setProperty("--ctl-pop-bottom-margin", touchCfg.popGap + "px");
     root.setProperty("--ctl-pop-hold", touchCfg.popHold + "ms");
     root.setProperty("--ctl-pop-fade", touchCfg.popFade + "ms");
+    root.setProperty("--ctl-spin-scale", touchCfg.spinScale / 100);
+    root.setProperty("--ctl-spin-x", touchCfg.spinX + "px");
   }
   applyTouchCfg();
 
@@ -1316,13 +1331,27 @@ if (typeof document !== "undefined") {
   }
 
   const paramIncrement = p => (p.step > 0 ? p.step : (p.max - p.min) / 100);
+  /* Value after `steps` steps from `base`. Converted factory log params
+   * (CAB cuts) step by percent in the normalized domain, like the device
+   * encoder, instead of by a fixed engineering increment. */
+  function stepValue(row, pidx, steps, base) {
+    const from = base !== undefined ? base : row.value;
+    if (row.wxNorm && isLog(row)) {
+      const norm = Math.log(Math.max(from, row.min) / row.min) / Math.log(row.max / row.min);
+      const nn = Math.max(0, Math.min(1, norm + steps * 0.01));
+      return factoryFromNorm(row.wxEngine, row.wxVariant, pidx, nn, row.wxUnit, row.wxName);
+    }
+    return from + steps * paramIncrement(row);
+  }
   let swipeDrag = null;
   let swipeFadeUntil = 0;
 
   /* Clamp/snap a new value into the row, paint it and queue the write.
    * dir (+1/-1) is passed only for swipe steps, to drive the edge −/+ highlight. */
   function commitParamValue(fx, pidx, row, v, dir) {
-    if (row.step > 0) v = snapVal(row, v);
+    /* Converted log params already sit on the device percent grid; a linear
+     * snap in engineering units would knock them off it. */
+    if (row.step > 0 && !(row.wxNorm && isLog(row))) v = snapVal(row, v);
     v = Math.max(row.min, Math.min(row.max, Number(v.toFixed(6))));
     if (v === row.value) return false;
     row.value = v;
@@ -1339,7 +1368,9 @@ if (typeof document !== "undefined") {
     const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
     if (!row) return;
     swipeDrag = { id: e.pointerId, el, fx, pidx, value: row.value, lastX: e.clientX,
-      startX: e.clientX, startY: e.clientY, rem: 0, grid: 0, changed: false };
+      startX: e.clientX, startY: e.clientY, rem: 0, grid: 0, spin: 0,
+      spinEl: el.querySelector(".swipeCtl-spin svg"), changed: false };
+    if (swipeDrag.spinEl) swipeDrag.spinEl.style.transform = "";
     el.classList.remove("stepped");
     el.classList.add("dragging");
     try { el.setPointerCapture(e.pointerId); } catch (_) { /* capture is best effort */ }
@@ -1361,10 +1392,16 @@ if (typeof document !== "undefined") {
       d.grid = (d.grid + dx) % 24;
       lines.style.backgroundPositionX = d.grid + "px";
     }
+    /* Ring icon turns with the same finger movement: clockwise while the
+     * value rises (finger right), counter-clockwise while it falls. */
+    if (d.spinEl) {
+      d.spin = (d.spin + dx * touchCfg.spinSpeed) % 360;
+      d.spinEl.style.transform = `rotate(${d.spin}deg)`;
+    }
     const steps = Math.trunc(d.rem / touchCfg.speed);
     if (!steps) return;
     d.rem -= steps * touchCfg.speed;
-    const v = d.value + steps * paramIncrement(row);
+    const v = stepValue(row, d.pidx, steps, d.value);
     if (commitParamValue(d.fx, d.pidx, row, v, steps > 0 ? 1 : -1)) {
       d.value = row.value;
       d.changed = true;
@@ -1412,7 +1449,7 @@ if (typeof document !== "undefined") {
     if (!dir) return;
     flashBtn(btn);
     const row = S.fxParams.get(d.fx) && S.fxParams.get(d.fx)[d.pidx];
-    if (row) commitParamValue(d.fx, d.pidx, row, row.value + dir * paramIncrement(row));
+    if (row) commitParamValue(d.fx, d.pidx, row, stepValue(row, d.pidx, dir));
   }
   document.addEventListener("pointerup", endSwipe);
   document.addEventListener("pointercancel", endSwipe);
@@ -1426,7 +1463,7 @@ if (typeof document !== "undefined") {
     e.preventDefault();
     const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
     const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
-    if (row) commitParamValue(fx, pidx, row, row.value + dir * paramIncrement(row));
+    if (row) commitParamValue(fx, pidx, row, stepValue(row, pidx, dir));
   });
 
   /* ---- rendering ---- */
@@ -1465,7 +1502,7 @@ if (typeof document !== "undefined") {
         <div class="swipeCtl-lines"></div>
         <span class="swipeCtl-btn swipeCtl-minus" aria-hidden="true">−</span>
         <span class="swipeCtl-btn swipeCtl-plus" aria-hidden="true">+</span>
-        <div class="swipeCtl-pop" id="pp-${idx}-${pidx}" aria-hidden="true"><span class="swipeCtl-pop-value">${shown}</span></div>
+        <div class="swipeCtl-pop" id="pp-${idx}-${pidx}" aria-hidden="true"><span class="swipeCtl-spin" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none"><circle cx="50" cy="50" r="30" stroke="#000" stroke-width="10"/><path d="M50 30 L50 10" style="stroke:var(--ctl-pop-bg,#3000e0)" stroke-width="9"/><path d="M66.3 33.7 L76.2 23.8" style="stroke:var(--ctl-pop-bg,#3000e0)" stroke-width="7"/><path d="M73 50 L87 50" style="stroke:var(--ctl-pop-bg,#3000e0)" stroke-width="7"/><path d="M66.3 66.3 L76.2 76.2" style="stroke:var(--ctl-pop-bg,#3000e0)" stroke-width="7"/><path d="M50 73 L50 87" style="stroke:var(--ctl-pop-bg,#3000e0)" stroke-width="7"/><path d="M33.7 66.3 L23.8 76.2" style="stroke:var(--ctl-pop-bg,#3000e0)" stroke-width="7"/><path d="M27 50 L13 50" style="stroke:var(--ctl-pop-bg,#3000e0)" stroke-width="7"/><path d="M33.7 33.7 L23.8 23.8" style="stroke:var(--ctl-pop-bg,#3000e0)" stroke-width="7"/></svg></span><span class="swipeCtl-pop-value">${shown}</span></div>
         <div class="swipeCtl-readout">
           <span class="swipeCtl-name">${name}</span>
           <span class="swipeCtl-value" id="pv-${idx}-${pidx}">${shown}</span>
@@ -1615,10 +1652,20 @@ if (typeof document !== "undefined") {
         <label>Fade time
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopFade"
             value="${touchCfg.popFade}" data-act="touchcfg" data-key="popFade" aria-label="Value popup fade out duration in milliseconds"> ms</label>
+        <label>Ring size
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlSpinScale"
+            value="${touchCfg.spinScale}" data-act="touchcfg" data-key="spinScale" aria-label="Circular ring icon size in percent"> %</label>
+        <label>Ring horizontal offset
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlSpinX"
+            value="${touchCfg.spinX}" data-act="touchcfg" data-key="spinX" aria-label="Ring horizontal offset from center in pixels"> px</label>
+        <label>Ring rotation speed
+          <input class="cfgInput" type="text" inputmode="decimal" id="ctlSpinSpeed"
+            value="${touchCfg.spinSpeed}" data-act="touchcfg" data-key="spinSpeed" aria-label="Ring rotation in degrees per pixel of swipe movement"> °/px</label>
       </div>
       <p class="hint">Drag a coloured parameter bar left or right to change it: swipe right to raise
       the value, swipe left to lower it, one step per the distance above, with the value shown in
-      the popup above the bar and the −/+ edge button for the direction lit blue while swiping.
+      the popup above the bar (its ring icon turns clockwise as the value rises, counter-clockwise
+      as it falls) and the −/+ edge button for the direction lit blue while swiping.
       Tapping the − button at the left edge steps down, tapping the + button at the right edge steps
       up (each flashes blue for 200ms); taps elsewhere on the bar do nothing. A vertical drag still
       scrolls the page. Double-tap a bar to reset it to its default. Settings are stored in a
@@ -1683,6 +1730,14 @@ if (typeof document !== "undefined") {
         const hex = normHex(el.value);
         if (!hex) return; /* keep the last valid colour while typing */
         touchCfg.popColor = hex;
+      } else if (key === "spinX") {
+        const v = parseFloat(el.value);
+        if (!Number.isFinite(v)) return; /* signed offset: negative allowed */
+        touchCfg.spinX = Math.max(-200, Math.min(200, Math.round(v)));
+      } else if (key === "spinSpeed") {
+        const v = parseFloat(el.value);
+        if (!Number.isFinite(v)) return;
+        touchCfg.spinSpeed = Math.max(0, Math.min(20, Math.round(v * 100) / 100));
       } else {
         const v = parseFloat(el.value);
         if (!Number.isFinite(v) || v < 0) return;
@@ -1692,6 +1747,7 @@ if (typeof document !== "undefined") {
         else if (key === "popGap") touchCfg.popGap = Math.max(0, Math.min(40, v));
         else if (key === "popHold") touchCfg.popHold = Math.max(0, Math.min(3000, v));
         else if (key === "popFade") touchCfg.popFade = Math.max(0, Math.min(3000, v));
+        else if (key === "spinScale") { if (v > 0) touchCfg.spinScale = Math.max(10, Math.min(500, Math.round(v))); }
       }
       saveTouchCfg();
       applyTouchCfg();
@@ -1749,7 +1805,7 @@ if (typeof document !== "undefined") {
       } else {
         if (String(el.value).trim() === "") toast("Enter a number.");
         const keys = { speed: "speed", height: "height", popSize: "popSize", popGap: "popGap",
-          popHold: "popHold", popFade: "popFade" };
+          popHold: "popHold", popFade: "popFade", spinScale: "spinScale", spinX: "spinX", spinSpeed: "spinSpeed" };
         el.value = String(touchCfg[keys[key]]);
       }
     }
