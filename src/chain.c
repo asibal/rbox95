@@ -413,9 +413,13 @@ static void sync_platform(void)
     P->global_eq_get(&g_eq_enabled, g_eq_bands, &g_eq_level);
 }
 
+static void midi_channel_refresh(void); /* defined with midi_channel_ok below */
+
 static void refresh_chain(void)
 {
     bool changed = false;
+
+    midi_channel_refresh(); /* cached MIDI channel, refreshed on this 500 ms poll */
 
     for (uint8_t i = 0U; i < g_fx_count; ++i) {
         uint8_t fault = g_fx[i].fault;
@@ -3433,13 +3437,32 @@ static uint8_t editor_page_size(uint8_t e)
 
 static uint8_t editor_row_count(void)
 {
-    box_ui_row_t rows[BOX_UI_MAX_ROWS];
-    char values[BOX_UI_MAX_ROWS][16];
+    fx_t *x;
+    uint8_t n;
+    uint8_t count = 0U;
+    uint8_t i;
 
     if (effect_builtin(g_selected_effect)) {
         return effect_row_count(g_selected_effect);
     }
-    return build_editor_rows(g_selected_effect, rows, values);
+    /* Count pack rows without building them (the former full build ran
+     * per-row value formatting on every input-path count query): the row
+     * list stops at the first parameter whose info cannot be read, exactly
+     * as build_editor_rows does. */
+    x = effect_at(g_selected_effect);
+    if (!x) {
+        return 0U;
+    }
+    n = effect_row_count(g_selected_effect);
+    for (i = 0U; i < n; ++i) {
+        resona_effect_param info;
+
+        if (cg_param_info(x, i, &info) != RESONA_OK) {
+            break;
+        }
+        count++;
+    }
+    return count;
 }
 
 static bool editor_row_mutable(void)
@@ -3684,7 +3707,8 @@ static void edit_setting(int delta)
 
         g_gesture_actions[g] = step_index_clamped(g_gesture_actions[g], delta, ACTION_COUNT);
         store_save_settings();
-        sync_input_policy();
+        /* No sync_input_policy() here: the app_event tail re-syncs after
+         * every event, including this input event. */
         break;
     }
     default:
@@ -4115,21 +4139,25 @@ static void led_pulse(uint8_t gesture)
 
 static void poll_led(void)
 {
+    static uint32_t led_last = UINT32_MAX; /* sentinel: no LED value is ~0u */
     uint32_t t = now();
+    uint32_t led;
 
     if (g_bypass) {
-        P->led_set(((t / LED_BYPASS_FLASH_MS) & 1U) ? RESONA_LED_BYPASS : RESONA_LED_OFF);
-        return;
+        led = ((t / LED_BYPASS_FLASH_MS) & 1U) ? RESONA_LED_BYPASS : RESONA_LED_OFF;
+    } else if (g_led_pulse && (int32_t)(t - g_led_until) < 0) {
+        led = g_led_pulse;
+    } else {
+        g_led_pulse = 0U;
+        led = (g_editing || g_preset_browse || g_scene_browse || g_preset_conflict || g_preset_save_as ||
+               g_reorder_mode ||
+               g_view == BOX_VIEW_EDITOR || g_view == BOX_VIEW_ADD ||
+               g_view == BOX_VIEW_PICKER || g_view == BOX_VIEW_SCENES) ? RESONA_LED_EDIT : RESONA_LED_HOVER;
     }
-    if (g_led_pulse && (int32_t)(t - g_led_until) < 0) {
-        P->led_set(g_led_pulse);
-        return;
+    if (led != led_last) {
+        led_last = led;
+        P->led_set(led);
     }
-    g_led_pulse = 0U;
-    P->led_set((g_editing || g_preset_browse || g_scene_browse || g_preset_conflict || g_preset_save_as ||
-                g_reorder_mode ||
-                g_view == BOX_VIEW_EDITOR || g_view == BOX_VIEW_ADD ||
-                g_view == BOX_VIEW_PICKER || g_view == BOX_VIEW_SCENES) ? RESONA_LED_EDIT : RESONA_LED_HOVER);
 }
 
 /* ---- rendering ----------------------------------------------------------------- */
@@ -4618,6 +4646,7 @@ static int app_init(void *state, const resona_platform *platform)
     preset_blink_stop();
     sync_platform();
     sync_input_policy();
+    midi_channel_refresh();
     (void)P->timer_start(TIMER_POLL, 500U, 0U);
     snprintf(line, sizeof(line), "rbox95: init %lums slot=%d",
              (unsigned long)(now() - t0), active);
@@ -5724,13 +5753,34 @@ static void wx_handle(const resona_app_event *ev)
  * present scene, CC24 select scene by value (0=S1, 1=S2, ...); Program
  * Change selects a preset slot directly (value 0 = slot 1). Any value
  * triggers. Reception follows Settings > MIDI CHANNEL (0 = OMNI). */
-static bool midi_channel_ok(uint8_t status)
+/* Cached MIDI channel: refreshed at init and on the 500 ms TIMER_POLL
+ * (refresh_chain), so per-MIDI-event handling does no setting_get. Channel
+ * changes made in Settings or via WX take effect within one poll tick;
+ * until the first successful read the cache is invalid and every channel
+ * is accepted (fail-open, as before caching). */
+static int32_t g_midi_channel_cache;
+static bool g_midi_channel_cache_valid;
+
+static void midi_channel_refresh(void)
 {
     int32_t ch = 0;
 
-    if (P->setting_get(RESONA_SETTING_MIDI_CHANNEL, &ch) != RESONA_OK ||
-        ch <= 0 || ch > 16) {
-        return true; /* OMNI (or unreadable: accept, as before this feature) */
+    if (P->setting_get(RESONA_SETTING_MIDI_CHANNEL, &ch) == RESONA_OK) {
+        g_midi_channel_cache = ch;
+        g_midi_channel_cache_valid = true;
+    }
+}
+
+static bool midi_channel_ok(uint8_t status)
+{
+    int32_t ch;
+
+    if (!g_midi_channel_cache_valid) {
+        return true;
+    }
+    ch = g_midi_channel_cache;
+    if (ch <= 0 || ch > 16) {
+        return true; /* OMNI */
     }
     return (status & 0x0FU) == (uint8_t)(ch - 1);
 }
@@ -5855,7 +5905,7 @@ static void app_event(void *state, const resona_app_event *ev)
     switch (ev->kind) {
     case RESONA_APP_EV_INPUT:
         handle_input(&ev->u.input);
-        sync_input_policy();
+        /* sync_input_policy() runs once at the app_event tail below. */
         g_dirty = true;
         break;
     case RESONA_APP_EV_MIDI:

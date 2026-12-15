@@ -230,6 +230,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.100
+
+- Internal: leaner steady-state polling — the status LED is only signalled on change, the MIDI channel is read on a timer instead of per message, editor row counts no longer rebuild rows, the input policy syncs once per event, and settings saves reuse the cached settings image (no sound or control changes).
+
 ### 0.2.99
 
 - Internal: startup enumerates the effect/model library once instead of twice and reuses the already-read active preset for the first load (no sound or control changes).
