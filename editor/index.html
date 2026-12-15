@@ -12,15 +12,23 @@
     background: #121212; color: #e8e8e8; }
   h1 { font-size: 1.3rem; margin: 0; }
   h2 { font-size: 1.05rem; margin: 1.6rem 0 .5rem; border-bottom: 1px solid #8886; padding-bottom: .2rem; }
-  header { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+  header { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: 52px; }
   header .spacer { flex: 1; }
+  #topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 30; display: flex; align-items: center; gap: .6rem;
+    padding: .45rem .8rem; background: #1b1b1b; border-bottom: 1px solid #8886; }
+  #topbar .spacer { flex: 1; }
+  #topSaveBtn { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre;
+    padding: var(--ctl-top-save-pad, 8px); }
+  #topSaveBtn.arming { background: var(--ctl-pop-bg, #3000e0); color: #fff; border-color: var(--ctl-pop-bg, #3000e0); }
   button { font: inherit; padding: .25rem .7rem; cursor: pointer; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
   button:disabled { opacity: .45; cursor: default; }
   select, input[type="number"], input[type="text"] { font: inherit; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
   input[type="checkbox"] { accent-color: #3000e0; }
   .status { opacity: .8; font-size: .9rem; }
   .error { color: #ff6b5e; font-weight: 600; }
-  .fx { border: 1px solid #8886; border-radius: 6px; padding: .6rem .9rem; margin: .6rem 0; }
+  .fx { border: 1px solid #8886; border-radius: 6px; padding: .6rem .9rem; margin: .6rem 0; opacity: .7; }
+  .fx.touch-active { opacity: 1; border-color: var(--ctl-pop-bg, #3000e0); }
+  .fx:not(.touch-active) .swipeCtl { pointer-events: none; }
   .fx-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
   .fx-title { font-weight: 700; }
   .badge { font-size: .75rem; border: 1px solid #8888; border-radius: 3px; padding: 0 .3rem; opacity: .85; }
@@ -55,7 +63,7 @@
    * change while the value is moving. (The bar the popup sits in, rather than
    * the screen width, is the available width.) Direction is shown by the
    * edge −/+ buttons on the bar itself, not in the popup. */
-  .swipeCtl-pop { position: absolute; left: 0; bottom: calc(100% + var(--ctl-pop-bottom-margin, 30px)); z-index: 5;
+  .swipeCtl-pop { position: absolute; left: 0; bottom: calc(100% + var(--ctl-pop-bottom-margin, 30px)); z-index: 60;
     box-sizing: border-box; width: 100%; margin: 0;
     display: flex; flex-direction: column; align-items: stretch; justify-content: center;
     padding: .32em .72em; border-radius: .4em;
@@ -114,9 +122,13 @@
 </style>
 </head>
 <body>
+<div id="topbar">
+  <span id="status" class="status">Not connected.</span>
+  <span class="spacer"></span>
+  <button id="topSaveBtn" disabled>Save Preset  </button>
+</div>
 <header>
   <h1>rbox95 editor</h1>
-  <span id="status" class="status">Not connected.</span>
   <span class="spacer"></span>
   <button id="refreshBtn" disabled>Refresh</button>
   <button id="connectBtn">Connect</button>
@@ -990,8 +1002,8 @@ if (typeof document !== "undefined") {
   const TOUCH_COOKIE = "rbox95_editor_touch";
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
   const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 10,
-    popHold: 200, popFade: 300, pctHeight: 3 };
-  const TOUCH_CFG_VERSION = 12;
+    popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9 };
+  const TOUCH_CFG_VERSION = 14;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -1016,6 +1028,7 @@ if (typeof document !== "undefined") {
     if (Number.isFinite(raw.popHold) && raw.popHold >= 0) touchCfg.popHold = Math.max(0, Math.min(3000, raw.popHold));
     if (Number.isFinite(raw.popFade) && raw.popFade >= 0) touchCfg.popFade = Math.max(0, Math.min(3000, raw.popFade));
     if (Number.isFinite(raw.pctHeight)) touchCfg.pctHeight = Math.max(0, Math.min(24, raw.pctHeight));
+    if (Number.isFinite(raw.topSavePad)) touchCfg.topSavePad = Math.max(0, Math.min(24, raw.topSavePad));
   }
   (function loadTouchCfg() {
     let raw = null;
@@ -1029,10 +1042,12 @@ if (typeof document !== "undefined") {
     }
     if (raw.v !== TOUCH_CFG_VERSION) {
       /* Older cookie: drop keys whose defaults changed (percentage bar height
-       * before v11, popup bottom margin before v12); the removed ring keys are
-       * simply neither read nor saved. Other settings are kept. */
+       * before v11, popup bottom margin before v12, top-bar save padding
+       * before v14); the removed ring keys are simply neither read nor saved.
+       * Other settings are kept. */
       if (raw.v < 11) delete raw.pctHeight;
-      delete raw.popGap;
+      if (raw.v < 12) delete raw.popGap;
+      delete raw.topSavePad;
     }
     touchCfgFrom(raw);
     saveTouchCfg();
@@ -1053,6 +1068,7 @@ if (typeof document !== "undefined") {
     root.setProperty("--ctl-pop-hold", touchCfg.popHold + "ms");
     root.setProperty("--ctl-pop-fade", touchCfg.popFade + "ms");
     root.setProperty("--ctl-pct-height", touchCfg.pctHeight + "px");
+    root.setProperty("--ctl-top-save-pad", touchCfg.topSavePad + "px");
   }
   applyTouchCfg();
 
@@ -1192,6 +1208,24 @@ if (typeof document !== "undefined") {
     return from + steps * paramIncrement(row);
   }
   let swipeDrag = null;
+  /* Touch activation: at most one effect block accepts swipe gestures.
+   * Inactive blocks are dimmed; clicking/tapping a block activates it. */
+  let touchActiveFx = -1;
+  function setTouchActive(idx) {
+    touchActiveFx = idx;
+    document.querySelectorAll(".fx").forEach(el => {
+      el.classList.toggle("touch-active", Number(el.dataset.fx) === idx);
+    });
+  }
+  /* While any S2–S5 scene exists the Box refuses structural chain edits
+   * (add/remove/move/model/variant). Gate those actions here with an
+   * explanation instead of letting them silently do nothing. */
+  function chainLockedByScenes() {
+    return !!(S.chain && S.chain.scenesSupported && S.chain.presentMask);
+  }
+  function sceneLockAlert() {
+    alert("Delete scenes S2-S5 to edit the chain.");
+  }
   const popTimers = new WeakMap(); /* per-control popup-hide timers (popshow) */
   let swipeFadeUntil = 0;
 
@@ -1216,6 +1250,7 @@ if (typeof document !== "undefined") {
     const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
     const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
     if (!row) return;
+    if (touchActiveFx !== fx) return; /* first touch on an inactive block only activates it (below) */
     /* Gestures starting on the −/+ edge buttons are not swipe-tracked: the
      * press itself steps the value immediately (so rapid taps stay exact).
      * A swipe that started in the swipe zone still tracks over the buttons
@@ -1234,6 +1269,16 @@ if (typeof document !== "undefined") {
     clearTimeout(popTimers.get(el));
     el.classList.add("dragging");
     try { el.setPointerCapture(e.pointerId); } catch (_) { /* capture is best effort */ }
+  });
+
+  /* Clicking/tapping an effect block activates its touch controls (and
+   * deactivates any other block). Registered after the swipe handler above
+   * so a first touch on an inactive block activates without swiping. */
+  document.addEventListener("pointerdown", e => {
+    const sec = e.target.closest && e.target.closest(".fx");
+    if (!sec) return;
+    const idx = Number(sec.dataset.fx);
+    if (Number.isFinite(idx) && touchActiveFx !== idx) setTouchActive(idx);
   });
 
   document.addEventListener("pointermove", e => {
@@ -1323,7 +1368,9 @@ if (typeof document !== "undefined") {
     e.preventDefault();
     const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
     const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
-    if (row) commitParamValue(fx, pidx, row, stepValue(row, pidx, dir));
+    if (!row) return;
+    if (touchActiveFx !== fx) { setTouchActive(fx); return; }
+    commitParamValue(fx, pidx, row, stepValue(row, pidx, dir));
   });
 
   /* ---- rendering ---- */
@@ -1401,7 +1448,7 @@ if (typeof document !== "undefined") {
     const params = rows.length
       ? rows.map((p, pi) => paramHtml(idx, pi, p)).join("")
       : `<p class="hint">${x.missing ? "No parameters — reinstall the RPK effect." : "No parameters."}</p>`;
-    return `<section class="fx">
+    return `<section class="fx${idx === touchActiveFx ? " touch-active" : ""}" data-fx="${idx}">
       <div class="fx-head"><span class="fx-title">${idx + 1}. ${esc(x.title)}</span>${badges.join("")}</div>
       ${modelHtml ? `<div class="fx-model">${modelHtml}</div>` : ""}
       ${typeHtml ? `<div class="fx-type">${typeHtml}</div>` : ""}
@@ -1420,10 +1467,9 @@ if (typeof document !== "undefined") {
     return `<h2>Presets${dirty ? ' <span class="dot" title="Unsaved changes">●</span>' : ""}</h2>
       <div class="row">
         <label>Preset <select data-act="preset" id="presetSel" aria-label="Preset slot">${opts}</select></label>
-        <button data-act="savepreset" id="savePresetBtn">Save</button>
       </div>
-      <p class="hint">Choosing a preset loads it on the Box (unsaved changes are lost). Save stores the
-      playing chain in the selected slot; saving over a stored preset asks for confirmation.</p>`;
+      <p class="hint">Choosing a preset loads it on the Box (unsaved changes are lost). Use
+      <b>Save Preset</b> in the top bar to store the playing chain in the selected slot.</p>`;
   }
 
   /* Scenes live directly below Presets. The dropdown shows the active
@@ -1490,6 +1536,9 @@ if (typeof document !== "undefined") {
         <label>Percentage bar height
           <input class="cfgInput" type="text" inputmode="decimal" id="ctlPctHeight"
             value="${touchCfg.pctHeight}" data-act="touchcfg" data-key="pctHeight" aria-label="Percentage bar height in pixels"> px</label>
+        <label>Top bar save padding
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlTopSavePad"
+            value="${touchCfg.topSavePad}" data-act="touchcfg" data-key="topSavePad" aria-label="Top bar save button padding in pixels"> px</label>
       </div>
       <p class="hint">Drag a coloured parameter bar left or right to change it: swipe right to raise
       the value, swipe left to lower it, one step per the distance above, with the value shown in
@@ -1506,6 +1555,7 @@ if (typeof document !== "undefined") {
     c.innerHTML = presetsHtml() + scenesHtml()
       + `<h2>Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
       + addHtml() + touchCfgHtml();
+    setTopSaveLabel();
   }
 
   async function refreshAll() {
@@ -1550,6 +1600,7 @@ if (typeof document !== "undefined") {
         else if (key === "popHold") touchCfg.popHold = Math.max(0, Math.min(3000, v));
         else if (key === "popFade") touchCfg.popFade = Math.max(0, Math.min(3000, v));
         else if (key === "pctHeight") touchCfg.pctHeight = Math.max(0, Math.min(24, v));
+        else if (key === "topSavePad") touchCfg.topSavePad = Math.max(0, Math.min(24, v));
       }
       saveTouchCfg();
       applyTouchCfg();
@@ -1583,8 +1634,18 @@ if (typeof document !== "undefined") {
     } else if (act === "enabled") {
       act2(() => S.client.setEnabled(fx, el.checked));
     } else if (act === "model") {
+      if (chainLockedByScenes()) {
+        sceneLockAlert();
+        el.value = String(S.chain.fx[fx] ? S.chain.fx[fx].modelPos : -1);
+        return;
+      }
       act2(() => S.client.setModel(fx, Number(el.value)));
     } else if (act === "variant") {
+      if (chainLockedByScenes()) {
+        sceneLockAlert();
+        el.value = String(S.chain.fx[fx] ? S.chain.fx[fx].variant : 0);
+        return;
+      }
       act2(() => S.client.setVariant(fx, Number(el.value)));
     } else if (act === "preset") {
       const slot = Number(el.value);
@@ -1593,6 +1654,7 @@ if (typeof document !== "undefined") {
         el.value = String(S.presets.slot); /* back to the playing slot */
         return;
       }
+      setTouchActive(-1);
       act2(() => S.client.loadPreset(slot));
     } else if (act === "scene") {
       act2(() => S.client.setScene(Number(el.value)));
@@ -1604,7 +1666,7 @@ if (typeof document !== "undefined") {
       } else {
         if (String(el.value).trim() === "") toast("Enter a number.");
         const keys = { speed: "speed", height: "height", popSize: "popSize", popGap: "popGap",
-          popHold: "popHold", popFade: "popFade", pctHeight: "pctHeight" };
+          popHold: "popHold", popFade: "popFade", pctHeight: "pctHeight", topSavePad: "topSavePad" };
         el.value = String(touchCfg[keys[key]]);
       }
     }
@@ -1618,27 +1680,14 @@ if (typeof document !== "undefined") {
     const act = el.dataset.act;
     const fx = Number(el.dataset.fx);
     if (act === "left" || act === "right") {
+      if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const to = act === "left" ? fx - 1 : fx + 1;
       if (to >= 0 && to < S.chain.fx.length) act2(() => S.client.moveFx(fx, to));
     } else if (act === "remove") {
+      if (chainLockedByScenes()) { sceneLockAlert(); return; }
       if (confirm("Remove this effect from the chain?")) act2(() => S.client.removeFx(fx));
-    } else if (act === "savepreset") {
-      const sel = document.getElementById("presetSel");
-      const slot = sel ? Number(sel.value) : S.presets.slot;
-      (async () => {
-        try {
-          await S.client.savePreset(slot, false);
-          await refreshAll();
-        } catch (err) {
-          if (err.status === ST.CONFIRM) {
-            if (confirm(`PATCH ${slot + 1} already holds a preset. Replace it?`)) {
-              try { await S.client.savePreset(slot, true); await refreshAll(); }
-              catch (e2) { toast(e2.message); }
-            }
-          } else toast(err.message);
-        }
-      })();
     } else if (act === "addfx") {
+      if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const pack = Number($("addPack").value), pos = S.chain ? S.chain.fx.length : 0; // always append at end
       act2(() => S.client.addPack(pack, pos));
     } else if (act === "addscene") {
@@ -1670,6 +1719,25 @@ if (typeof document !== "undefined") {
   });
 
   /* ---- connection ---- */
+  /* Top-bar Save Preset: first tap arms ("Save?"), second tap within 3s saves
+   * to the dropdown-selected slot with no confirm popup. */
+  let saveArmed = false, saveArmTimer = null;
+  /* Label states (dirty dot when there are unsaved changes), padded with
+   * trailing spaces to the longest text ("Save Preset •") so the fixed-width
+   * button never changes size. */
+  function setTopSaveLabel() {
+    const b = document.getElementById("topSaveBtn");
+    if (!b) return;
+    const dirty = !!(S.presets && S.presets.dirty);
+    const base = saveArmed ? (dirty ? "Save? •" : "Save?") : (dirty ? "Save Preset •" : "Save Preset");
+    b.textContent = base.padEnd(13);
+    b.classList.toggle("arming", saveArmed);
+  }
+  function disarmTopSave() {
+    saveArmed = false;
+    clearTimeout(saveArmTimer);
+    setTopSaveLabel();
+  }
   function disconnect(text) {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     if (S.transport) { try { S.transport.close(); } catch (e) { /* already gone */ } }
@@ -1680,6 +1748,8 @@ if (typeof document !== "undefined") {
     pendingParams.clear();
     $("connectBtn").textContent = "Connect";
     $("connectBtn").disabled = false;
+    $("topSaveBtn").disabled = true;
+    disarmTopSave();
     $("refreshBtn").disabled = true;
     $("portRow").hidden = true;
     render();
@@ -1721,6 +1791,7 @@ if (typeof document !== "undefined") {
     Object.assign(S, { client, transport, input: extra.input || null, output: extra.output || null, hello });
     $("connectBtn").textContent = "Disconnect";
     $("connectBtn").disabled = false;
+    $("topSaveBtn").disabled = false;
     $("refreshBtn").disabled = false;
     $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · ${label}`;
     await refreshAll();
@@ -1793,6 +1864,7 @@ if (typeof document !== "undefined") {
         const hello = await client.hello();
         Object.assign(S, { client, transport: null, hello, input: null, output: null });
         $("connectBtn").textContent = "Disconnect";
+        $("topSaveBtn").disabled = false;
         $("refreshBtn").disabled = false;
         $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · demo (simulated Box)`;
         await refreshAll();
@@ -1838,6 +1910,22 @@ if (typeof document !== "undefined") {
   }
 
   $("connectBtn").addEventListener("click", connect);
+  $("topSaveBtn").addEventListener("click", async () => {
+    const btn = $("topSaveBtn");
+    if (btn.disabled || !S.client || !S.presets) return;
+    if (!saveArmed) {
+      saveArmed = true;
+      setTopSaveLabel();
+      clearTimeout(saveArmTimer);
+      saveArmTimer = setTimeout(disarmTopSave, 3000);
+      return;
+    }
+    disarmTopSave();
+    const sel = document.getElementById("presetSel");
+    const slot = sel ? Number(sel.value) : S.presets.slot;
+    try { await S.client.savePreset(slot, true); await refreshAll(); }
+    catch (e) { toast(e.message); }
+  });
   $("refreshBtn").addEventListener("click", () => act(async () => undefined));
   $("usePortsBtn").addEventListener("click", async () => {
     const input = S.access.inputs.get($("inSel").value);
