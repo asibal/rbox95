@@ -225,6 +225,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.85
+
+- In the Web Manager, the page and the status bar are now centered in the browser window.
+
 ### 0.2.84
 
 - In the Web Manager, the status line is now a fixed black header bar with neon-green text
