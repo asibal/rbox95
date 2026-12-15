@@ -230,6 +230,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.99
+
+- Internal: startup enumerates the effect/model library once instead of twice and reuses the already-read active preset for the first load (no sound or control changes).
+
 ### 0.2.98
 
 - Internal: scene switching does its live-state check in a single pass and only snapshots rollback data when a scene actually turns an effect on or off (no sound or control changes).

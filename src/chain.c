@@ -400,28 +400,8 @@ static bool effect_slot_selected(void)
 
 /* ---- sync ---------------------------------------------------------------------- */
 
-static void scan_models(void)
-{
-    int n = P->entry_count();
-
-    memset(g_model_count, 0, sizeof(g_model_count));
-    for (int i = 0; i < n; ++i) {
-        resona_entry_info en;
-        uint32_t bank;
-
-        if (P->entry_info((uint32_t)i, &en) != RESONA_OK) {
-            continue;
-        }
-        bank = en.kind == RESONA_ENTRY_AMP ? 0U : en.kind == RESONA_ENTRY_NAM ? 1U :
-               en.kind == RESONA_ENTRY_IR ? 2U : MODEL_BANKS;
-        if (bank < MODEL_BANKS && g_model_count[bank] < MODEL_SLOTS) {
-            g_model_ids[bank][g_model_count[bank]] = en.id;
-            strncpy(g_model_names[bank][g_model_count[bank]], en.name, 23);
-            g_model_names[bank][g_model_count[bank]][23] = '\0';
-            g_model_count[bank]++;
-        }
-    }
-}
+/* The entry list is enumerated once by scan_entries() (below, with the pack
+ * catalog), which fills both the model banks and the pack catalog. */
 
 static void sync_platform(void)
 {
@@ -1063,10 +1043,18 @@ static void enc2_on_move(int from, int to)
 
 /* ---- presets ------------------------------------------------------------------- */
 
+/* The active slot as parsed by scan_slots() at boot, so app_init does not
+ * re-read + re-parse the same record for the initial load. */
+static cs_slot_t g_boot_slot;
+static bool g_boot_slot_valid;
+static int g_boot_slot_index = -1;
+
 static void scan_slots(void)
 {
     memset(g_slot_used, 0, sizeof(g_slot_used));
     memset(g_slot_names, 0, sizeof(g_slot_names));
+    g_boot_slot_valid = false;
+    g_boot_slot_index = -1;
     for (int i = 0; i < cs_slot_count(); ++i) {
         static cs_slot_t slot;
 
@@ -1074,6 +1062,11 @@ static void scan_slots(void)
             g_slot_used[i] = true;
             memcpy(g_slot_names[i], slot.name, sizeof(g_slot_names[i]) - 1U);
             g_slot_names[i][16] = '\0';
+            if (i == g_preset_slot) {
+                memcpy(&g_boot_slot, &slot, sizeof(slot));
+                g_boot_slot_valid = true;
+                g_boot_slot_index = i;
+            }
         }
     }
 }
@@ -2297,11 +2290,15 @@ static void load_user_catalog(void)
     g_user_catalog_count = n > 0 ? (uint8_t)n : 0U;
 }
 
-static void pack_catalog_refresh(void)
+/* One enumeration pass over the platform entry list filling both the model
+ * banks (AMP/NAM/IR) and the pack catalog (replaces the former separate
+ * scan_models + pack_catalog_refresh enumerations at boot). */
+static void scan_entries(void)
 {
     int n = P->entry_count();
     uint8_t first_pack;
 
+    memset(g_model_count, 0, sizeof(g_model_count));
     g_pack_count = 0U;
     /* The five factory engines head the catalog, in chain order, so each can
      * be added from the ADD page like an installed pack. */
@@ -2316,12 +2313,23 @@ static void pack_catalog_refresh(void)
         it->label[sizeof(it->label) - 1U] = '\0';
     }
     first_pack = g_pack_count;
-    for (int i = 0; i < n && g_pack_count < PACK_MAX; ++i) {
+    for (int i = 0; i < n; ++i) {
         resona_entry_info en;
         pack_item_t *it;
+        uint32_t bank;
 
-        if (P->entry_info((uint32_t)i, &en) != RESONA_OK ||
-            en.kind != RESONA_ENTRY_PACK) {
+        if (P->entry_info((uint32_t)i, &en) != RESONA_OK) {
+            continue;
+        }
+        bank = en.kind == RESONA_ENTRY_AMP ? 0U : en.kind == RESONA_ENTRY_NAM ? 1U :
+               en.kind == RESONA_ENTRY_IR ? 2U : MODEL_BANKS;
+        if (bank < MODEL_BANKS && g_model_count[bank] < MODEL_SLOTS) {
+            g_model_ids[bank][g_model_count[bank]] = en.id;
+            strncpy(g_model_names[bank][g_model_count[bank]], en.name, 23);
+            g_model_names[bank][g_model_count[bank]][23] = '\0';
+            g_model_count[bank]++;
+        }
+        if (en.kind != RESONA_ENTRY_PACK || g_pack_count >= PACK_MAX) {
             continue;
         }
         it = &g_packs[g_pack_count++];
@@ -4554,9 +4562,8 @@ static int app_init(void *state, const resona_platform *platform)
         g_dirty = true;
         return 0;
     }
-    scan_models();
-    load_user_catalog();
-    pack_catalog_refresh();
+    load_user_catalog(); /* before scan_entries: pack-ID fallbacks read it */
+    scan_entries();
     scan_slots();
     active = g_preset_slot;
     if (active < 0 || active >= cs_slot_count()) {
@@ -4573,7 +4580,10 @@ static int app_init(void *state, const resona_platform *platform)
     {
         bool loaded = false;
 
-        if (cs_load_slot(active, &slot) && apply_slot(&slot, active)) {
+        if (g_boot_slot_valid && g_boot_slot_index == active) {
+            memcpy(&slot, &g_boot_slot, sizeof(slot));
+            loaded = apply_slot(&slot, active);
+        } else if (cs_load_slot(active, &slot) && apply_slot(&slot, active)) {
             loaded = true;
         }
         if (g_solo_cfg_has_snapshot) {
@@ -4877,7 +4887,7 @@ static int apply_user_catalog(cs_catalog_entry_t *next, int next_count)
     if (rc == RESONA_OK) {
         memcpy(g_user_catalog, next, sizeof(g_user_catalog));
         g_user_catalog_count = (uint8_t)next_count;
-        pack_catalog_refresh();
+        scan_entries();
         restore_missing_packs();
         g_dirty = true;
     }
@@ -5678,7 +5688,7 @@ static void wx_handle(const resona_app_event *ev)
         load_user_catalog();
         scan_slots();
         store_load_settings();
-        pack_catalog_refresh();
+        scan_entries();
         if (g_bypass != was_bypass || g_usb_split != was_split ||
             g_mute_wet != was_mute) {
             (void)cg_rebuild(g_bypass != 0);
@@ -5879,8 +5889,7 @@ static void app_event(void *state, const resona_app_event *ev)
     }
     case RESONA_APP_EV_CHANGED:
         if (ev->u.changed.what == RESONA_CHANGED_MODELS) {
-            scan_models();
-            pack_catalog_refresh();
+            scan_entries();
             restore_missing_packs();
             g_model_edit = -1;
             g_dirty = true;
