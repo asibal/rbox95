@@ -225,6 +225,12 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.84
+
+- In the Web Manager, the status line is now a fixed black header bar with neon-green text
+  that stays visible at the top of the page. Export effect IDs and Import effect IDs now
+  each have their own heading and JSON text box.
+
 ### 0.2.83
 
 - In the Web Manager, after an import the page now scrolls back to the top so the bold
