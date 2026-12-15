@@ -1836,7 +1836,8 @@ static void fallback_pack_id(pack_item_t *it)
     /* Firmware older than entry_pack_id: the entry list carries only display
      * names, so resolve through a compiled catalog of the supported pack IDs
      * (Micro Gain, Micro EQ, Micro Delay and Micro Reverb from the gain1,
-     * eq1, delay1 and reverb_freeverb projects), then accept a raw entry
+     * eq1, delay1 and reverb_freeverb projects, plus the SDK block packs
+     * from the sdk_* projects), then accept a raw entry
      * name that is itself a reverse-DNS ID. Anything else stays ID ? until
      * the firmware provides entry_pack_id(). */
     static const struct {
@@ -1848,6 +1849,32 @@ static void fallback_pack_id(pack_item_t *it)
         {"micro delay", "org.tonio.delay"}, /* digital delay in the delay1 project */
         {"micro reverb", "org.tonio.reverb"}, /* freeverb in the reverb_freeverb project */
         {"itg strobo tuner", "org.itg.strobo-tuner-dsp"},
+        {"sdk_allpass", "org.example.sdk-allpass"},
+        {"sdk_chorus", "org.example.sdk-chorus"},
+        {"sdk_clip", "org.example.sdk-clip"},
+        {"sdk_comb", "org.example.sdk-comb"},
+        {"sdk_compressor", "org.example.sdk-compressor"},
+        {"sdk_crush", "org.example.sdk-crush"},
+        {"sdk_delay", "org.example.sdk-delay"},
+        {"sdk_delayline", "org.example.sdk-delayline"},
+        {"sdk_drive", "org.example.sdk-drive"},
+        {"sdk_eq", "org.example.sdk-eq"},
+        {"sdk_filter", "org.example.sdk-filter"},
+        {"sdk_flanger", "org.example.sdk-flanger"},
+        {"sdk_fold", "org.example.sdk-fold"},
+        {"sdk_gain", "org.example.sdk-gain"},
+        {"sdk_gate", "org.example.sdk-gate"},
+        {"sdk_mixer", "org.example.sdk-mixer"},
+        {"sdk_multiply", "org.example.sdk-multiply"},
+        {"sdk_onepole", "org.example.sdk-onepole"},
+        {"sdk_phase", "org.example.sdk-phase"},
+        {"sdk_phaser", "org.example.sdk-phaser"},
+        {"sdk_polezero", "org.example.sdk-polezero"},
+        {"sdk_rectify", "org.example.sdk-rectify"},
+        {"sdk_reverb", "org.example.sdk-reverb"},
+        {"sdk_room", "org.example.sdk-room"},
+        {"sdk_tremolo", "org.example.sdk-tremolo"},
+        {"sdk_unitdelay", "org.example.sdk-unitdelay"},
     };
     char cand[sizeof(it->raw)];
     size_t len;

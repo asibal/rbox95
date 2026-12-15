@@ -228,6 +228,15 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.93
+
+- Support for the 26 SDK block RPK effects (`sdk_allpass`, `sdk_chorus`, `sdk_clip`, `sdk_comb`,
+  `sdk_compressor`, `sdk_crush`, `sdk_delay`, `sdk_delayline`, `sdk_drive`, `sdk_eq`, `sdk_filter`,
+  `sdk_flanger`, `sdk_fold`, `sdk_gain`, `sdk_gate`, `sdk_mixer`, `sdk_multiply`, `sdk_onepole`,
+  `sdk_phase`, `sdk_phaser`, `sdk_polezero`, `sdk_rectify`, `sdk_reverb`, `sdk_room`, `sdk_tremolo`,
+  `sdk_unitdelay`): they can now be added from the ADD EFFECT page and from the web editor once the
+  pack is installed on the box.
+
 ### 0.2.92
 
 - On the Box screen, a volume of 100 now displays as 99 (in the header readout and the volume
