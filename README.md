@@ -228,6 +228,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.92
+
+- On the Box screen, a volume of 100 now displays as 99 (in the header readout and the volume
+  popup; the actual volume setting is unchanged), and the header volume readout is drawn larger.
+
 ### 0.2.91
 
 - Preset 1's placeholder name on the Box screen and in the web editor is now **RBOX**. Newly

@@ -291,15 +291,13 @@ static void format_preset_index(char out[4], uint8_t index, bool valid)
 
 static void format_volume(char out[4], uint8_t volume)
 {
-    unsigned value = volume > 100U ? 100U : volume;
+    /* The display clamps at 99 (the header readout is sized for 2
+     * characters); the actual volume setting is untouched. */
+    unsigned value = volume > 99U ? 99U : volume;
 
-    if (value == 100U) {
-        memcpy(out, "100", 4U);
-    } else {
-        out[0] = value >= 10U ? (char)('0' + value / 10U) : ' ';
-        out[1] = (char)('0' + value % 10U);
-        out[2] = '\0';
-    }
+    out[0] = value >= 10U ? (char)('0' + value / 10U) : ' ';
+    out[1] = (char)('0' + value % 10U);
+    out[2] = '\0';
 }
 
 static void meter(uint16_t *fb, int x, int y, uint8_t level)
@@ -555,8 +553,11 @@ static void render_main_controls(uint16_t *fb,
     draw_scene_box(fb, state->scene_index,
                    state->selected_main_item == BOX_UI_MAIN_SCENE,
                    state->scene_browse, state->scene_present_mask);
-    text_center(fb, HEADER_VOLUME_X + HEADER_VOLUME_W / 2, 37, volume,
-                volume_color, 2, 1);
+    /* Maximum size for the 2-character readout in the volume box
+     * (scale 3: 31px wide, 21px tall in the 40x27 box), centred. */
+    text_center(fb, HEADER_VOLUME_X + HEADER_VOLUME_W / 2,
+                (int)HEADER_Y + ((int)HEADER_H - 7 * 3) / 2, volume,
+                volume_color, 3, 1);
     draw_settings_icon(fb, HEADER_SETTINGS_X + (HEADER_SETTINGS_W - 18) / 2, 36);
     text_center(fb, 281, 39,
                 state->preset_save_as ? index :
