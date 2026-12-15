@@ -3,25 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>rbox95 editor</title>
 <style>
-  :root { color-scheme: light dark; }
+  :root { color-scheme: dark; }
   html { overflow-x: hidden; }
-  body { font-family: system-ui, sans-serif; margin: 1rem auto; max-width: 880px; padding: 0 1rem 3rem; line-height: 1.35; overflow-x: hidden; }
+  body { font-family: system-ui, sans-serif; margin: 1rem auto; max-width: 880px; padding: 0 1rem 3rem; line-height: 1.35; overflow-x: hidden;
+    background: #121212; color: #e8e8e8; }
   h1 { font-size: 1.3rem; margin: 0; }
   h2 { font-size: 1.05rem; margin: 1.6rem 0 .5rem; border-bottom: 1px solid #8886; padding-bottom: .2rem; }
   header { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
   header .spacer { flex: 1; }
-  button { font: inherit; padding: .25rem .7rem; cursor: pointer; }
+  button { font: inherit; padding: .25rem .7rem; cursor: pointer; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
   button:disabled { opacity: .45; cursor: default; }
-  select, input[type="number"], input[type="text"] { font: inherit; }
+  select, input[type="number"], input[type="text"] { font: inherit; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
+  input[type="checkbox"] { accent-color: #3000e0; }
   .status { opacity: .8; font-size: .9rem; }
-  .error { color: #c0392b; font-weight: 600; }
+  .error { color: #ff6b5e; font-weight: 600; }
   .fx { border: 1px solid #8886; border-radius: 6px; padding: .6rem .9rem; margin: .6rem 0; }
   .fx-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
   .fx-title { font-weight: 700; }
   .badge { font-size: .75rem; border: 1px solid #8888; border-radius: 3px; padding: 0 .3rem; opacity: .85; }
-  .badge.bad { color: #c0392b; border-color: #c0392b; }
+  .badge.bad { color: #ff6b5e; border-color: #ff6b5e; }
   .fx-tools { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: .3rem 0 .5rem; font-size: .92rem; }
   .fx-model, .fx-type { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: .3rem 0 0; font-size: .92rem; }
   .param { display: grid; grid-template-columns: 9rem 1fr 10.5rem; gap: .4rem; align-items: center; margin: .15rem 0; }
@@ -66,9 +69,11 @@
   .swipeCtl-pop-value { position: relative; z-index: 1; flex: 1 1 auto; min-width: 0; text-align: center; }
   .swipeCtl-pop-row { position: relative; display: flex; align-items: center; justify-content: center; }
   /* Percentage bar at the bottom of the popup (white fill on a translucent
-   * track, so it reads on the blue popup background). While the popup is
-   * up, the control's own percentage bar below it is hidden. */
+   * track, so it reads on the blue popup background), inset to exactly the
+   * control bar's width/position. While the popup is up, the control's own
+   * percentage bar below it is hidden. */
   .popPctBar { display: block; height: var(--ctl-pct-height, 3px); margin-top: calc(var(--ctl-pct-height, 3px) * .6);
+    margin-left: calc(var(--ctl-btn-w, 44px) + .6rem - .72em); margin-right: calc(var(--ctl-btn-w, 44px) + .6rem - .72em);
     background: rgba(255, 255, 255, .35); border-radius: 999px; overflow: hidden; }
   .popPctFill { display: block; height: 100%; background: #fff; border-radius: inherit; }
   .swipeCtl.popshow .pctBar { visibility: hidden; }
@@ -102,12 +107,12 @@
   .swipeCtl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .swipeCtl-value { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
   /* Percentage bar inside the bottom of each swipe control (mirroring the
-   * popup bar placement): blue fill = position in the parameter range,
-   * light grey = remainder. Height is a Touch setting. */
+   * popup bar placement and colours): white fill = position in the
+   * parameter range, translucent track = remainder. Height is a Touch setting. */
   .pctBar { position: absolute; left: calc(var(--ctl-btn-w, 44px) + .6rem); right: calc(var(--ctl-btn-w, 44px) + .6rem);
     bottom: calc(var(--ctl-pct-height, 3px) * .6 + 4px); height: var(--ctl-pct-height, 3px);
-    background: #d9d9d9; border-radius: 999px; overflow: hidden; }
-  .pctFill { height: 100%; background: var(--ctl-pop-bg, #3000e0); border-radius: inherit; }
+    background: rgba(255, 255, 255, .35); border-radius: 999px; overflow: hidden; }
+  .pctFill { height: 100%; background: #fff; border-radius: inherit; }
   .cfgInput { width: 4.6rem; text-align: center; font-variant-numeric: tabular-nums; }
   .dot { color: #e8a800; }
   .row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .3rem 0; }
@@ -1229,6 +1234,17 @@ if (typeof document !== "undefined") {
     const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
     const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
     if (!row) return;
+    /* Gestures starting on the −/+ edge buttons are not swipe-tracked: the
+     * press itself steps the value immediately (so rapid taps stay exact).
+     * A swipe that started in the swipe zone still tracks over the buttons
+     * via pointer capture in the pointermove handler below. */
+    const btn = e.target.closest && e.target.closest(".swipeCtl-btn");
+    if (btn) {
+      const dir = btn.classList.contains("swipeCtl-minus") ? -1 : 1;
+      flashBtn(btn);
+      commitParamValue(fx, pidx, row, stepValue(row, pidx, dir));
+      return;
+    }
     swipeDrag = { id: e.pointerId, el, fx, pidx, value: row.value, lastX: e.clientX,
       startX: e.clientX, startY: e.clientY, rem: 0, grid: 0, spin: 0,
       spinEl: el.querySelector(".swipeCtl-spin svg"), changed: false };
@@ -1689,6 +1705,8 @@ if (typeof document !== "undefined") {
 
   document.addEventListener("dblclick", e => {
     const el = e.target;
+    /* Rapid −/+ taps must not be read as a double-tap reset. */
+    if (el.closest && el.closest(".swipeCtl-btn")) return;
     if (el.dataset && el.dataset.act === "range") {
       const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
       const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
