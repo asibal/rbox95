@@ -110,7 +110,7 @@
    * popup bar placement and colours): white fill = position in the
    * parameter range, translucent track = remainder. Height is a Touch setting. */
   .pctBar { position: absolute; left: calc(var(--ctl-btn-w, 44px) + .6rem); right: calc(var(--ctl-btn-w, 44px) + .6rem);
-    bottom: calc(var(--ctl-pct-height, 3px) * .6 + 4px); height: var(--ctl-pct-height, 3px);
+    bottom: var(--ctl-pct-offset, 12px); height: var(--ctl-pct-height, 3px);
     background: rgba(255, 255, 255, .35); border-radius: 999px; overflow: hidden; }
   .pctFill { height: 100%; background: #fff; border-radius: inherit; }
   .cfgInput { width: 4.6rem; text-align: center; font-variant-numeric: tabular-nums; }
@@ -1002,8 +1002,8 @@ if (typeof document !== "undefined") {
   const TOUCH_COOKIE = "rbox95_editor_touch";
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
   const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 10,
-    popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9 };
-  const TOUCH_CFG_VERSION = 14;
+    popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9, pctOffset: 12 };
+  const TOUCH_CFG_VERSION = 16;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -1029,6 +1029,7 @@ if (typeof document !== "undefined") {
     if (Number.isFinite(raw.popFade) && raw.popFade >= 0) touchCfg.popFade = Math.max(0, Math.min(3000, raw.popFade));
     if (Number.isFinite(raw.pctHeight)) touchCfg.pctHeight = Math.max(0, Math.min(24, raw.pctHeight));
     if (Number.isFinite(raw.topSavePad)) touchCfg.topSavePad = Math.max(0, Math.min(24, raw.topSavePad));
+    if (Number.isFinite(raw.pctOffset)) touchCfg.pctOffset = Math.max(0, Math.min(30, raw.pctOffset));
   }
   (function loadTouchCfg() {
     let raw = null;
@@ -1043,11 +1044,12 @@ if (typeof document !== "undefined") {
     if (raw.v !== TOUCH_CFG_VERSION) {
       /* Older cookie: drop keys whose defaults changed (percentage bar height
        * before v11, popup bottom margin before v12, top-bar save padding
-       * before v14); the removed ring keys are simply neither read nor saved.
-       * Other settings are kept. */
+       * before v14, percentage bar offset before v16); the removed ring keys
+       * are simply neither read nor saved. Other settings are kept. */
       if (raw.v < 11) delete raw.pctHeight;
       if (raw.v < 12) delete raw.popGap;
-      delete raw.topSavePad;
+      if (raw.v < 14) delete raw.topSavePad;
+      delete raw.pctOffset;
     }
     touchCfgFrom(raw);
     saveTouchCfg();
@@ -1069,6 +1071,7 @@ if (typeof document !== "undefined") {
     root.setProperty("--ctl-pop-fade", touchCfg.popFade + "ms");
     root.setProperty("--ctl-pct-height", touchCfg.pctHeight + "px");
     root.setProperty("--ctl-top-save-pad", touchCfg.topSavePad + "px");
+    root.setProperty("--ctl-pct-offset", touchCfg.pctOffset + "px");
   }
   applyTouchCfg();
 
@@ -1536,6 +1539,9 @@ if (typeof document !== "undefined") {
         <label>Percentage bar height
           <input class="cfgInput" type="text" inputmode="decimal" id="ctlPctHeight"
             value="${touchCfg.pctHeight}" data-act="touchcfg" data-key="pctHeight" aria-label="Percentage bar height in pixels"> px</label>
+        <label>Percentage bar offset
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlPctOffset"
+            value="${touchCfg.pctOffset}" data-act="touchcfg" data-key="pctOffset" aria-label="Percentage bar offset from bottom of control in pixels"> px</label>
         <label>Top bar save padding
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlTopSavePad"
             value="${touchCfg.topSavePad}" data-act="touchcfg" data-key="topSavePad" aria-label="Top bar save button padding in pixels"> px</label>
@@ -1601,6 +1607,7 @@ if (typeof document !== "undefined") {
         else if (key === "popFade") touchCfg.popFade = Math.max(0, Math.min(3000, v));
         else if (key === "pctHeight") touchCfg.pctHeight = Math.max(0, Math.min(24, v));
         else if (key === "topSavePad") touchCfg.topSavePad = Math.max(0, Math.min(24, v));
+        else if (key === "pctOffset") touchCfg.pctOffset = Math.max(0, Math.min(30, v));
       }
       saveTouchCfg();
       applyTouchCfg();
@@ -1666,7 +1673,7 @@ if (typeof document !== "undefined") {
       } else {
         if (String(el.value).trim() === "") toast("Enter a number.");
         const keys = { speed: "speed", height: "height", popSize: "popSize", popGap: "popGap",
-          popHold: "popHold", popFade: "popFade", pctHeight: "pctHeight", topSavePad: "topSavePad" };
+          popHold: "popHold", popFade: "popFade", pctHeight: "pctHeight", topSavePad: "topSavePad", pctOffset: "pctOffset" };
         el.value = String(touchCfg[keys[key]]);
       }
     }
