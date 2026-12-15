@@ -127,7 +127,7 @@ value triggering.
   into that slot (replacing whatever was there) and make it the active preset. Long-press
   again (back/home) cancels.
 - **Load a preset**: click the preset header, turn to a slot (PATCH 1–12; preset 1 shows
-  **RBOX95** until it has a name), click to load. Loading
+  **RBOX** until it has a name), click to load. Loading
   replaces unsaved changes. Clicking an *empty* slot instead makes it the active slot with the
   current chain unsaved in it, so you can SAVE into any slot; the yellow dot means unsaved.
 - **Right encoder (Encoder 2)**: turn it to adjust the parameter mapped to it — long-press a
@@ -142,7 +142,7 @@ value triggering.
   `python3 -m http.server`, or open it over https), press **Connect**, and every effect's
   parameters, on/off, model and order, and the twelve preset slots are on one page. Changes are
   live as you move them; use a slot's **Save** to store them. The **Rename** button next to the
-  preset dropdown renames the selected preset on the Box (web only, up to 15 characters), and
+  preset dropdown renames the selected preset on the Box (web only, up to 5 characters), and
   **Save As** asks for a preset number and stores the playing chain in that slot. Device Settings and Global EQ are
   currently not supported in the web editor — use the Box's own Settings page for those.
   Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
@@ -227,6 +227,29 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.91
+
+- Preset 1's placeholder name on the Box screen and in the web editor is now **RBOX**. Newly
+  saved presets now store a blank name by default (instead of `PATCH n`); existing saved names
+  are untouched. On the Box screen a blank preset name now shows as blank (just the number),
+  except preset 1, which shows **RBOX**.
+
+### 0.2.90
+
+- Preset names set in the web editor are now limited to 5 characters (older longer names
+  still load and display). The **S** box on the Box screen no longer shows scene dots; the
+  scene label is drawn larger, filling the box.
+
+### 0.2.89
+
+- The preset header line on the Box screen now always uses maximum-size text, cropped to the
+  width of the header box when the preset name is long.
+
+### 0.2.88
+
+- The preset header on the Box screen is now one line — preset number and name together
+  (e.g. `1 RBOX95`) — sized to fill the header box, with long names cropped to fit.
 
 ### 0.2.87
 

@@ -446,17 +446,8 @@ static void draw_scene_box(uint16_t *fb, uint8_t scene_index,
                            bool selected, bool browse, uint8_t present_mask)
 {
     char label[3];
-    unsigned i;
-    unsigned dots = 1U;
-    unsigned dot_pos = 0U;
     int cx = (int)BOX_UI_SCENE_BOX_X + (int)BOX_UI_SCENE_BOX_W / 2;
     uint32_t fg = browse ? UI_YELLOW : (selected ? UI_CYAN : UI_INK);
-
-    for (i = 0U; i < BOX_UI_SCENE_COUNT - 1U; ++i) {
-        if (present_mask & (uint8_t)(1U << i)) {
-            ++dots;
-        }
-    }
 
     if (scene_index >= BOX_UI_SCENE_COUNT) {
         scene_index = 0U;
@@ -485,19 +476,10 @@ static void draw_scene_box(uint16_t *fb, uint8_t scene_index,
         label[1] = (char)('1' + scene_index);
         label[2] = '\0';
     }
-    text_center(fb, cx, (int)BOX_UI_SCENE_BOX_Y + 3, label, fg, 2, 1);
-    /* One dot per present scene (S1 always), centred as a group (§3.8). */
-    for (i = 0U; i < BOX_UI_SCENE_COUNT; ++i) {
-        int dx;
-
-        if (i != 0U && (present_mask & (uint8_t)(1U << (i - 1U))) == 0U) {
-            continue;
-        }
-        dx = cx - (int)((dots * 8U - 4U) / 2U) + (int)dot_pos * 8;
-        fill(fb, dx, (int)BOX_UI_SCENE_BOX_Y + 20, 4, 3,
-             i == scene_index ? fg : UI_GRID);
-        ++dot_pos;
-    }
+    /* Maximum size that fits "S1" in the box (scale 3: 21px glyphs in
+     * the 27px-high box), vertically centred. No scene dots (§3.8). */
+    text_center(fb, cx, (int)BOX_UI_SCENE_BOX_Y +
+                ((int)BOX_UI_SCENE_BOX_H - 7 * 3) / 2, label, fg, 3, 1);
 }
 
 static void render_main_controls(uint16_t *fb,
@@ -541,11 +523,33 @@ static void render_main_controls(uint16_t *fb,
         fill(fb, HEADER_SAVE_X, HEADER_Y, 3, HEADER_H, save_active ? UI_YELLOW : UI_CYAN);
     }
     if (!state->preset_save || state->preset_text_visible) {
-        text(fb, 18, 35, index, preset_color, 2, 1);
-        text(fb, 18, 50, preset_name[0] ? preset_name : "INIT PRESET",
-             preset_color, 1, 1);
+        /* One line "<number> <name>" at maximum size for the preset box
+         * height (scale 3: 21px glyphs in the 27px box), cropped to
+         * whatever fits the box width. */
+        char line[24];
+        const char *name = preset_name; /* may be blank: shown as-is */
+        const int scale = 3;
+        const int max_w = (int)HEADER_PRESET_X + (int)HEADER_PRESET_W - 18 - 4;
+        int max_chars = (max_w + 1) / (5 * scale + 1);
+        int text_y;
+
+        if (index[0] && name[0]) {
+            snprintf(line, sizeof(line), "%s %s", index, name);
+        } else {
+            snprintf(line, sizeof(line), "%s", index[0] ? index : name);
+        }
+        if ((int)strlen(line) > max_chars) {
+            line[max_chars] = '\0';
+        }
+        text_y = (int)HEADER_Y + ((int)HEADER_H - 7 * scale) / 2;
+        text(fb, 18, text_y, line, preset_color, scale, 1);
         if (state->preset_dirty && !state->preset_conflict) {
-            fill(fb, 19 + text_width(index, 2, 1) + 3, 40, 5, 5, UI_YELLOW);
+            int dot_x = 18 + text_width(index[0] ? index : line, scale, 1) + 3;
+            int dot_y = text_y + (7 * scale - 5) / 2;
+
+            if (dot_x + 5 <= (int)HEADER_PRESET_X + (int)HEADER_PRESET_W - 4) {
+                fill(fb, dot_x, dot_y, 5, 5, UI_YELLOW);
+            }
         }
     }
     draw_scene_box(fb, state->scene_index,

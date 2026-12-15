@@ -1075,26 +1075,18 @@ static void preset_name_for(int slot, char *out, size_t cap)
     }
     out[0] = '\0';
     if (slot < 0 || slot >= cs_slot_count()) {
-        snprintf(out, cap, "INIT PRESET");
         return;
     }
     /* Preset 1's placeholder: an empty slot 1, or one whose stored name
-     * is empty or the auto-stamped "PATCH 1", displays as RBOX95. */
+     * is empty or the legacy auto-stamped "PATCH 1", displays as RBOX.
+     * Every other blank name displays as-is (empty). */
     if (slot == 0 && (!g_slot_used[0] || g_slot_names[0][0] == '\0' ||
                       strcmp(g_slot_names[0], "PATCH 1") == 0)) {
-        snprintf(out, cap, "RBOX95");
+        snprintf(out, cap, "RBOX");
         return;
     }
-    if (g_slot_used[slot]) {
-        if (g_slot_names[slot][0]) {
-            snprintf(out, cap, "%s", g_slot_names[slot]);
-        } else {
-            snprintf(out, cap, "PATCH %d", slot + 1);
-        }
-    } else if (slot == g_preset_slot && g_preset_dirty) {
-        snprintf(out, cap, "INIT PRESET");
-    } else {
-        snprintf(out, cap, "EMPTY");
+    if (g_slot_used[slot] && g_slot_names[slot][0]) {
+        snprintf(out, cap, "%s", g_slot_names[slot]);
     }
 }
 
@@ -1460,9 +1452,10 @@ static void slot_from_chain(cs_slot_t *slot, int index)
     slot->bypass = (uint8_t)(g_bypass != 0);
     if (g_slot_used[index] && g_slot_names[index][0]) {
         memcpy(slot->name, g_slot_names[index], sizeof(slot->name));
-    } else {
-        snprintf(slot->name, sizeof(slot->name), "PATCH %d", index + 1);
     }
+    /* Otherwise the name stays blank (memset above): a first save stores
+     * an empty name, displayed as-is (preset 1 shows its RBOX placeholder).
+     * Names saved by older builds ("PATCH n") are preserved above. */
     for (uint8_t e = 0U; e < g_fx_count; ++e) {
         fx_t *x = &g_fx[e];
         cs_fx_record_t *r = &slot->fx[e];
@@ -4771,12 +4764,14 @@ static void wx_handle(const resona_app_event *ev)
         break;
     }
     case WX_CMD_RENAME_PRESET: {
-        /* Args: slot i32, name string (1-15 printable ASCII — the slot
-         * record's name field cap). Renames the stored record only: the
-         * live chain and its dirty state are untouched, so unsaved tweaks
-         * stay unsaved. Empty slots have no record to rename. */
+        /* Args: slot i32, name string (1-5 printable ASCII — the rename
+         * input cap; the slot record itself still stores names up to 15
+         * chars, so older longer names load as before). Renames the
+         * stored record only: the live chain and its dirty state are
+         * untouched, so unsaved tweaks stay unsaved. Empty slots have
+         * no record to rename. */
         int32_t slot = wx_get_i32(&r);
-        char name[16];
+        char name[6]; /* rename input cap: 5 chars + NUL */
         bool name_ok = wx_get_str(&r, name, sizeof(name));
         bool valid = r.ok && name_ok && slot >= 0 && slot < cs_slot_count() &&
                      g_slot_used[slot] && name[0] != '\0';

@@ -733,7 +733,7 @@ class FakeBox {
           }
           this.captureScene(this.scene); /* live values belong to the active scene */
           this.presets[slot].used = true;
-          if (!this.presets[slot].name) this.presets[slot].name = `PATCH ${slot + 1}`;
+          /* A first save leaves the name blank (mirrors slot_from_chain). */
           this.presets[slot].snap = this.snapshot();
           this.dirty = false;
           this.tablesDirty = false;
@@ -741,12 +741,13 @@ class FakeBox {
           return this.reply(cmd, seq, ST.OK, w);
         }
         case CMD.RENAME_PRESET: {
-          /* Mirror of the Box handler: stored slots only, name 1-15
-           * printable ASCII (the slot record's name cap). The chain and
-           * its dirty state are untouched. */
+          /* Mirror of the Box handler: stored slots only, name 1-5
+           * printable ASCII (the rename input cap; longer stored names
+           * from before still load). The chain and its dirty state are
+           * untouched. */
           const slot = r.i32(), name = r.str();
           if (slot < 0 || slot > 3 || !this.presets[slot].used ||
-              !/^[\x20-\x7e]{1,15}$/.test(name)) {
+              !/^[\x20-\x7e]{1,5}$/.test(name)) {
             return this.reply(cmd, seq, ST.ARG, null);
           }
           this.presets[slot].name = name;
@@ -1476,12 +1477,12 @@ if (typeof document !== "undefined") {
   }
 
   /* Display name for a preset slot, mirroring preset_name_for on the Box:
-   * preset 1 shows the RBOX95 placeholder while it is empty or unnamed
+   * preset 1 shows the RBOX placeholder while it is empty or unnamed
    * (an auto-stamped "PATCH 1" counts as unnamed); other slots show their
    * stored name, or "" (the dropdown then shows just "PATCH n"). */
   function presetDisplayName(i, s) {
     if (s.used && s.name && !(i === 0 && s.name === "PATCH 1")) return s.name;
-    return i === 0 ? "RBOX95" : "";
+    return i === 0 ? "RBOX" : "";
   }
 
   /* Presets dropdown, like Scenes below: choosing a slot loads it on the
@@ -1504,15 +1505,17 @@ if (typeof document !== "undefined") {
       </div>
       <p class="hint">Choosing a preset loads it on the Box (unsaved changes are lost). Use
       <b>Save Preset</b> in the top bar to store the playing chain in the selected slot,
-      <b>Rename</b> to set the selected preset's name on the Box (web only, up to 15 characters;
+      <b>Rename</b> to set the selected preset's name on the Box (web only, up to 5 characters;
       an empty slot has no preset to rename yet), or <b>Save As</b> to store the playing chain
       in a preset number you enter.</p>`;
   }
 
   /* Rename/Save As prompt flows. A cancelled prompt (null) just does
    * nothing; an invalid entry alerts and also sends nothing. The name
-   * limit (15 printable ASCII chars) is the slot record's name cap, so
-   * the stored format does not change. */
+   * limit is 5 printable ASCII chars (the rename input cap); the stored
+   * format still reads names up to 15 chars, so older longer names keep
+   * working. An unchanged name is accepted as-is, even a legacy one
+   * over the cap. */
   function renameActivePreset() {
     if (!S.client || !S.presets) return;
     const sel = document.getElementById("presetSel");
@@ -1523,14 +1526,14 @@ if (typeof document !== "undefined") {
       return;
     }
     const current = presetDisplayName(slot, info) || `PATCH ${slot + 1}`;
-    const entered = prompt(`New name for preset ${slot + 1} (up to 15 characters):`, current);
+    const entered = prompt(`New name for preset ${slot + 1} (up to 5 characters):`, current);
     if (entered === null) return;
     const name = entered.trim();
-    if (!/^[\x20-\x7e]{1,15}$/.test(name)) {
-      alert("Preset names must be 1-15 printable ASCII characters. Rename cancelled.");
+    if (name === current) return; /* unchanged: no-op, even over the cap */
+    if (!/^[\x20-\x7e]{1,5}$/.test(name)) {
+      alert("Preset names must be 1-5 printable ASCII characters. Rename cancelled.");
       return;
     }
-    if (name === current) return;
     act2(() => S.client.renamePreset(slot, name));
   }
 

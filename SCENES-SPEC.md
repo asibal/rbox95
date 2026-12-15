@@ -258,11 +258,9 @@ be edited structurally as today.
 - Main value: `S1`…`S5` — the active scene normally, the target scene
   while browsing. Exception: with no optional scene present, the lone
   base scene reads just `S` (no digit).
-- Dots under the value: **one dot per present scene** (S1 always),
-  ascending, centred as a group; the displayed scene’s dot uses the
-  current foreground colour (cyan focused / yellow browsing), the rest
-  use the grid colour. Absent scenes have no dot. (Fixed-five-positions
-  alternative: open decision G.)
+- No dots: the label is drawn at the maximum size that fits `S1` in
+  the S box (scale 3), vertically centred. (Scene-presence dots under
+  the value were removed in 0.2.90; see decision G.)
 
 ### 3.9 Encoder-2 action: “Scene”
 
@@ -535,8 +533,9 @@ E. **Locked editor controls:** TYPE/MODEL/variant focus while S2–S5
 F. **Bypass scope:** assumed whole-chain bypass is never scene content
    and is not restored/changed by scene switches (§3.4 discards params
    + enabled tweaks only). Confirm.
-G. **S-box dots:** assumed one dot per **present** scene (§3.8).
-   Alternative: five fixed positions with absent scenes dimmed.
+G. **S-box dots (removed in 0.2.90):** were one dot per **present**
+   scene (§3.8); the S label now uses the whole box at maximum size
+   instead.
 H. **Browse preview vs. apply-on-click:** assumed turning in S-browse
    only changes the displayed target and **click applies**, mirroring
    preset browse (§3.2). Alternative: each turn step applies audibly.

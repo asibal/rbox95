@@ -141,7 +141,8 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   ends with two trailing bytes — active scene and present-scene mask (bit0=S2..bit3=S5) —
   absent on older builds, which the editor detects to disable its scene controls. Scene
   replies are (active scene, mask, requested/created/deleted aux byte), `1D` rename preset
-  (args slot, name — 1-15 printable ASCII, the slot record's name cap; stored slots only, the
+  (args slot, name — 1-5 printable ASCII, the rename input cap; the slot record still reads
+  names up to 15 chars, so older longer names load as before; stored slots only, the
   live chain and its dirty state untouched; the editor's Save As is `0F` with force).
   Commands `14`–`19` are the Web Manager's catalog/store commands.
 - The handler reuses the UI's own paths (`toggle_effect`, `cg_recreate`, `add_effect_now`,
