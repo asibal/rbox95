@@ -1573,6 +1573,8 @@ static bool apply_slot(const cs_slot_t *slot, int index)
     uint8_t saved_count = g_fx_count;
     int saved_bypass = g_bypass;
     int rc_build;
+    uint32_t t0 = now();
+    char line[64];
 
     memcpy(saved, g_fx, sizeof(saved));
     /* Capture Q while the handles are alive, for the rollback below
@@ -1593,6 +1595,9 @@ static bool apply_slot(const cs_slot_t *slot, int index)
     if (cg_clear_chain() != RESONA_OK) {
         g_bypass = saved_bypass;
         show_toast("LOAD FAILED");
+        snprintf(line, sizeof(line), "rbox95: load slot %d dry-failed %lums",
+                 index, (unsigned long)(now() - t0));
+        P->log(line);
         return false;
     }
     for (uint8_t e = 0U; e < slot->count; ++e) {
@@ -1646,6 +1651,9 @@ static bool apply_slot(const cs_slot_t *slot, int index)
         show_toast("LOAD FAILED");
         g_bypass = saved_bypass;
         (void)recreate_saved_chain(saved, saved_count);
+        snprintf(line, sizeof(line), "rbox95: load slot %d rebuild-failed %lums",
+                 index, (unsigned long)(now() - t0));
+        P->log(line);
         return false;
     }
     g_preset_slot = index;
@@ -1674,6 +1682,9 @@ static bool apply_slot(const cs_slot_t *slot, int index)
     g_selected_effect = 0U;
     g_selected_main_item = MAIN_PRESET;
     preset_blink_stop();
+    snprintf(line, sizeof(line), "rbox95: load slot %d fx=%u %lums",
+             index, (unsigned)slot->count, (unsigned long)(now() - t0));
+    P->log(line);
     return true;
 }
 
@@ -4077,6 +4088,7 @@ static int app_init(void *state, const resona_platform *platform)
 
     (void)state;
     P = platform;
+    uint32_t t0 = now();
     if (P->version != RESONA_PLATFORM_VERSION ||
         P->size < offsetof(resona_platform, effects_status) + sizeof(P->effects_status)) {
         return -1;
@@ -4153,6 +4165,9 @@ static int app_init(void *state, const resona_platform *platform)
     sync_platform();
     sync_input_policy();
     (void)P->timer_start(TIMER_POLL, 500U, 0U);
+    snprintf(line, sizeof(line), "rbox95: init %lums slot=%d",
+             (unsigned long)(now() - t0), active);
+    P->log(line);
     P->log("rbox95: ready");
     g_dirty = true;
     render_ui();

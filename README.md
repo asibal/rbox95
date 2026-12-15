@@ -228,6 +228,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.94
+
+- Internal: preset-load and startup timing lines added to the device log (no sound or control changes).
+
 ### 0.2.93
 
 - Support for the 26 SDK block RPK effects (`sdk_allpass`, `sdk_chorus`, `sdk_clip`, `sdk_comb`,
