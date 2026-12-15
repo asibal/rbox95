@@ -1078,6 +1078,13 @@ static void preset_name_for(int slot, char *out, size_t cap)
         snprintf(out, cap, "INIT PRESET");
         return;
     }
+    /* Preset 1's placeholder: an empty slot 1, or one whose stored name
+     * is empty or the auto-stamped "PATCH 1", displays as RBOX95. */
+    if (slot == 0 && (!g_slot_used[0] || g_slot_names[0][0] == '\0' ||
+                      strcmp(g_slot_names[0], "PATCH 1") == 0)) {
+        snprintf(out, cap, "RBOX95");
+        return;
+    }
     if (g_slot_used[slot]) {
         if (g_slot_names[slot][0]) {
             snprintf(out, cap, "%s", g_slot_names[slot]);
@@ -4175,6 +4182,7 @@ static int app_init(void *state, const resona_platform *platform)
 #define WX_CMD_SET_SCENE 0x1AU
 #define WX_CMD_ADD_SCENE 0x1BU
 #define WX_CMD_DELETE_SCENE 0x1CU
+#define WX_CMD_RENAME_PRESET 0x1DU
 
 #define WX_ST_OK 0U
 #define WX_ST_ARG 1U
@@ -4760,6 +4768,51 @@ static void wx_handle(const resona_app_event *ev)
             status = g_preset_conflict ? WX_ST_CONFIRM : WX_ST_FAILED;
         }
         g_dirty = true;
+        break;
+    }
+    case WX_CMD_RENAME_PRESET: {
+        /* Args: slot i32, name string (1-15 printable ASCII — the slot
+         * record's name field cap). Renames the stored record only: the
+         * live chain and its dirty state are untouched, so unsaved tweaks
+         * stay unsaved. Empty slots have no record to rename. */
+        int32_t slot = wx_get_i32(&r);
+        char name[16];
+        bool name_ok = wx_get_str(&r, name, sizeof(name));
+        bool valid = r.ok && name_ok && slot >= 0 && slot < cs_slot_count() &&
+                     g_slot_used[slot] && name[0] != '\0';
+
+        if (valid) {
+            for (uint32_t i = 0U; name[i] != '\0'; ++i) {
+                if (name[i] < 0x20 || name[i] > 0x7e) {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if (!valid) {
+            status = WX_ST_ARG;
+        } else {
+            static cs_slot_t rec;
+
+            if (!cs_load_slot((int)slot, &rec)) {
+                status = WX_ST_FAILED;
+            } else {
+                int rc;
+
+                memset(rec.name, 0, sizeof(rec.name));
+                memcpy(rec.name, name, strlen(name));
+                rc = cs_save_slot((int)slot, &rec);
+                if (rc != RESONA_OK) {
+                    status = rc == RESONA_ERR_ARG ? WX_ST_ARG : WX_ST_FAILED;
+                } else {
+                    memcpy(g_slot_names[slot], rec.name,
+                           sizeof(g_slot_names[slot]) - 1U);
+                    g_slot_names[slot][16] = '\0';
+                    g_dirty = true;
+                }
+            }
+        }
+        wx_put_u8(&out, (uint8_t)(slot >= 0 && slot < cs_slot_count() ? slot : 0));
         break;
     }
     case WX_CMD_SET_BYPASS: {

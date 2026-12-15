@@ -126,7 +126,8 @@ value triggering.
   "SAVE". Turn the left encoder to choose another preset number, then click to save the chain
   into that slot (replacing whatever was there) and make it the active preset. Long-press
   again (back/home) cancels.
-- **Load a preset**: click the preset header, turn to a slot (PATCH 1–12), click to load. Loading
+- **Load a preset**: click the preset header, turn to a slot (PATCH 1–12; preset 1 shows
+  **RBOX95** until it has a name), click to load. Loading
   replaces unsaved changes. Clicking an *empty* slot instead makes it the active slot with the
   current chain unsaved in it, so you can SAVE into any slot; the yellow dot means unsaved.
 - **Right encoder (Encoder 2)**: turn it to adjust the parameter mapped to it — long-press a
@@ -140,7 +141,9 @@ value triggering.
   allow MIDI on secure pages, so serve the folder with any static server such as
   `python3 -m http.server`, or open it over https), press **Connect**, and every effect's
   parameters, on/off, model and order, and the twelve preset slots are on one page. Changes are
-  live as you move them; use a slot's **Save** to store them. Device Settings and Global EQ are
+  live as you move them; use a slot's **Save** to store them. The **Rename** button next to the
+  preset dropdown renames the selected preset on the Box (web only, up to 15 characters), and
+  **Save As** asks for a preset number and stores the playing chain in that slot. Device Settings and Global EQ are
   currently not supported in the web editor — use the Box's own Settings page for those.
   Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
   of the current one) or delete the active scene — the same rules as on the Box, including
@@ -224,6 +227,16 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.87
+
+- Preset 1 now shows **RBOX95** as its placeholder name on the Box screen and in the web editor
+  while it is empty or has no name of its own.
+
+### 0.2.86
+
+- In the web editor, the preset row now has **Rename** (renames the selected preset on the Box,
+  web only) and **Save As** (asks for a preset number and stores the playing chain there) buttons.
 
 ### 0.2.85
 

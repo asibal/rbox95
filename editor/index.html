@@ -174,7 +174,7 @@ const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04
   GET_PACKS: 0x09, ADD_PACK: 0x0a, REMOVE_FX: 0x0b, MOVE_FX: 0x0c,
   GET_PRESETS: 0x0d, LOAD_PRESET: 0x0e, SAVE_PRESET: 0x0f, SET_BYPASS: 0x10,
   GET_SETTINGS: 0x11, SET_SETTING: 0x12, SET_EQ: 0x13,
-  SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c };
+  SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c, RENAME_PRESET: 0x1d };
 const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3 };
 const FLAG = { STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 };
 /* Setting ids for SET_SETTING (mirror WX_SET_* in chain.c). */
@@ -407,6 +407,10 @@ class Client {
     if (r.status !== ST.OK) throw new Error("The Box could not save that preset.");
     const rd = new Reader(r.payload);
     return { slot: rd.u8(), dirty: !!rd.u8() };
+  }
+  async renamePreset(slot, name) {
+    const w = new Writer(); w.i32(slot); w.str(name);
+    return (await this.call(CMD.RENAME_PRESET, w.bytes())).u8();
   }
   /* Scene replies are (active scene, present mask, aux): aux is the
    * requested scene for setScene, the created scene for addScene (the
@@ -734,6 +738,19 @@ class FakeBox {
           this.dirty = false;
           this.tablesDirty = false;
           w.u8(this.slot); w.u8(0);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.RENAME_PRESET: {
+          /* Mirror of the Box handler: stored slots only, name 1-15
+           * printable ASCII (the slot record's name cap). The chain and
+           * its dirty state are untouched. */
+          const slot = r.i32(), name = r.str();
+          if (slot < 0 || slot > 3 || !this.presets[slot].used ||
+              !/^[\x20-\x7e]{1,15}$/.test(name)) {
+            return this.reply(cmd, seq, ST.ARG, null);
+          }
+          this.presets[slot].name = name;
+          w.u8(slot);
           return this.reply(cmd, seq, ST.OK, w);
         }
         case CMD.SET_SCENE: {
@@ -1458,6 +1475,15 @@ if (typeof document !== "undefined") {
       <div class="fx-tools">${tools}</div>${params}</section>`;
   }
 
+  /* Display name for a preset slot, mirroring preset_name_for on the Box:
+   * preset 1 shows the RBOX95 placeholder while it is empty or unnamed
+   * (an auto-stamped "PATCH 1" counts as unnamed); other slots show their
+   * stored name, or "" (the dropdown then shows just "PATCH n"). */
+  function presetDisplayName(i, s) {
+    if (s.used && s.name && !(i === 0 && s.name === "PATCH 1")) return s.name;
+    return i === 0 ? "RBOX95" : "";
+  }
+
   /* Presets dropdown, like Scenes below: choosing a slot loads it on the
    * Box straight away (empty slots become the active, unsaved slot). Save
    * stores the playing chain in the selected slot. */
@@ -1465,14 +1491,66 @@ if (typeof document !== "undefined") {
     if (!S.presets) return "";
     const dirty = S.presets.dirty;
     const active = S.presets.slot;
-    const opts = S.presets.slots.map((s, i) =>
-      `<option value="${i}" ${i === active ? "selected" : ""}>PATCH ${i + 1}${s.used ? (s.name ? " — " + esc(s.name) : "") : " (empty)"}</option>`).join("");
+    const opts = S.presets.slots.map((s, i) => {
+      const shown = presetDisplayName(i, s);
+      return `<option value="${i}" ${i === active ? "selected" : ""}>PATCH ${i + 1}${shown ? " — " + esc(shown) : ""}${s.used ? "" : " (empty)"}</option>`;
+    }).join("");
+    const activeInfo = S.presets.slots[active];
     return `<h2>Presets${dirty ? ' <span class="dot" title="Unsaved changes">●</span>' : ""}</h2>
       <div class="row">
         <label>Preset <select data-act="preset" id="presetSel" aria-label="Preset slot">${opts}</select></label>
+        <button data-act="renamepreset" ${activeInfo && activeInfo.used ? "" : "disabled"}>Rename</button>
+        <button data-act="saveaspreset">Save As</button>
       </div>
       <p class="hint">Choosing a preset loads it on the Box (unsaved changes are lost). Use
-      <b>Save Preset</b> in the top bar to store the playing chain in the selected slot.</p>`;
+      <b>Save Preset</b> in the top bar to store the playing chain in the selected slot,
+      <b>Rename</b> to set the selected preset's name on the Box (web only, up to 15 characters;
+      an empty slot has no preset to rename yet), or <b>Save As</b> to store the playing chain
+      in a preset number you enter.</p>`;
+  }
+
+  /* Rename/Save As prompt flows. A cancelled prompt (null) just does
+   * nothing; an invalid entry alerts and also sends nothing. The name
+   * limit (15 printable ASCII chars) is the slot record's name cap, so
+   * the stored format does not change. */
+  function renameActivePreset() {
+    if (!S.client || !S.presets) return;
+    const sel = document.getElementById("presetSel");
+    const slot = sel ? Number(sel.value) : S.presets.slot;
+    const info = S.presets.slots[slot];
+    if (!info || !info.used) {
+      alert("That preset slot is empty — save a preset there first, then rename it.");
+      return;
+    }
+    const current = presetDisplayName(slot, info) || `PATCH ${slot + 1}`;
+    const entered = prompt(`New name for preset ${slot + 1} (up to 15 characters):`, current);
+    if (entered === null) return;
+    const name = entered.trim();
+    if (!/^[\x20-\x7e]{1,15}$/.test(name)) {
+      alert("Preset names must be 1-15 printable ASCII characters. Rename cancelled.");
+      return;
+    }
+    if (name === current) return;
+    act2(() => S.client.renamePreset(slot, name));
+  }
+
+  function saveAsPreset() {
+    if (!S.client || !S.presets) return;
+    const count = S.presets.count;
+    const entered = prompt(`Save the current chain as preset number (1-${count}):`,
+      String(S.presets.slot + 1));
+    if (entered === null) return;
+    const text = entered.trim();
+    if (!/^\d+$/.test(text) || Number(text) < 1 || Number(text) > count) {
+      alert(`Enter a preset number from 1 to ${count}. Save As cancelled.`);
+      return;
+    }
+    const slot = Number(text) - 1;
+    if (slot !== S.presets.slot && S.presets.slots[slot].used &&
+        !confirm(`Preset ${slot + 1} already holds a preset. Overwrite it?`)) {
+      return;
+    }
+    act2(() => S.client.savePreset(slot, true));
   }
 
   /* Scenes live directly below Presets. The dropdown shows the active
@@ -1697,6 +1775,10 @@ if (typeof document !== "undefined") {
       if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const pack = Number($("addPack").value), pos = S.chain ? S.chain.fx.length : 0; // always append at end
       act2(() => S.client.addPack(pack, pos));
+    } else if (act === "renamepreset") {
+      renameActivePreset();
+    } else if (act === "saveaspreset") {
+      saveAsPreset();
     } else if (act === "addscene") {
       act2(() => S.client.addScene());
     } else if (act === "deletescene") {
