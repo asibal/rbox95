@@ -26,7 +26,7 @@
   input[type="checkbox"] { accent-color: #3000e0; }
   .status { opacity: .8; font-size: .9rem; }
   .error { color: #ff6b5e; font-weight: 600; }
-  .fx { border: 1px solid #8886; border-radius: 6px; padding: .6rem .9rem; margin: .6rem 0; opacity: .7; }
+  .fx { border: 1px solid #8886; border-radius: 6px; padding: .6rem .9rem; margin: .6rem 0; opacity: .6; }
   .fx.touch-active { opacity: 1; border-color: var(--ctl-pop-bg, #3000e0); }
   .fx:not(.touch-active) .swipeCtl { pointer-events: none; }
   .fx-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
@@ -1033,8 +1033,8 @@ if (typeof document !== "undefined") {
   const TOUCH_COOKIE = "rbox95_editor_touch";
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
   const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 10,
-    popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9, pctOffset: 12 };
-  const TOUCH_CFG_VERSION = 16;
+    popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9, pctOffset: 12, initSwipe: 24, activateOnRelease: false };
+  const TOUCH_CFG_VERSION = 19;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -1061,6 +1061,8 @@ if (typeof document !== "undefined") {
     if (Number.isFinite(raw.pctHeight)) touchCfg.pctHeight = Math.max(0, Math.min(24, raw.pctHeight));
     if (Number.isFinite(raw.topSavePad)) touchCfg.topSavePad = Math.max(0, Math.min(24, raw.topSavePad));
     if (Number.isFinite(raw.pctOffset)) touchCfg.pctOffset = Math.max(0, Math.min(30, raw.pctOffset));
+    if (Number.isFinite(raw.initSwipe)) touchCfg.initSwipe = Math.max(0, Math.min(100, Math.round(raw.initSwipe)));
+    if (typeof raw.activateOnRelease === "boolean") touchCfg.activateOnRelease = raw.activateOnRelease;
   }
   (function loadTouchCfg() {
     let raw = null;
@@ -1075,12 +1077,16 @@ if (typeof document !== "undefined") {
     if (raw.v !== TOUCH_CFG_VERSION) {
       /* Older cookie: drop keys whose defaults changed (percentage bar height
        * before v11, popup bottom margin before v12, top-bar save padding
-       * before v14, percentage bar offset before v16); the removed ring keys
-       * are simply neither read nor saved. Other settings are kept. */
+       * before v14, percentage bar offset before v16, initial swipe length
+       * before v18, activate-on-release before v19); removed keys (ring,
+       * touch activation delay) are simply neither read nor saved.
+       * Other settings are kept. */
       if (raw.v < 11) delete raw.pctHeight;
       if (raw.v < 12) delete raw.popGap;
       if (raw.v < 14) delete raw.topSavePad;
-      delete raw.pctOffset;
+      if (raw.v < 16) delete raw.pctOffset;
+      if (raw.v < 18) delete raw.initSwipe;
+      delete raw.activateOnRelease;
     }
     touchCfgFrom(raw);
     saveTouchCfg();
@@ -1243,7 +1249,7 @@ if (typeof document !== "undefined") {
   }
   let swipeDrag = null;
   /* Touch activation: at most one effect block accepts swipe gestures.
-   * Inactive blocks are dimmed; clicking/tapping a block activates it. */
+   * Inactive blocks are dimmed; releasing a tap/touch on a block activates it. */
   let touchActiveFx = -1;
   function setTouchActive(idx) {
     touchActiveFx = idx;
@@ -1297,7 +1303,7 @@ if (typeof document !== "undefined") {
       return;
     }
     swipeDrag = { id: e.pointerId, el, fx, pidx, value: row.value, lastX: e.clientX,
-      startX: e.clientX, startY: e.clientY, rem: 0, grid: 0, changed: false };
+      startX: e.clientX, startY: e.clientY, steppedPx: 0, grid: 0, changed: false };
     el.classList.remove("stepped");
     el.classList.remove("popshow");
     clearTimeout(popTimers.get(el));
@@ -1305,15 +1311,18 @@ if (typeof document !== "undefined") {
     try { el.setPointerCapture(e.pointerId); } catch (_) { /* capture is best effort */ }
   });
 
-  /* Clicking/tapping an effect block activates its touch controls (and
-   * deactivates any other block). Registered after the swipe handler above
-   * so a first touch on an inactive block activates without swiping. */
-  document.addEventListener("pointerdown", e => {
+  /* Activating a block: by default on the initial press; with the
+   * "Activate on release" setting, on release instead. Both listeners are
+   * registered after the swipe handler above so a first gesture on an
+   * inactive block activates without swiping. */
+  function maybeActivate(e) {
     const sec = e.target.closest && e.target.closest(".fx");
     if (!sec) return;
     const idx = Number(sec.dataset.fx);
     if (Number.isFinite(idx) && touchActiveFx !== idx) setTouchActive(idx);
-  });
+  }
+  document.addEventListener("pointerdown", e => { if (!touchCfg.activateOnRelease) maybeActivate(e); });
+  document.addEventListener("pointerup", e => { if (touchCfg.activateOnRelease) maybeActivate(e); });
 
   document.addEventListener("pointermove", e => {
     const d = swipeDrag;
@@ -1324,16 +1333,24 @@ if (typeof document !== "undefined") {
     d.lastX = e.clientX;
     /* Swipe direction is normal for the value: finger right raises it,
      * finger left lowers it. The tick lines follow the finger. */
-    const sdx = dx;
-    d.rem += sdx;
     const lines = d.el.querySelector(".swipeCtl-lines");
     if (lines) {
       d.grid = (d.grid + dx) % 24;
       lines.style.backgroundPositionX = d.grid + "px";
     }
-    const steps = Math.trunc(d.rem / touchCfg.speed);
+    /* Initial swipe length: the popup appears from the first movement, but
+     * travel inside the deadzone does not step the value (guards against
+     * accidental changes while scrolling). Steps count travel beyond it. */
+    const total = e.clientX - d.startX;
+    if (Math.abs(total) >= 8) {
+      d.el.classList.add("stepped", "popshow");
+      clearTimeout(popTimers.get(d.el));
+    }
+    const init = touchCfg.initSwipe;
+    const eff = total > init ? total - init : total < -init ? total + init : 0;
+    const steps = Math.trunc((eff - d.steppedPx) / touchCfg.speed);
     if (!steps) return;
-    d.rem -= steps * touchCfg.speed;
+    d.steppedPx += steps * touchCfg.speed;
     const v = stepValue(row, d.pidx, steps, d.value);
     if (commitParamValue(d.fx, d.pidx, row, v, steps > 0 ? 1 : -1)) {
       d.value = row.value;
@@ -1342,7 +1359,7 @@ if (typeof document !== "undefined") {
       d.el.classList.add("popshow");  /* control pct bar hides while popup is up */
       clearTimeout(popTimers.get(d.el));
     }
-    if (row.value === row.min || row.value === row.max) d.rem = 0; /* nothing banked past an end */
+    if (row.value === row.min || row.value === row.max) d.steppedPx = eff; /* nothing banked past an end */
   });
 
   const btnFlashTimers = new WeakMap();
@@ -1639,6 +1656,12 @@ if (typeof document !== "undefined") {
         <label>Top bar save padding
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlTopSavePad"
             value="${touchCfg.topSavePad}" data-act="touchcfg" data-key="topSavePad" aria-label="Top bar save button padding in pixels"> px</label>
+        <label>Initial swipe length
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlInitSwipe"
+            value="${touchCfg.initSwipe}" data-act="touchcfg" data-key="initSwipe" aria-label="Initial swipe length in pixels before the first value step"> px</label>
+        <label><input type="checkbox" id="ctlActivateRelease"
+            data-act="touchcfg" data-key="activateOnRelease" ${touchCfg.activateOnRelease ? "checked" : ""}
+            aria-label="Activate effect block on release instead of initial touch"> Activate on release</label>
       </div>
       <p class="hint">Drag a coloured parameter bar left or right to change it: swipe right to raise
       the value, swipe left to lower it, one step per the distance above, with the value shown in
@@ -1690,6 +1713,8 @@ if (typeof document !== "undefined") {
         const hex = normHex(el.value);
         if (!hex) return; /* keep the last valid colour while typing */
         touchCfg.popColor = hex;
+      } else if (key === "activateOnRelease") {
+        touchCfg.activateOnRelease = !!el.checked;
       } else {
         const v = parseFloat(el.value);
         if (!Number.isFinite(v) || v < 0) return;
@@ -1702,6 +1727,7 @@ if (typeof document !== "undefined") {
         else if (key === "pctHeight") touchCfg.pctHeight = Math.max(0, Math.min(24, v));
         else if (key === "topSavePad") touchCfg.topSavePad = Math.max(0, Math.min(24, v));
         else if (key === "pctOffset") touchCfg.pctOffset = Math.max(0, Math.min(30, v));
+        else if (key === "initSwipe") touchCfg.initSwipe = Math.max(0, Math.min(100, Math.round(v)));
       }
       saveTouchCfg();
       applyTouchCfg();
@@ -1764,10 +1790,12 @@ if (typeof document !== "undefined") {
       if (key === "popColor") {
         if (!normHex(el.value)) { toast("Popup colour must be a hex colour, e.g. #3000e0."); }
         el.value = touchCfg.popColor;
+      } else if (key === "activateOnRelease") {
+        el.checked = touchCfg.activateOnRelease;
       } else {
         if (String(el.value).trim() === "") toast("Enter a number.");
         const keys = { speed: "speed", height: "height", popSize: "popSize", popGap: "popGap",
-          popHold: "popHold", popFade: "popFade", pctHeight: "pctHeight", topSavePad: "topSavePad", pctOffset: "pctOffset" };
+          popHold: "popHold", popFade: "popFade", pctHeight: "pctHeight", topSavePad: "topSavePad", pctOffset: "pctOffset", initSwipe: "initSwipe" };
         el.value = String(touchCfg[keys[key]]);
       }
     }
