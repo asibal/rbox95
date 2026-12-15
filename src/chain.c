@@ -38,6 +38,10 @@
 #define LED_BYPASS_FLASH_MS 200U
 #define TIMER_POLL 1U
 #define TIMER_STORE 2U /* stepped app-store writes (one flash write per tick) */
+#define TIMER_STEP 3U  /* coalesced rapid preset steps (knob-rest load) */
+#define TIMER_MODEL 4U /* coalesced model/variant scroll (knob-rest recreate) */
+#define STEP_DEBOUNCE_MS 350U
+#define MODEL_DEBOUNCE_MS 350U
 #define PACK_MAX 37U /* catalog entries: 5 factory engines + up to 32 installed packs */
 #define TOAST_MS 2500U
 
@@ -131,6 +135,25 @@ static uint8_t g_settings_selected;
 static uint8_t g_global_eq_selected;
 static uint8_t g_gesture_actions[GESTURE_COUNT];
 static int g_model_edit = -1;
+
+/* Pending model/variant scroll: editor detents update the displayed target
+ * (g_model_edit) immediately but the expensive cg_recreate runs once when
+ * the knob rests (TIMER_MODEL) or is flushed by save/scene/home/WX paths. */
+static bool g_model_pending;
+static uint8_t g_model_pending_fx;
+static bool g_model_pending_model;  /* g_model_pending_idx is valid */
+static int g_model_pending_idx;     /* bank position */
+static bool g_model_pending_variant; /* g_model_pending_var is valid */
+static uint8_t g_model_pending_var;
+/* Rapid preset steps (Enc2 PRESET+/-): first detent loads immediately; a
+ * detent arriving within STEP_DEBOUNCE_MS of the previous step is coalesced
+ * into g_step_target and loaded when the knob rests (TIMER_STEP). */
+static bool g_step_pending;
+static int g_step_target = -1;
+static uint32_t g_last_step_ms;
+
+static void model_pending_flush(void);
+static void model_pending_cancel(void);
 static bool g_editing;
 static bool g_reorder_mode;
 static bool g_preset_browse;
@@ -1353,6 +1376,7 @@ static void apply_scene_internal(uint8_t no)
     uint8_t prev_enabled[CG_MAX_FX];
     uint16_t prev_q[CG_MAX_FX][CG_MAX_PARAMS];
 
+    model_pending_flush(); /* structural edit first; may clear scenes */
     if (!scene_is_present(no)) {
         return;
     }
@@ -1488,6 +1512,7 @@ static int save_current_preset(bool force, bool quiet)
     int index = g_preset_slot;
     int rc;
 
+    model_pending_flush(); /* a scrolled-but-unapplied model must be saved */
     if (index < 0 || index >= cs_slot_count()) {
         show_toast("NO PRESET SLOT");
         return -1;
@@ -1780,6 +1805,7 @@ static bool apply_slot(const cs_slot_t *slot, int index)
     uint32_t t0 = now();
     char line[64];
 
+    model_pending_cancel(); /* the load supersedes any unapplied model scroll */
     memcpy(saved, g_fx, sizeof(saved));
     /* Capture Q while the handles are alive, for the rollback below
      * (recreate_saved_chain's own prefill would find them destroyed). */
@@ -1923,6 +1949,10 @@ static bool load_slot(int index)
 {
     static cs_slot_t slot;
 
+    /* A direct load (MIDI/WX/confirm/immediate step) supersedes any coalesced
+     * pending step. */
+    g_step_pending = false;
+    (void)P->timer_stop(TIMER_STEP);
     if (index < 0 || index >= cs_slot_count() || !cs_load_slot(index, &slot)) {
         return false;
     }
@@ -2054,13 +2084,32 @@ static void confirm_save_as(void)
 static void step_preset(int delta)
 {
     int next;
+    uint32_t ms;
 
     if (delta == 0 || cs_slot_count() == 0) {
         return;
     }
     /* A successful load lands on the main page (apply_slot resets the
      * view); a refused/empty step must not yank the user out of the
-     * page they are on. */
+     * page they are on. The first detent of a burst loads immediately;
+     * detents arriving within STEP_DEBOUNCE_MS of the previous step are
+     * coalesced and loaded once the knob rests (TIMER_STEP), so spinning
+     * Enc2 through presets does not recreate a chain per detent. */
+    ms = now();
+    if (g_step_pending || (uint32_t)(ms - g_last_step_ms) < STEP_DEBOUNCE_MS) {
+        int base = g_step_pending ? g_step_target : g_preset_slot;
+
+        next = clamp_int(base + (delta > 0 ? 1 : -1), 0, cs_slot_count() - 1);
+        if (next == g_preset_slot) {
+            return;
+        }
+        g_step_pending = true;
+        g_step_target = next;
+        g_last_step_ms = ms;
+        (void)P->timer_start(TIMER_STEP, STEP_DEBOUNCE_MS, 1U);
+        return;
+    }
+    g_last_step_ms = ms;
     next = clamp_int(g_preset_slot + (delta > 0 ? 1 : -1), 0, cs_slot_count() - 1);
     if (next != g_preset_slot) {
         if (!load_slot(next)) {
@@ -2600,6 +2649,7 @@ static void solo_enter(const pack_item_t *it)
     fx_t item;
     int rc;
 
+    model_pending_cancel(); /* solo replaces the whole chain */
     if (!solo_snapshot_clear()) {
         g_view = BOX_VIEW_SETTINGS;
         show_toast("EFFECT FAILED");
@@ -3171,14 +3221,86 @@ static void move_effect(int delta)
     g_selected_main_item = (uint8_t)(MAIN_EFFECT0 + next);
 }
 
+static void model_pending_cancel(void)
+{
+    g_model_pending = false;
+    g_model_pending_model = false;
+    g_model_pending_variant = false;
+    g_model_edit = -1;
+    (void)P->timer_stop(TIMER_MODEL);
+}
+
+/* Apply a coalesced model/variant scroll: one cg_recreate for the final
+ * target instead of one per detent. Flushed at knob-rest (TIMER_MODEL) and
+ * by save/scene-switch/home/editor-confirm/WX paths. */
+static void model_pending_flush(void)
+{
+    uint8_t e;
+    bool had_model;
+    bool had_variant;
+    uint8_t pending_var;
+    int idx;
+    int bank;
+    uint32_t model;
+    uint8_t var;
+    int rc;
+
+    if (!g_model_pending) {
+        return;
+    }
+    e = g_model_pending_fx;
+    had_model = g_model_pending_model;
+    had_variant = g_model_pending_variant;
+    pending_var = g_model_pending_var;
+    idx = g_model_pending_idx;
+    g_model_pending = false;
+    g_model_pending_model = false;
+    g_model_pending_variant = false;
+    (void)P->timer_stop(TIMER_MODEL);
+    if (e >= g_fx_count || !effect_builtin(e) || g_fx[e].handle == 0U) {
+        g_model_edit = -1;
+        return;
+    }
+    bank = model_bank(e);
+    if (had_model) {
+        if (bank < 0 || idx < 0 || idx >= (int)g_model_count[bank]) {
+            g_model_edit = model_browse_origin(e);
+            return;
+        }
+        model = RESONA_ENTRY_INDEX(g_model_ids[bank][idx]);
+    } else {
+        model = g_fx[e].model == CG_PACK_AUTO_MODEL ?
+                RESONA_EFFECT_AUTO_MODEL : g_fx[e].model;
+    }
+    var = g_fx[e].variant;
+    if (had_variant && pending_var < effect_variant_count(e)) {
+        var = pending_var;
+    }
+    rc = cg_recreate(e, model, var, g_bypass != 0);
+    if (rc == RESONA_OK) {
+        if (had_model) {
+            g_model_edit = idx;
+        }
+        if (!g_solo_active) {
+            g_preset_dirty = true;
+            scenes_on_structural_edit();
+        }
+        g_dirty = true;
+    } else {
+        show_toast(error_label(rc, false));
+        if (had_model) {
+            g_model_edit = model_browse_origin(e);
+        }
+    }
+}
+
 static void move_model(int delta)
 {
     uint8_t e = g_selected_effect;
     int bank = model_bank(e);
     int n = bank >= 0 ? (int)g_model_count[bank] : 0;
-    int current = model_selected(e);
+    int current;
     int next;
-    int rc;
 
     if (chain_locked_by_scenes() && !g_solo_active) {
         show_scene_lock_toast();
@@ -3187,30 +3309,43 @@ static void move_model(int delta)
     if (delta == 0 || n == 0 || !effect_builtin(e)) {
         return;
     }
+    current = (g_model_pending && g_model_pending_fx == e &&
+               g_model_pending_model) ?
+              g_model_pending_idx : model_selected(e);
     next = clamp_int((current < 0 ? (delta > 0 ? -1 : n) : current) + delta, 0, n - 1);
     if (next == current) {
         return;
     }
-    rc = cg_recreate(e, RESONA_ENTRY_INDEX(g_model_ids[bank][next]), g_fx[e].variant,
-                     g_bypass != 0);
-    if (rc == RESONA_OK) {
-        g_model_edit = next;
-        if (!g_solo_active) {
-            g_preset_dirty = true;
-            scenes_on_structural_edit();
+    if (next == model_selected(e)) {
+        /* Scrolled back to the playing model: nothing to recreate. */
+        if (g_model_pending && g_model_pending_fx == e) {
+            g_model_pending_model = false;
+            if (!g_model_pending_variant) {
+                g_model_pending = false;
+                (void)P->timer_stop(TIMER_MODEL);
+            }
         }
+        g_model_edit = next;
         g_dirty = true;
-    } else {
-        show_toast(error_label(rc, false));
+        return;
     }
+    /* The name scrolls instantly (g_model_edit); the recreate runs once
+     * MODEL_DEBOUNCE_MS after the last detent. */
+    g_model_pending = true;
+    g_model_pending_fx = e;
+    g_model_pending_model = true;
+    g_model_pending_idx = next;
+    g_model_edit = next;
+    (void)P->timer_start(TIMER_MODEL, MODEL_DEBOUNCE_MS, 1U);
+    g_dirty = true;
 }
 
 static void move_subtype(int delta)
 {
     uint8_t e = g_selected_effect;
     uint8_t count = effect_variant_count(e);
+    uint8_t current;
     uint8_t next;
-    int rc;
 
     if (chain_locked_by_scenes() && !g_solo_active) {
         show_scene_lock_toast();
@@ -3219,21 +3354,31 @@ static void move_subtype(int delta)
     if (delta == 0 || count <= 1U || !effect_builtin(e)) {
         return;
     }
-    next = step_index_clamped(g_fx[e].variant, delta, count);
-    if (next == g_fx[e].variant) {
+    current = (g_model_pending && g_model_pending_fx == e &&
+               g_model_pending_variant) ?
+              g_model_pending_var : g_fx[e].variant;
+    next = step_index_clamped(current, delta, count);
+    if (next == current) {
         return;
     }
-    rc = cg_recreate(e, g_fx[e].model == CG_PACK_AUTO_MODEL ?
-                     RESONA_EFFECT_AUTO_MODEL : g_fx[e].model, next, g_bypass != 0);
-    if (rc == RESONA_OK) {
-        if (!g_solo_active) {
-            g_preset_dirty = true;
-            scenes_on_structural_edit();
+    if (next == g_fx[e].variant) {
+        /* Scrolled back to the playing variant: nothing to recreate. */
+        if (g_model_pending && g_model_pending_fx == e) {
+            g_model_pending_variant = false;
+            if (!g_model_pending_model) {
+                g_model_pending = false;
+                (void)P->timer_stop(TIMER_MODEL);
+            }
         }
         g_dirty = true;
-    } else {
-        show_toast(error_label(rc, false));
+        return;
     }
+    g_model_pending = true;
+    g_model_pending_fx = e;
+    g_model_pending_variant = true;
+    g_model_pending_var = next;
+    (void)P->timer_start(TIMER_MODEL, MODEL_DEBOUNCE_MS, 1U);
+    g_dirty = true;
 }
 
 /* A user pack has no TYPE/model selector row in its editor (it showed only
@@ -3522,6 +3667,7 @@ static void open_selected_block(void)
 
 static void home_action(void)
 {
+    model_pending_flush(); /* leaving the editor applies a pending model scroll */
     if (g_view == BOX_VIEW_GLOBAL_EQ) {
         eq_apply(true);
     }
@@ -3607,6 +3753,9 @@ static void primary_action(void)
         }
         break;
     case BOX_VIEW_EDITOR:
+        if (g_editing) {
+            model_pending_flush(); /* confirm applies a pending model scroll */
+        }
         if (g_editor_focus == BOX_EDITOR_FOCUS_BLOCK || g_editor_focus == BOX_EDITOR_FOCUS_STATE) {
             g_editing = !g_editing;
         } else if (g_editor_focus == BOX_EDITOR_FOCUS_TYPE && effect_variant_count(g_selected_effect) > 1U) {
@@ -3690,6 +3839,7 @@ static void encoder1_long_action(void)
     bool on_pedal = g_selected_main_item >= MAIN_EFFECT0 &&
                     g_selected_main_item < MAIN_EFFECT0 + g_fx_count;
 
+    model_pending_flush(); /* long-press exits apply a pending model scroll */
     if (g_view == BOX_VIEW_ADD) {
         g_view = BOX_VIEW_MAIN;
         g_dirty = true;
@@ -4842,6 +4992,7 @@ static void wx_handle(const resona_app_event *ev)
             status = WX_ST_FAILED;
             break;
         }
+        model_pending_flush(); /* apply any encoder scroll first, in order */
         rc = cg_recreate((uint8_t)idx,
                          pos < 0 ? RESONA_EFFECT_AUTO_MODEL :
                                    RESONA_ENTRY_INDEX(g_model_ids[bank][pos]),
@@ -4905,6 +5056,7 @@ static void wx_handle(const resona_app_event *ev)
             status = WX_ST_FAILED;
             break;
         }
+        model_pending_flush(); /* apply any encoder scroll first, in order */
         rc = cg_recreate((uint8_t)idx,
                          x->model == CG_PACK_AUTO_MODEL ? RESONA_EFFECT_AUTO_MODEL : x->model,
                          var, g_bypass != 0);
@@ -5669,7 +5821,16 @@ static void app_event(void *state, const resona_app_event *ev)
         wx_handle(ev);
         break;
     case RESONA_APP_EV_TIMER:
-        if (ev->u.timer.id == TIMER_POLL) {
+        if (ev->u.timer.id == TIMER_STEP) {
+            g_step_pending = false;
+            g_last_step_ms = now();
+            if (g_step_target >= 0 && g_step_target != g_preset_slot &&
+                !load_slot(g_step_target)) {
+                show_toast("EMPTY SLOT");
+            }
+        } else if (ev->u.timer.id == TIMER_MODEL) {
+            model_pending_flush();
+        } else if (ev->u.timer.id == TIMER_POLL) {
             refresh_chain();
         }
         break;

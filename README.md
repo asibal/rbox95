@@ -109,7 +109,9 @@ value triggering.
 
 - **Turn the left encoder** to move across the header and pedals.
 - **Click a pedal** to open its editor. There you can turn it on or off, switch models (Resona,
-  NAM and Cab), switch the Gate between Gate and Auto Gate, and adjust its parameters.
+  NAM and Cab), switch the Gate between Gate and Auto Gate, and adjust its parameters. Model
+  and Gate-type names scroll as you turn; the sound switches once the knob rests (or when you
+  leave the editor), so spinning through models stays smooth.
 - **Move pedals** (when no S2–S5 scenes exist; while scenes exist the chain is locked — see
   above): long-press a pedal, turn to move it, click to finish. While moving, long-press
   again to remove that effect.
@@ -227,6 +229,10 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.97
+
+- Spinning through preset steps or models no longer reloads/recreates the effect on every detent: the first preset step still loads instantly, rapid steps load once the knob rests, and model names scroll immediately while the sound switches at rest.
 
 ### 0.2.96
 
