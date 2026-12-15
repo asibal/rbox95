@@ -230,6 +230,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.98
+
+- Internal: scene switching does its live-state check in a single pass and only snapshots rollback data when a scene actually turns an effect on or off (no sound or control changes).
+
 ### 0.2.97
 
 - Spinning through preset steps or models no longer reloads/recreates the effect on every detent: the first preset step still loads instantly, rapid steps load once the knob rests, and model names scroll immediately while the sound switches at rest.

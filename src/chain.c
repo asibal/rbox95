@@ -1288,22 +1288,38 @@ static uint8_t scene_step(uint8_t current, int delta)
     return list[np];
 }
 
-static bool live_matches_scene(uint8_t no)
+/* Single pass over the live chain: does live match scene `no` exactly, and
+ * (when the capture arrays are non-NULL) snapshot live enabled+Q for rollback
+ * in the same pass. Replaces the former matches-check + separate capture
+ * scan pair in apply_scene_internal. */
+static bool live_matches_scene_capture(uint8_t no,
+                                       uint8_t cap_enabled[CG_MAX_FX],
+                                       uint16_t cap_q[CG_MAX_FX][CG_MAX_PARAMS])
 {
+    bool matches = true;
+
     for (uint8_t e = 0U; e < g_fx_count; ++e) {
         uint32_t pc = g_fx[e].param_count > CG_MAX_PARAMS ? CG_MAX_PARAMS :
                       g_fx[e].param_count;
 
+        if (cap_enabled) {
+            cap_enabled[e] = g_fx[e].enabled;
+        }
         if ((g_fx[e].enabled != 0U) != (scene_enabled_of(no, e) != 0U)) {
-            return false;
+            matches = false;
         }
         for (uint32_t p = 0U; p < pc; ++p) {
-            if (fx_q_value(&g_fx[e], p) != scene_q_of(no, e, p)) {
-                return false;
+            uint16_t qv = fx_q_value(&g_fx[e], p);
+
+            if (cap_q) {
+                cap_q[e][p] = qv;
+            }
+            if (qv != scene_q_of(no, e, p)) {
+                matches = false;
             }
         }
     }
-    return true;
+    return matches;
 }
 
 static void set_fx_param_q(uint8_t e, uint32_t p, uint16_t qv)
@@ -1380,13 +1396,32 @@ static void apply_scene_internal(uint8_t no)
     if (!scene_is_present(no)) {
         return;
     }
-    if (no == g_scene_index && live_matches_scene(no)) {
-        g_scene_target = no;
-        g_dirty = true;
-        return;
+    {
+        /* One scan decides same-scene no-op and full-vs-union, capturing
+         * rollback values in the same pass — but only when some enabled
+         * flag will change: apply_scene_values can only fail via the graph
+         * commit that an enabled change triggers, so a param-only switch
+         * needs no rollback snapshot at all. */
+        bool will_rebuild = false;
+        bool matches_active;
+        uint8_t e;
+
+        for (e = 0U; e < g_fx_count; ++e) {
+            if ((g_fx[e].enabled != 0U) != (scene_enabled_of(no, e) != 0U)) {
+                will_rebuild = true;
+                break;
+            }
+        }
+        matches_active = live_matches_scene_capture(g_scene_index,
+                                                    will_rebuild ? prev_enabled : NULL,
+                                                    will_rebuild ? prev_q : NULL);
+        if (no == g_scene_index && matches_active) {
+            g_scene_target = no;
+            g_dirty = true;
+            return;
+        }
+        full = !matches_active;
     }
-    full = !live_matches_scene(g_scene_index);
-    capture_live_arrays(prev_enabled, prev_q);
     if (!apply_scene_values(no, full)) {
         /* Graph refused: restore the previous scene's live values and
          * keep the old scene active. */
