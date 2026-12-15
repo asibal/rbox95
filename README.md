@@ -228,6 +228,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.95
+
+- Internal: effect parameter metadata is now cached per instance, speeding up preset loads, scene switches and editor redraws (no sound or control changes).
+
 ### 0.2.94
 
 - Internal: preset-load and startup timing lines added to the device log (no sound or control changes).

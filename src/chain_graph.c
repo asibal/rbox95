@@ -16,6 +16,62 @@ typedef struct {
 
 static graph_t g_graph;
 
+/* Parameter-metadata cache, keyed by effect handle: resona_effect_param is
+ * immutable for a given handle (effects.h), but fetching it costs a platform
+ * call, and the load/editor/scene paths used to refetch it 2-3x per parameter
+ * per operation. Keying by handle (not by chain slot) keeps the cache valid
+ * across fx_t copies/moves and staged replacements; cg_destroy_item clears
+ * the slot so a recycled handle can never inherit stale metadata. Pool-full
+ * (more live handles than slots) degrades to live fetches. */
+#define CG_PARAM_CACHE_SLOTS 20U
+
+typedef struct {
+    resona_effect_handle handle; /* 0 = free slot */
+    uint8_t count;               /* params fetched for this handle */
+    uint16_t ok_mask;            /* bit i: params[i] fetched successfully */
+    resona_effect_param params[CG_MAX_PARAMS];
+} param_cache_t;
+
+static param_cache_t g_param_cache[CG_PARAM_CACHE_SLOTS];
+
+static param_cache_t *param_cache_find(resona_effect_handle handle)
+{
+    uint32_t i;
+
+    if (handle == 0U) {
+        return NULL;
+    }
+    for (i = 0U; i < CG_PARAM_CACHE_SLOTS; ++i) {
+        if (g_param_cache[i].handle == handle) {
+            return &g_param_cache[i];
+        }
+    }
+    return NULL;
+}
+
+static param_cache_t *param_cache_claim(resona_effect_handle handle)
+{
+    uint32_t i;
+
+    for (i = 0U; i < CG_PARAM_CACHE_SLOTS; ++i) {
+        if (g_param_cache[i].handle == 0U) {
+            memset(&g_param_cache[i], 0, sizeof(g_param_cache[i]));
+            g_param_cache[i].handle = handle;
+            return &g_param_cache[i];
+        }
+    }
+    return NULL;
+}
+
+static void param_cache_invalidate(resona_effect_handle handle)
+{
+    param_cache_t *c = param_cache_find(handle);
+
+    if (c) {
+        memset(c, 0, sizeof(*c));
+    }
+}
+
 /* USB capture: 0 = wet/dry split (default, matches stored settings byte 0),
  * 1 = stereo wet on both channels. */
 static bool g_usb_stereo_wet;
@@ -40,6 +96,7 @@ void cg_init(const resona_platform *platform)
     P = platform;
     memset(g_fx, 0, sizeof(g_fx));
     g_fx_count = 0U;
+    memset(g_param_cache, 0, sizeof(g_param_cache));
 }
 
 bool cg_has_entry_pack_id(void)
@@ -70,12 +127,52 @@ int cg_entry_pack_id(uint32_t entry, char *id, uint32_t cap)
 
 int cg_param_info(const fx_t *fx, uint32_t index, resona_effect_param *out)
 {
+    param_cache_t *c;
+    int rc;
+
     if (!fx || !out || fx->handle == 0U || index >= CG_MAX_PARAMS ||
         index >= fx->param_count) {
         return RESONA_ERR_ARG;
     }
     memset(out, 0, sizeof(*out));
-    return P->effect_param_info(fx->handle, index, out);
+    c = param_cache_find(fx->handle);
+    if (c && index < c->count && (c->ok_mask & (uint16_t)(1U << index))) {
+        *out = c->params[index];
+        return RESONA_OK;
+    }
+    if (!c) {
+        /* First touch of this handle: fetch all its parameters once. */
+        c = param_cache_claim(fx->handle);
+        if (c) {
+            uint32_t n = fx->param_count < CG_MAX_PARAMS ?
+                         fx->param_count : CG_MAX_PARAMS;
+            uint32_t i;
+
+            for (i = 0U; i < n; ++i) {
+                if (P->effect_param_info(fx->handle, i, &c->params[i]) == RESONA_OK) {
+                    c->ok_mask |= (uint16_t)(1U << i);
+                } else {
+                    memset(&c->params[i], 0, sizeof(c->params[i]));
+                }
+            }
+            c->count = (uint8_t)n;
+            if (index < c->count && (c->ok_mask & (uint16_t)(1U << index))) {
+                *out = c->params[index];
+                return RESONA_OK;
+            }
+        }
+    }
+    /* Cache miss for this index (fetch failed or pool full): live fetch,
+     * stored on success so later calls hit the cache. */
+    rc = P->effect_param_info(fx->handle, index, out);
+    if (rc == RESONA_OK && c && index < CG_MAX_PARAMS) {
+        c->params[index] = *out;
+        c->ok_mask |= (uint16_t)(1U << index);
+        if (index >= c->count) {
+            c->count = (uint8_t)(index + 1U);
+        }
+    }
+    return rc;
 }
 
 float cg_param_value(const fx_t *fx, uint32_t index)
@@ -360,6 +457,7 @@ int cg_destroy_item(fx_t *fx)
     if (fx->handle != 0U) {
         rc = P->effect_destroy(fx->handle);
         if (rc == RESONA_OK) {
+            param_cache_invalidate(fx->handle);
             fx->handle = 0U; /* only forget handles the platform released */
         }
     }
