@@ -228,6 +228,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.96
+
+- Preset switching no longer drops to dry while the new preset loads: effects that carry over are reused in place, and replacements are prepared before the switch happens. Reloading the current preset when nothing was changed is now skipped entirely.
+
 ### 0.2.95
 
 - Internal: effect parameter metadata is now cached per instance, speeding up preset loads, scene switches and editor redraws (no sound or control changes).

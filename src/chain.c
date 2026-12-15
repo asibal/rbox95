@@ -1565,6 +1565,210 @@ static void add_missing_pack(fx_t *item, const cs_fx_record_t *r)
     strncpy(item->name, "MISSING RPK", sizeof(item->name) - 1U);
 }
 
+/* Dequantize + apply stored Q values to fx. With skip_unchanged, parameters
+ * whose current Q already equals the stored Q are not re-set (the diff-load
+ * path reusing a live instance). */
+static void fx_apply_q(fx_t *fx, const uint16_t *q, uint32_t n, bool skip_unchanged)
+{
+    uint32_t m = n;
+    uint32_t i;
+
+    if (!fx || fx->handle == 0U || !q) {
+        return;
+    }
+    if (m > CG_MAX_PARAMS) {
+        m = CG_MAX_PARAMS;
+    }
+    if (m > fx->param_count) {
+        m = fx->param_count;
+    }
+    for (i = 0U; i < m; ++i) {
+        resona_effect_param qi;
+        float span;
+
+        if (skip_unchanged && fx_q_value(fx, i) == q[i]) {
+            continue;
+        }
+        if (cg_param_info(fx, i, &qi) != RESONA_OK) {
+            continue;
+        }
+        span = qi.max - qi.min;
+        if (span <= 0.0f) {
+            continue;
+        }
+        (void)cg_param_set_value(fx, i, qi.min + ((float)q[i] / 65535.0f) * span);
+    }
+}
+
+/* Identity match between a live instance (pre-load copy) and a stored record:
+ * same kind/engine/variant (factory) or pack id+crc (pack). A stored AUTO
+ * model matches any firmware-resolved concrete model on the live instance. */
+static bool fx_matches_record(const fx_t *fx, const cs_fx_record_t *r)
+{
+    if (!fx || fx->handle == 0U || !r) {
+        return false;
+    }
+    if (r->kind == FX_KIND_FACTORY) {
+        return fx->kind == FX_KIND_FACTORY && fx->engine == r->engine &&
+               fx->variant == r->variant &&
+               (r->model == CG_PACK_AUTO_MODEL || fx->model == r->model);
+    }
+    return fx->kind == FX_KIND_PACK && fx->pack_crc32 == r->pack_crc32 &&
+           strcmp(fx->pack_id, r->pack_id) == 0;
+}
+
+enum {
+    DIFF_OK = 0,       /* new chain committed */
+    DIFF_ROLLBACK = 1, /* commit refused; previous chain restored + rebuilt */
+    DIFF_RECREATE = 2, /* restore rebuild also refused; caller recreates saved */
+    DIFF_FALLBACK = 3  /* create refused for memory; caller uses legacy path */
+};
+
+/* Diff-apply a slot onto the live chain: instances whose identity matches a
+ * stored record are reused in place (only changed parameters are re-set, like
+ * a scene switch); replacements are created BEFORE the old graph is touched
+ * and old instances are destroyed only after the new graph commits, so the
+ * previous chain keeps playing throughout. On a memory refusal while creating
+ * replacements (old + new coexist), staged instances are destroyed and the
+ * caller falls back to the legacy destroy-first path. g_bypass must already
+ * hold the slot's bypass; saved[] holds the pre-load chain (structs + Q). */
+static int apply_slot_diff(const cs_slot_t *slot, fx_t *saved,
+                           uint8_t saved_count, int saved_bypass)
+{
+    static fx_t next[CG_MAX_FX]; /* hoisted: two fx arrays + locals are a lot of stack */
+    bool claimed[CG_MAX_FX];
+    bool reused[CG_MAX_FX];
+    int8_t reuse_src[CG_MAX_FX];
+    uint16_t reuse_q[CG_MAX_FX][CG_MAX_PARAMS];
+    uint8_t reuse_qcount[CG_MAX_FX];
+    uint8_t staged = 0U;
+    bool need_rebuild = (g_bypass != saved_bypass);
+    uint8_t e;
+
+    if (slot->count > CG_MAX_FX) {
+        return DIFF_FALLBACK;
+    }
+    memset(claimed, 0, sizeof(claimed));
+    memset(reused, 0, sizeof(reused));
+    memset(reuse_qcount, 0, sizeof(reuse_qcount));
+    for (e = 0U; e < CG_MAX_FX; ++e) {
+        reuse_src[e] = -1;
+    }
+    for (e = 0U; e < slot->count; ++e) {
+        const cs_fx_record_t *r = &slot->fx[e];
+        int src = -1;
+        uint8_t j;
+
+        for (j = 0U; j < saved_count; ++j) {
+            if (!claimed[j] && fx_matches_record(&saved[j], r)) {
+                src = (int)j;
+                break;
+            }
+        }
+        if (src >= 0) {
+            uint32_t p;
+            uint32_t n = saved[src].param_count < CG_MAX_PARAMS ?
+                         saved[src].param_count : CG_MAX_PARAMS;
+
+            claimed[src] = true;
+            reused[e] = true;
+            reuse_src[e] = (int8_t)src;
+            next[e] = saved[src];
+            for (p = 0U; p < n; ++p) {
+                reuse_q[e][p] = fx_q_value(&next[e], p);
+            }
+            reuse_qcount[e] = (uint8_t)n;
+            if (next[e].enabled != r->enabled) {
+                need_rebuild = true;
+            }
+            next[e].enabled = r->enabled;
+            fx_apply_q(&next[e], r->q, r->param_count, true);
+        } else {
+            fx_t item;
+            int rc;
+
+            if (r->kind == FX_KIND_FACTORY) {
+                uint32_t model = r->model == CG_PACK_AUTO_MODEL ?
+                                 RESONA_EFFECT_AUTO_MODEL : r->model;
+                rc = cg_create_factory(&item, r->engine, model, r->variant);
+            } else {
+                rc = cg_create_pack(&item, r->pack_id, r->pack_crc32);
+                if (rc == RESONA_ERR_PACK_CRC) {
+                    int retry = cg_create_pack(&item, r->pack_id, 0U);
+
+                    if (retry == RESONA_OK) {
+                        show_toast("PACK UPDATED");
+                        rc = RESONA_OK;
+                    }
+                }
+            }
+            if (rc == RESONA_ERR_NO_MEMORY || rc == RESONA_ERR_BUDGET ||
+                rc == RESONA_ERR_FULL) {
+                uint8_t k;
+
+                for (k = 0U; k < staged; ++k) {
+                    if (!reused[k]) {
+                        (void)cg_destroy_item(&next[k]);
+                    }
+                }
+                return DIFF_FALLBACK;
+            }
+            if (rc != RESONA_OK) {
+                add_missing_pack(&item, r);
+            } else {
+                item.enabled = r->enabled;
+                fx_apply_q(&item, r->q, r->param_count, false);
+            }
+            next[e] = item;
+            need_rebuild = true;
+        }
+        staged++;
+    }
+    if (slot->count != saved_count) {
+        need_rebuild = true;
+    } else {
+        for (e = 0U; e < slot->count; ++e) {
+            if (next[e].handle != saved[e].handle) {
+                need_rebuild = true;
+                break;
+            }
+        }
+    }
+    memcpy(g_fx, next, sizeof(g_fx));
+    g_fx_count = slot->count;
+    if (need_rebuild && cg_rebuild(g_bypass != 0) != RESONA_OK) {
+        uint8_t k;
+
+        /* Refused commit: the previous graph is still routed. Restore any
+         * reused instance's parameters, drop the staged replacements
+         * (unrouted), and put the previous chain back. */
+        for (k = 0U; k < staged; ++k) {
+            if (reused[k]) {
+                fx_t tmp = saved[reuse_src[k]];
+
+                fx_apply_q(&tmp, reuse_q[k], reuse_qcount[k], false);
+            } else {
+                (void)cg_destroy_item(&next[k]);
+            }
+        }
+        memcpy(g_fx, saved, sizeof(g_fx));
+        g_fx_count = saved_count;
+        g_bypass = saved_bypass;
+        if (cg_rebuild(g_bypass != 0) != RESONA_OK) {
+            return DIFF_RECREATE;
+        }
+        return DIFF_ROLLBACK;
+    }
+    /* Committed (or routing unchanged): unclaimed old instances are unrouted
+     * now and can be destroyed. */
+    for (e = 0U; e < saved_count; ++e) {
+        if (!claimed[e]) {
+            (void)cg_destroy_item(&saved[e]);
+        }
+    }
+    return DIFF_OK;
+}
+
 static int recreate_saved_chain(fx_t *saved, uint8_t count); /* below */
 
 static bool apply_slot(const cs_slot_t *slot, int index)
@@ -1592,6 +1796,32 @@ static bool apply_slot(const cs_slot_t *slot, int index)
     }
     g_bypass = slot->bypass ? 1 : 0;
     g_enc2_effect_valid = false; /* identity at any index is unknown now */
+    {
+        int drc = apply_slot_diff(slot, saved, saved_count, saved_bypass);
+
+        if (drc == DIFF_ROLLBACK) {
+            show_toast("LOAD FAILED");
+            snprintf(line, sizeof(line), "rbox95: load slot %d rebuild-failed %lums",
+                     index, (unsigned long)(now() - t0));
+            P->log(line);
+            return false;
+        }
+        if (drc == DIFF_RECREATE) {
+            show_toast("LOAD FAILED");
+            (void)recreate_saved_chain(saved, saved_count);
+            snprintf(line, sizeof(line), "rbox95: load slot %d rebuild-failed %lums",
+                     index, (unsigned long)(now() - t0));
+            P->log(line);
+            return false;
+        }
+        if (drc == DIFF_FALLBACK) {
+            /* Create-first ran out of instance memory: destroy-first below. */
+        }
+        /* DIFF_OK falls through to the shared success tail. */
+        if (drc != DIFF_FALLBACK) {
+            goto slot_applied;
+        }
+    }
     if (cg_clear_chain() != RESONA_OK) {
         g_bypass = saved_bypass;
         show_toast("LOAD FAILED");
@@ -1656,6 +1886,7 @@ static bool apply_slot(const cs_slot_t *slot, int index)
         P->log(line);
         return false;
     }
+slot_applied:
     g_preset_slot = index;
     g_preset_target = index;
     g_preset_dirty = false;
@@ -1694,6 +1925,34 @@ static bool load_slot(int index)
 
     if (index < 0 || index >= cs_slot_count() || !cs_load_slot(index, &slot)) {
         return false;
+    }
+    /* Reloading the active slot while clean (no unsaved tweaks, on the base
+     * scene, matching bypass, no missing placeholders, no external-change
+     * conflict): the live chain already is this slot, so skip the rebuild
+     * entirely. A dirty chain still reloads (discarding tweaks) below. */
+    if (index == g_preset_slot && !g_preset_dirty && !g_tables_dirty &&
+        !g_preset_conflict && g_scene_index == 1U &&
+        g_fx_count == slot.count && g_bypass == g_stored_bypass &&
+        (slot.bypass ? 1 : 0) == g_stored_bypass) {
+        bool missing = false;
+        uint8_t i;
+
+        for (i = 0U; i < g_fx_count; ++i) {
+            if (g_fx[i].handle == 0U) {
+                missing = true;
+                break;
+            }
+        }
+        if (!missing) {
+            char line[48];
+
+            snprintf(line, sizeof(line), "rbox95: load slot %d unchanged, skipped",
+                     index);
+            P->log(line);
+            g_preset_target = index;
+            g_dirty = true;
+            return true;
+        }
     }
     if (!apply_slot(&slot, index)) {
         return false;
