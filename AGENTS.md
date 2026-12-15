@@ -78,6 +78,14 @@ say so in your summary. If the build or install fails, report the error instead 
 If the box comes up in safe mode after an install, your app crashed while starting: read
 `app info`, fix, and install again (installing always works in safe mode).
 
+**Web-only changes need no firmware build or install:** if a change touches only the web
+editor (`editor/`) or the Web Manager (`web/`) — no Box-side (`src/`) code — do **not** run
+`resona-lab app build` or `resona-lab app install`, even when a box is connected, and do not
+let the auto-install rule above trigger one. Web-only changes do not affect the app/firmware
+on the box and ship with the web page itself (e.g. GitHub Pages); verify them in the browser
+instead (e.g. the `?demo=1` fake). The build/install loop applies only when Box-side code
+changes.
+
 ## Hard rules (short version)
 
 - `init`, `event` and `frame` run on the app's main thread and must return quickly; never
@@ -112,4 +120,6 @@ Write it for players, not developers; developer notes go in `DEVELOPING.md`.
 - Edit cached/bundled SDK files or `docs/resona/`. Use an explicit `resona-lab sdk sync .` to update this project; other projects keep their pins.
 - Commit `build/`.
 - Clear a box's data unless the user asks. Installing the latest build on a connected box is
-  automatic (see *The loop*) — do not ask first, and do not skip it when a box is connected.
+  automatic for Box-side changes (see *The loop*) — do not ask first, and do not skip it when a
+  box is connected. Exception: web-only changes (`editor/`, `web/`) never trigger a build or
+  install (see *Web-only changes* under *The loop*).

@@ -225,6 +225,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.83
+
+- In the Web Manager, after an import the page now scrolls back to the top so the bold
+  status line showing the result is visible.
+
 ### 0.2.82
 
 - In the Web Manager, an invalid Effect IDs JSON on Import now shows the error in an alert box

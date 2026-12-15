@@ -13,7 +13,7 @@
   li { margin: 0.4em 0; }
   li button { margin-left: 0.8em; }
   #status, #rpkInfo { color: #555; }
-  #status { min-height: 1.2em; }
+  #status { min-height: 1.2em; font-weight: bold; }
 </style>
 </head>
 <body>
@@ -403,6 +403,10 @@ let detectedRpk = null; /* {id, name, version} read from the chosen .rpk file, i
 
 function setStatus(msg) { status.textContent = msg; }
 
+/* An import's result lands in #status at the top of the page, far from the
+ * Import buttons near the bottom: scroll back up so the result is seen. */
+function scrollToStatus() { status.scrollIntoView({ behavior: "smooth" }); }
+
 /* Undo a connection (failed connect) so the
  * page stays usable: a fresh Connect tap can retry. */
 function resetConnection(msg) {
@@ -608,42 +612,46 @@ $("exportIds").onclick = async () => {
   } catch (e) { setStatus("Error: " + e.message); }
 };
 $("importIds").onclick = async () => {
-  if (!client) { setStatus("Connect to the box first."); return; }
-  let entries;
-  try { entries = parseEffectIdsJson($("effectIdsJson").value); }
-  catch (e) {
-    const msg = "Could not import effect IDs: " + e.message + ". Nothing was imported.";
-    setStatus("Error: " + e.message + " — nothing imported.");
-    alert(msg);
-    return;
-  }
-  if (!entries.length) {
-    const msg = "Could not import effect IDs: the JSON list is empty. Nothing was imported.";
-    setStatus("Error: the JSON list is empty — nothing imported.");
-    alert(msg);
-    return;
-  }
   try {
-    const cat = await client.getCatalog();
-    const seenIds = new Set(cat.map(e => e.id.toLowerCase()));
-    const seenNames = new Set(cat.map(e => e.name.toLowerCase()));
-    const fresh = [];
-    let skipped = 0;
-    for (const e of entries) {
-      const idKey = e.id.toLowerCase(), nameKey = e.name.toLowerCase();
-      if (seenIds.has(idKey) || seenNames.has(nameKey)) { skipped++; continue; }
-      seenIds.add(idKey); seenNames.add(nameKey); fresh.push(e);
-    }
-    if (cat.length + fresh.length > 20) {
-      setStatus("Error: importing " + fresh.length + " new ID(s) would exceed the box's limit of 20 saved IDs (it already has " + cat.length + ") — nothing imported.");
+    if (!client) { setStatus("Connect to the box first."); return; }
+    let entries;
+    try { entries = parseEffectIdsJson($("effectIdsJson").value); }
+    catch (e) {
+      const msg = "Could not import effect IDs: " + e.message + ". Nothing was imported.";
+      setStatus("Error: " + e.message + " — nothing imported.");
+      alert(msg);
       return;
     }
-    for (const e of fresh) await client.addCatalog(e.name, e.id);
-    await refresh();
-    setStatus(fresh.length
-      ? "Imported " + fresh.length + " effect ID(s)." + (skipped ? " " + skipped + " duplicate(s) skipped." : "")
-      : "Nothing new to import — " + skipped + " duplicate(s) skipped.");
-  } catch (e) { setStatus("Error: " + e.message); }
+    if (!entries.length) {
+      const msg = "Could not import effect IDs: the JSON list is empty. Nothing was imported.";
+      setStatus("Error: the JSON list is empty — nothing imported.");
+      alert(msg);
+      return;
+    }
+    try {
+      const cat = await client.getCatalog();
+      const seenIds = new Set(cat.map(e => e.id.toLowerCase()));
+      const seenNames = new Set(cat.map(e => e.name.toLowerCase()));
+      const fresh = [];
+      let skipped = 0;
+      for (const e of entries) {
+        const idKey = e.id.toLowerCase(), nameKey = e.name.toLowerCase();
+        if (seenIds.has(idKey) || seenNames.has(nameKey)) { skipped++; continue; }
+        seenIds.add(idKey); seenNames.add(nameKey); fresh.push(e);
+      }
+      if (cat.length + fresh.length > 20) {
+        setStatus("Error: importing " + fresh.length + " new ID(s) would exceed the box's limit of 20 saved IDs (it already has " + cat.length + ") — nothing imported.");
+        return;
+      }
+      for (const e of fresh) await client.addCatalog(e.name, e.id);
+      await refresh();
+      setStatus(fresh.length
+        ? "Imported " + fresh.length + " effect ID(s)." + (skipped ? " " + skipped + " duplicate(s) skipped." : "")
+        : "Nothing new to import — " + skipped + " duplicate(s) skipped.");
+    } catch (e) { setStatus("Error: " + e.message); }
+  } finally {
+    scrollToStatus();
+  }
 };
 
 /* ---- backup / restore (whole app_store, hex-paged over WX) ---- */
@@ -680,36 +688,40 @@ $("backup").onclick = async () => {
   } catch (e) { setStatus("Error: " + e.message); }
 };
 $("import").onclick = async () => {
-  const file = $("importFile").files[0];
-  if (!file) { setStatus("Choose a backup file first."); return; }
   try {
-    let obj;
-    try { obj = JSON.parse(await file.text()); }
-    catch { throw new Error("that file is not an rbox95 backup (bad JSON)"); }
-    /* Accept pre-rename backups (box3-backup / org.example.box3) as well as current ones. */
-    if (!obj || !["rbox95-backup", "box3-backup"].includes(obj.magic) ||
-        !["org.tonio.rbox95", "org.example.box3"].includes(obj.appId) ||
-        typeof obj.data !== "string") {
-      throw new Error("that file is not an rbox95 backup");
-    }
-    const bytes = hexToBytes(obj.data);
-    if (obj.size !== bytes.length) throw new Error("backup size mismatch");
-    /* Refuse a size mismatch up front: writing a different-sized image
-     * would leave a stale tail or fail halfway through flashing. */
-    const probe = await client.getStorePage(0, 1);
-    if (probe.total !== bytes.length)
-      throw new Error("backup is " + bytes.length + " bytes but the box store is " +
-        probe.total + " bytes — refusing a partial import");
-    if (!confirm("Replace ALL presets, settings and saved effect IDs on the box with this backup?"))
-      { setStatus("Import cancelled."); return; }
-    for (let off = 0; off < bytes.length; off += STORE_PAGE) {
-      await client.setStorePage(off, bytes.subarray(off, off + STORE_PAGE));
-      setStatus("Importing… " + Math.min(off + STORE_PAGE, bytes.length) + "/" + bytes.length);
-    }
-    await client.reloadStore();
-    setStatus("Import complete. Load a preset slot to hear it.");
-    await refresh();
-  } catch (e) { setStatus("Error: " + e.message); }
+    const file = $("importFile").files[0];
+    if (!file) { setStatus("Choose a backup file first."); return; }
+    try {
+      let obj;
+      try { obj = JSON.parse(await file.text()); }
+      catch { throw new Error("that file is not an rbox95 backup (bad JSON)"); }
+      /* Accept pre-rename backups (box3-backup / org.example.box3) as well as current ones. */
+      if (!obj || !["rbox95-backup", "box3-backup"].includes(obj.magic) ||
+          !["org.tonio.rbox95", "org.example.box3"].includes(obj.appId) ||
+          typeof obj.data !== "string") {
+        throw new Error("that file is not an rbox95 backup");
+      }
+      const bytes = hexToBytes(obj.data);
+      if (obj.size !== bytes.length) throw new Error("backup size mismatch");
+      /* Refuse a size mismatch up front: writing a different-sized image
+       * would leave a stale tail or fail halfway through flashing. */
+      const probe = await client.getStorePage(0, 1);
+      if (probe.total !== bytes.length)
+        throw new Error("backup is " + bytes.length + " bytes but the box store is " +
+          probe.total + " bytes — refusing a partial import");
+      if (!confirm("Replace ALL presets, settings and saved effect IDs on the box with this backup?"))
+        { setStatus("Import cancelled."); return; }
+      for (let off = 0; off < bytes.length; off += STORE_PAGE) {
+        await client.setStorePage(off, bytes.subarray(off, off + STORE_PAGE));
+        setStatus("Importing… " + Math.min(off + STORE_PAGE, bytes.length) + "/" + bytes.length);
+      }
+      await client.reloadStore();
+      setStatus("Import complete. Load a preset slot to hear it.");
+      await refresh();
+    } catch (e) { setStatus("Error: " + e.message); }
+  } finally {
+    scrollToStatus();
+  }
 };
 </script>
 </body>
