@@ -5,7 +5,8 @@
  * whenever the page is online and the cache is only the offline
  * fallback; icons/manifest are cache-first. Bump CACHE whenever this
  * file or the cached shell changes. */
-const CACHE = "rbox95-web-v1";
+const PREFIX = "rbox95-web-";
+const CACHE = PREFIX + "v2";
 const SHELL = [
   "./",
   "./index.html",
@@ -29,8 +30,10 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
+    /* Only this app's old caches: the editor's service worker (same
+     * origin) owns its own prefixed caches and must keep them. */
     for (const key of await caches.keys()) {
-      if (key !== CACHE) await caches.delete(key);
+      if (key.startsWith(PREFIX) && key !== CACHE) await caches.delete(key);
     }
     await self.clients.claim();
   })());

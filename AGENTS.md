@@ -86,6 +86,46 @@ on the box and ship with the web page itself (e.g. GitHub Pages); verify them in
 instead (e.g. the `?demo=1` fake). The build/install loop applies only when Box-side code
 changes.
 
+**Deploying the web pages to Cloudflare:** when the user says "deploy the web
+editor to cloudflare pages" (or otherwise asks to deploy the web pages to
+Cloudflare), deploy **both** PWAs (`web/` and `editor/`) as one **Worker with
+Static Assets** (`wrangler deploy`) — not a Cloudflare Pages project
+(Cloudflare steers new static sites to Workers); deploy just one page only if
+the user names it. Deploy the current working tree as-is; do not commit or push
+unless asked. No firmware build/install is involved (see *Web-only changes*
+above).
+
+1. **Stage:** copy `web/` and `editor/` into a staging `public/` directory
+   (a temp dir is fine; recreate it from the repo if it is gone, and drop
+   `web/README.md` from the copy), with a minimal assets-only `wrangler.jsonc`:
+   `"name": "rbox95"`, `"compatibility_date"` = today, and
+   `"assets": { "directory": "./public" }` — no `main`, no `binding`.
+2. **Auth:** run `npx wrangler whoami` first. If not logged in, run
+   `npx wrangler login --scopes account:read --scopes user:read --scopes workers_scripts:write`
+   (one `--scopes` flag per scope; a quoted space-separated string is invalid)
+   and let the user approve in the browser. Never use the default full scope
+   bundle — in particular never grant `billing:write`. Add
+   `--scopes workers_routes:write --scopes zone:read` only when attaching a
+   custom domain/route. Tokens stay in Wrangler's config on this Mac; never put
+   credentials in chat or the repo.
+3. **Deploy:** `npx wrangler deploy` from the staging dir (permanent, on the
+   user's account). Only if the user asks for a throwaway test URL, use
+   `npx wrangler deploy --temporary` instead (temporary account; the deployment
+   expires after 60 minutes unless claimed via the printed claim URL).
+4. **URL:** `https://rbox95.<account-subdomain>.workers.dev/web/` and `/editor/`.
+   A first-ever deploy auto-registers the workers.dev subdomain from the
+   staging dir name, and DNS/certificate propagation can take a few minutes
+   (TLS handshake failures until then are normal — retry). Warn the user they
+   can edit that subdomain in Dashboard → Workers & Pages → subdomain settings,
+   and should do so **before** installing the PWAs (changing it changes the
+   origin an installed PWA is tied to).
+5. **Verify live before reporting success:** every asset returns 200 (manifests
+   as `application/manifest+json`), and in Chrome both service workers register
+   with scope `/web/` resp. `/editor/`, precache the shell, launch offline, and
+   meet installability (`beforeinstallprompt` fires). Report the URLs and note
+   an installed PWA is per-origin (a workers.dev install and a github.io
+   install are separate).
+
 ## Hard rules (short version)
 
 - `init`, `event` and `frame` run on the app's main thread and must return quickly; never
