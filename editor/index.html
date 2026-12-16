@@ -141,11 +141,11 @@
 </div>
 <header>
   <h1>RBOX95 Editor 💾</h1>
-  <span class="spacer"></span>
-  <button id="managerBtn" hidden>Device Manager</button>
-  <button id="refreshBtn" disabled>Refresh</button>
   <button id="connectBtn">Connect</button>
   <button id="installBtn" hidden>Install app</button>
+  <button id="refreshBtn" hidden>Refresh</button>
+  <button id="managerBtn" hidden>Device Manager</button>
+  <span class="spacer"></span>
 </header>
 <p id="errorBox" class="error" role="alert"></p>
 <div id="portRow" hidden>
@@ -156,13 +156,7 @@
 <div id="appInfo" class="hint"></div>
 <main id="content"></main>
 <p class="hint">Open this page in Chrome or Edge, plug the Box in over USB-C (USB MIDI), press Connect
-and pick the Box's MIDI device (not its Audio device). Browsers only allow MIDI on secure pages:
-serve this folder with any static server (for example <code>python3 -m http.server</code> in this
-folder, on localhost) or open it over https.
-Add <code>?demo=1</code> to preview the page against a simulated box, no hardware needed.
-Changes are live on the Box as you move controls; press SAVE on a preset slot to store them.
-Device Settings and Global EQ are currently not supported in this web editor — use the Box's own
-Settings page for those.</p>
+and pick the Box's MIDI device. <br>Add <code>?demo=1</code> to preview the page against a simulated box, no hardware needed.</p>
 
 <section id="managerSection" hidden>
 <h2>Device Manager</h2>
@@ -2373,7 +2367,7 @@ if (typeof document !== "undefined") {
     const ms = document.getElementById("managerSection");
     if (ms) ms.hidden = true;
     disarmTopSave();
-    $("refreshBtn").disabled = true;
+    $("refreshBtn").hidden = true;
     $("portRow").hidden = true;
     render();
     refreshManager();
@@ -2417,7 +2411,7 @@ if (typeof document !== "undefined") {
     $("connectBtn").disabled = false;
     $("managerBtn").hidden = false;
     $("topSaveBtn").disabled = false;
-    $("refreshBtn").disabled = false;
+    $("refreshBtn").hidden = false;
     $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · ${label}`;
     await refreshAll();
     setStatus(`Connected · ${label}`);
@@ -2491,7 +2485,7 @@ if (typeof document !== "undefined") {
         $("connectBtn").textContent = "Disconnect";
         $("managerBtn").hidden = false;
         $("topSaveBtn").disabled = false;
-        $("refreshBtn").disabled = false;
+        $("refreshBtn").hidden = false;
         $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · demo (simulated Box)`;
         await refreshAll();
         setStatus("Demo connected.");
