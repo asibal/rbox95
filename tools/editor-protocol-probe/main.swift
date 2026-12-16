@@ -15,7 +15,8 @@ import CoreFoundation
 //   remove <idx>            remove fx, then chain
 //   poll <count>            poll chain count times every 250ms
 //   enabled <idx> <0|1>     set enabled
-//   model <idx> <pos>       set model, then poll
+//   model <idx> <pos>       set model
+//   cpu                     one-shot GET_CPU snapshot (read-only), then poll
 //
 // Pack indexes are the GET_PACKS catalog indexes (the five factory engines
 // first, then installed packs); positions are 0-based chain positions and
@@ -307,6 +308,12 @@ func run() {
         for i in 0..<8 {
             Thread.sleep(forTimeInterval: 0.25)
             _ = getChain(label: "chain+\(i)")
+        }
+    case "cpu":
+        if let r = cmdU32(0x1e, [], "GET_CPU") {
+            var rd = Reader(b: r.1)
+            let pct = rd.i32()
+            print("CPU: \(pct < 0 ? "unavailable" : "\(pct)%")")
         }
     case "poll":
         let n = Int(args[2]) ?? 8

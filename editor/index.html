@@ -236,6 +236,8 @@ slot afterwards to hear it.</p>
  * mask bit0=S2..bit3=S5) that older Boxes do not send. Scene replies
  * (SET_SCENE/ADD_SCENE/DELETE_SCENE) are (active scene, mask, aux) where
  * aux is the requested/created/deleted scene number (0 = none).
+ * GET_CPU (0x1e) replies with one i32 CPU percent (-1 = unavailable); the
+ * editor polls it exactly once after a successful add, never periodically.
  * ====================================================================== */
 const HEAD = [0xf0, 0x7d, 0x42, 0x33];
 const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04,
@@ -245,7 +247,8 @@ const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04
   GET_SETTINGS: 0x11, SET_SETTING: 0x12, SET_EQ: 0x13,
   GET_USER_CATALOG: 0x14, ADD_USER_CATALOG: 0x15, DEL_USER_CATALOG: 0x16,
   GET_STORE_PAGE: 0x17, SET_STORE_PAGE: 0x18, RELOAD_STORE: 0x19,
-  SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c, RENAME_PRESET: 0x1d };
+  SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c, RENAME_PRESET: 0x1d,
+  GET_CPU: 0x1e };
 const STORE_PAGE = 64; /* store transfer page size for SET/GET_STORE_PAGE */
 const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3, NO_MEM: 4, CPU: 5, FULL: 6 };
 const FLAG = { STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 };
@@ -467,6 +470,12 @@ class Client {
   async addPack(packPos, pos) {
     const w = new Writer(); w.u32(packPos); w.u32(pos);
     return (await this.call(CMD.ADD_PACK, w.bytes())).u8();
+  }
+  /* One-shot CPU snapshot (i32 percent, -1 = unavailable). The UI calls this
+   * exactly once after a successful add; older Boxes reply ARG. */
+  async getCpu() {
+    const pct = (await this.call(CMD.GET_CPU)).i32();
+    return pct < 0 ? null : pct;
   }
   async removeFx(idx) {
     const w = new Writer(); w.u32(idx);
@@ -742,6 +751,12 @@ class FakeBox {
           for (const x of this.fx) this.fxHeader(w, x);
           w.u8(this.scene); w.u8(this.sceneMask());
           return this.reply(cmd, seq, ST.OK, w);
+        case CMD.GET_CPU: {
+          /* Demo CPU % derived from the fake fast-RAM costs (budget = 100%). */
+          const used = this.fx.reduce((s, x) => s + (FAKE_FAST_COST[x.title] ?? 12000), 0);
+          w.i32(Math.min(999, Math.round(used / (FAKE_FAST_BUDGET / 100))));
+          return this.reply(cmd, seq, ST.OK, w);
+        }
         case CMD.GET_FX_PARAMS: {
           const idx = r.u32(), start = r.u32(), count = Math.min(r.u32(), 6);
           const x = this.fx[idx];
@@ -1316,7 +1331,9 @@ if (typeof document !== "undefined") {
   applyTouchCfg();
 
   function setStatus(text, isError) {
-    $("status").textContent = text;
+    const el = $("status");
+    el.textContent = text;
+    el.classList.toggle("error", !!isError);
     $("errorBox").textContent = isError ? text : "";
   }
   function toast(text) {
@@ -1324,11 +1341,35 @@ if (typeof document !== "undefined") {
     setTimeout(() => { if ($("errorBox").textContent === text) $("errorBox").textContent = ""; }, 5000);
   }
 
+  /* Resource errors (no memory / CPU max / chain full) are non-modal: the
+   * short error goes in the fixed top-bar #status, the detailed message
+   * persists below the Add-effect dropdown (rendered by addHtml). */
+  let addErrorDetail = "";
+  function resourceErrorShort(status) {
+    return status === ST.NO_MEM ? "No memory"
+      : status === ST.CPU ? "CPU max"
+      : status === ST.FULL ? "Chain full" : null;
+  }
+  function showAddError(short, detail) {
+    addErrorDetail = detail || "";
+    const st = $("status");
+    st.textContent = short;
+    st.classList.add("error");
+    $("errorBox").textContent = "";
+    const el = document.getElementById("addError");
+    if (el) el.textContent = addErrorDetail;
+  }
+  function clearAddError() {
+    addErrorDetail = "";
+    const el = document.getElementById("addError");
+    if (el) el.textContent = "";
+  }
+
   /* CPU-overload detection: a graph commit is not CPU-benchmarked, so an
    * over-budget chain only faults a moment later, when the platform's time
    * guard bypasses the most expensive effect (fault latch in GET_CHAIN).
    * The refresh right after an add usually still shows fault=0; the fault
-   * appears at the next refresh/poll. Alert once per newly faulted effect
+   * appears at the next refresh/poll. Report once per newly faulted effect
    * (seeded silently on the first refresh after connecting, re-armed when
    * the fault clears, e.g. after Reload Effects on the Box). */
   let faultAlerted = new Set(); /* "kind|engine|title" keys already reported */
@@ -1347,7 +1388,7 @@ if (typeof document !== "undefined") {
     faultAlerted = cur;
     if (!newly.length) return;
     const list = newly.map(k => names.get(k)).join(", ");
-    alert(`NOT ENOUGH CPU — ${list} ${newly.length > 1 ? "were" : "was"} disabled by the Box: the chain ran out of CPU. `
+    showAddError("CPU max", `NOT ENOUGH CPU — ${list} ${newly.length > 1 ? "were" : "was"} disabled by the Box: the chain ran out of CPU. `
       + `Remove or turn off an effect, then use Settings > Reload Effects on the Box to bring it back.`);
   }
 
@@ -1356,13 +1397,12 @@ if (typeof document !== "undefined") {
       await fn();
       if (refresh) await refreshAll();
     } catch (e) {
-      toast(e.message || String(e));
-      /* Resource refusals (no memory / CPU / chain full) get a modal alert:
-       * the toast sits at the top of the page while the Add button is at the
-       * bottom, so a toast alone reads as silent. */
-      if (e.status === ST.NO_MEM || e.status === ST.CPU || e.status === ST.FULL) {
-        alert(e.message);
-      }
+      /* Resource refusals (no memory / CPU / chain full): short error in the
+       * top-bar status, detail below the Add dropdown — no modal alert and
+       * no toast. Anything else keeps the toast. */
+      const short = resourceErrorShort(e.status);
+      if (short) showAddError(short, e.message);
+      else toast(e.message || String(e));
       if (refresh) await refreshAll().catch(() => undefined);
     }
   }
@@ -1855,7 +1895,8 @@ if (typeof document !== "undefined") {
       `<option value="${i}" ${p.state === 0 ? "" : "disabled"}>${esc(p.label)}${p.state === 3 ? " (in chain)" : p.state === 0 ? "" : " (unavailable)"}</option>`).join("");
     return `<h2>Add an effect</h2><div class="row">
       <label>Effect <select id="addPack">${opts}</select></label>
-      <button data-act="addfx" ${S.chain.fx.length >= 9 ? "disabled" : ""}>Add effect</button></div>`;
+      <button data-act="addfx" ${S.chain.fx.length >= 9 ? "disabled" : ""}>Add effect</button></div>
+      ${addErrorDetail ? `<p id="addError" class="error" role="alert">${esc(addErrorDetail)}</p>` : ""}`;
   }
 
   let touchCfgVisible = false;
@@ -2038,6 +2079,35 @@ if (typeof document !== "undefined") {
 
   function act2(fn) { act(fn); }
 
+  /* Add-effect flow: on success, refresh the chain, poll CPU exactly once,
+   * and report "Effect Added (CPU: X%)" in #status. The 800/1800ms chain
+   * re-checks stay (a CPU fault latches ~0.5s after commit; checkFaults then
+   * replaces the success status with "CPU max" + detail). Resource refusals
+   * show the short status + detail below the dropdown, never a modal. */
+  async function addEffectViaUi(pack, pos) {
+    clearAddError();
+    try {
+      await S.client.addPack(pack, pos);
+    } catch (e) {
+      const short = resourceErrorShort(e.status);
+      if (short) showAddError(short, e.message);
+      else toast(e.message || String(e));
+      await refreshAll().catch(() => undefined);
+      return;
+    }
+    clearAddError();
+    await refreshAll().catch(() => undefined);
+    let cpuLabel = "";
+    try {
+      const cpuPct = await S.client.getCpu(); /* the one CPU poll for this add */
+      if (cpuPct != null) cpuLabel = ` (CPU: ${cpuPct}%)`;
+    } catch (_) { /* older Box without GET_CPU: plain "Effect Added" */ }
+    if (!addErrorDetail) setStatus(`Effect Added${cpuLabel}`);
+    for (const ms of [800, 1800]) {
+      setTimeout(() => { if (S.client) refreshAll().catch(() => undefined); }, ms);
+    }
+  }
+
   document.addEventListener("click", e => {
     const el = e.target.closest && e.target.closest("[data-act]");
     if (!el || !S.client) return;
@@ -2053,14 +2123,7 @@ if (typeof document !== "undefined") {
     } else if (act === "addfx") {
       if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const pack = Number($("addPack").value), pos = S.chain ? S.chain.fx.length : 0; // always append at end
-      act2(() => S.client.addPack(pack, pos));
-      /* A CPU overload faults an effect only ~0.5s after the add commits
-       * (the Box polls effect fault every 500ms), past act()'s own refresh.
-       * Re-check shortly after so checkFaults can alert promptly; the 2s
-       * poll remains the backstop. */
-      for (const ms of [800, 1800]) {
-        setTimeout(() => { if (S.client) refreshAll().catch(() => undefined); }, ms);
-      }
+      void addEffectViaUi(pack, pos);
     } else if (act === "renamepreset") {
       renameActivePreset();
     } else if (act === "saveaspreset") {

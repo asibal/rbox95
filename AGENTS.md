@@ -143,6 +143,7 @@ swiftc -O -o /tmp/wxprobe tools/editor-protocol-probe/main.swift
 /tmp/wxprobe load 11     # PATCH 12 (slots are 0-based in the protocol)
 /tmp/wxprobe add 3 4     # ADD_PACK catalog 3 at pos 4; poll chain 250ms x16 (watch FAULT)
 /tmp/wxprobe addq 8 6    # add once, print chain (quick status checks)
+/tmp/wxprobe cpu         # one-shot GET_CPU % snapshot (read-only)
 /tmp/wxprobe poll 12     # read-only fault watching
 ```
 

@@ -56,7 +56,7 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 - The Web Editor Device Manager can also backup/restore your data.
 
 ## CPU/DSP/memory limit
-If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). In the web editor, adding an effect the Box cannot fit in memory shows a **NO MEMORY** alert (the effect is not added), and if adding an effect pushes the chain over the CPU limit — the Box then disables the most expensive effect a moment later — the editor shows a **NOT ENOUGH CPU** alert naming the disabled effect.
+If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). In the web editor, adding an effect the Box cannot fit in memory shows a **No memory** status with the detail under the Add-effect dropdown (the effect is not added). A successful add reports the chain CPU once, as **Effect Added (CPU: X%)**. If adding an effect pushes the chain over the CPU limit — the Box then disables the most expensive effect a moment later — the editor status becomes **CPU max**, with the detail naming the disabled effect under the Add-effect dropdown.
 
 ## Midi CC (Bluetooth & USB)
 - 20 = Preset up
@@ -228,6 +228,13 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.103
+
+- Web editor add-effect errors are no longer modal alerts: the short error (No memory / CPU max /
+  Chain full) shows in the top-bar status and the detail stays under the Add-effect dropdown. A
+  successful add now polls the Box CPU once and reports it in the status, e.g. "Effect Added
+  (CPU: 55%)".
 
 ### 0.2.102
 

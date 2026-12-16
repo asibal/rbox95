@@ -21,6 +21,7 @@ swiftc -O -o /tmp/wxprobe tools/editor-protocol-probe/main.swift
 /tmp/wxprobe add 3 4       # add catalog entry 3 at position 4, poll faults
 /tmp/wxprobe addq 8 6      # add once, print chain (status 4 = NO_MEM, 6 = FULL)
 /tmp/wxprobe remove 1
+/tmp/wxprobe cpu            # one-shot CPU % snapshot (read-only)
 /tmp/wxprobe poll 12        # watch fault flags appear/disappear
 ```
 

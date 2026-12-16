@@ -4719,6 +4719,7 @@ static int app_init(void *state, const resona_platform *platform)
 #define WX_CMD_ADD_SCENE 0x1BU
 #define WX_CMD_DELETE_SCENE 0x1CU
 #define WX_CMD_RENAME_PRESET 0x1DU
+#define WX_CMD_GET_CPU 0x1EU /* one-shot CPU % snapshot (i32, -1 = unavailable) */
 
 #define WX_ST_OK 0U
 #define WX_ST_ARG 1U
@@ -4729,8 +4730,8 @@ static int app_init(void *state, const resona_platform *platform)
 #define WX_ST_FULL 6U   /* refused: chain already holds CG_MAX_FX effects */
 
 /* Map a create/recreate refusal onto a reply status the editor can name in
- * its alert, instead of the generic FAILED. Older editors fall through to
- * their generic failure text for the new codes. */
+ * its short status/detail error, instead of the generic FAILED. Older
+ * editors fall through to their generic failure text for the new codes. */
 static uint8_t wx_status_for_rc(int rc)
 {
     switch (rc) {
@@ -5370,6 +5371,14 @@ static void wx_handle(const resona_app_event *ev)
             }
         }
         wx_put_u8(&out, (uint8_t)(slot >= 0 && slot < cs_slot_count() ? slot : 0));
+        break;
+    }
+    case WX_CMD_GET_CPU: {
+        /* One-shot snapshot (the editor polls this exactly once, after a
+         * successful add — never periodically): the same rolling DSP mean
+         * against the budget that the Settings CPU/MEM row shows. */
+        capture_resources_snapshot();
+        wx_put_i32(&out, g_cpu_pct_valid ? (int32_t)g_cpu_pct : -1);
         break;
     }
     case WX_CMD_SET_BYPASS: {
