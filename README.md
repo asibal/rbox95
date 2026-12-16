@@ -233,7 +233,8 @@ plays the guitar dry around the whole chain.
 
 - Web editor: holding the −/+ edge buttons on an effect control now keeps stepping the value
   after a delay. Two new Touch settings control it: "Long-press delay" (ms before the repeat
-  starts, default 100) and "Long-press rate" (steps per second, default 17).
+  starts, default 100) and "Long-press rate" (steps per second, default 17). A "Reset Default"
+  button in Touch Control Settings restores all defaults and deletes the saved cookie.
 
 ### 0.2.116
 

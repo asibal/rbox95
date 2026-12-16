@@ -1291,9 +1291,10 @@ if (typeof document !== "undefined") {
   const TOUCH_KEY = "rbox95.editor.touch";
   const TOUCH_COOKIE = "rbox95_editor_touch";
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
-  const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 10,
+  const TOUCH_DEFAULTS = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 10,
     popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9, pctOffset: 12, initSwipe: 10,
     holdDelay: 100, holdRate: 17 };
+  const touchCfg = Object.assign({}, TOUCH_DEFAULTS);
   const TOUCH_CFG_VERSION = 22;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
@@ -1373,6 +1374,19 @@ if (typeof document !== "undefined") {
     root.setProperty("--ctl-pct-offset", touchCfg.pctOffset + "px");
   }
   applyTouchCfg();
+
+  /* Reset Default: restore every touch setting to its default, delete the
+   * saved cookie (and the legacy localStorage copy it migrated from, so
+   * nothing resurrects the old values on reload), then re-apply + re-render. */
+  function resetTouchDefaults() {
+    Object.assign(touchCfg, TOUCH_DEFAULTS);
+    try { localStorage.removeItem(TOUCH_KEY); } catch (_) { /* storage unavailable */ }
+    try {
+      document.cookie = TOUCH_COOKIE + "=; path=/; max-age=0; SameSite=Lax";
+    } catch (_) { /* cookies blocked: settings stay for this page only */ }
+    applyTouchCfg();
+    render();
+  }
 
   function setStatus(text, isError) {
     const el = $("status");
@@ -2046,6 +2060,7 @@ if (typeof document !== "undefined") {
       long-press delay, at the long-press rate. Taps elsewhere on the bar do nothing. A vertical drag still
       scrolls the page. Double-tap a bar to reset it to its default. Settings are stored in a
       cookie.</p>
+      <p><button id="resetTouchBtn">Reset Default</button></p>
       </div>`;
   }
 
@@ -2812,6 +2827,9 @@ if (typeof document !== "undefined") {
       const b = document.getElementById("touchCfgBody");
       if (b) b.hidden = false;
       e.target.hidden = true;
+    }
+    if (e.target && e.target.id === "resetTouchBtn") {
+      resetTouchDefaults();
     }
   });
   $("topSaveBtn").addEventListener("click", async () => {
