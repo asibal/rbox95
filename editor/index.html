@@ -122,6 +122,13 @@
   .row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .3rem 0; }
   .row label { display: inline-flex; gap: .35rem; align-items: center; }
   .hint { font-size: .88rem; opacity: .75; }
+  #managerSection label { display: block; margin-top: 1em; }
+  #managerSection textarea { display: block; width: 34em; max-width: 90vw; font-family: monospace;
+    background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
+  #managerSection li { margin: .4em 0; }
+  #managerSection li button { margin-left: .8em; }
+  #mgrRpkInfo { color: #888; }
+  #managerSection { scroll-margin-top: 56px; }
   @media (max-width: 560px) { .param { grid-template-columns: 7rem 1fr 6rem; } }
 </style>
 </head>
@@ -134,6 +141,7 @@
 <header>
   <h1>rbox95 editor</h1>
   <span class="spacer"></span>
+  <button id="managerBtn" hidden>Manager</button>
   <button id="refreshBtn" disabled>Refresh</button>
   <button id="connectBtn">Connect</button>
   <button id="installBtn" hidden>Install app</button>
@@ -154,6 +162,62 @@ Add <code>?demo=1</code> to preview the page against a simulated box, no hardwar
 Changes are live on the Box as you move controls; press SAVE on a preset slot to store them.
 Device Settings and Global EQ are currently not supported in this web editor — use the Box's own
 Settings page for those.</p>
+
+<section id="managerSection" hidden>
+<h2>Web Manager</h2>
+<p>RBOX95 will only recognize an installed effect on your device once you save the effect ID here.
+This section uses the editor connection above; its messages appear in the top-bar status.</p>
+
+<h3>Save an Effect ID</h3>
+<p><b>Reminder: install the effect on your device before saving the Effect ID here.</b> <br>If the installed effect is not showing on Step 1, restart your device (Settings &gt; Restart Device) then refresh this page.</p>
+
+<label for="mgrPack"><b>STEP 1:</b> Select the installed effect on your device:
+  <select id="mgrPack" disabled></select>
+</label>
+
+<label><b>STEP 2:</b> Upload the effect rpk file to determine the effect ID
+  <input type="file" id="mgrRpkFile" accept=".rpk">
+</label>
+<p id="mgrRpkInfo"></p>
+
+<label for="mgrEffectId">or enter the Effect ID manually:
+  <input type="text" id="mgrEffectId" placeholder="org.example.delay">
+</label>
+
+<p><button id="mgrAdd" disabled>Save Effect ID</button></p>
+
+<h3>Saved Effect IDs</h3>
+<ul id="mgrSaved"></ul>
+
+<h3>Batch Import/Export Effect IDs</h3>
+
+<h4>Import effect IDs</h4>
+<p><label for="mgrEffectIdsImportJson">Effect IDs (JSON)</label>
+<textarea id="mgrEffectIdsImportJson" rows="10" cols="60" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea></p>
+<p><button id="mgrImportIds" disabled>Import effect IDs (json)</button></p>
+
+<h4>Export effect IDs</h4>
+<p><label for="mgrEffectIdsExportJson">Effect IDs (JSON)</label>
+<textarea id="mgrEffectIdsExportJson" rows="10" cols="60" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea></p>
+<p><button id="mgrExportIds" disabled>Export effect IDs (json)</button></p>
+
+<p style="font-size:.9em;color:#888">Export fills the box with a JSON list of the saved effects, each as a
+<code>{"name","id"}</code> pair — the name is how the box maps the ID to an installed effect.
+Import reads that list back and saves any entries that are not already saved (duplicates are skipped);
+a plain ID string is also accepted and saved with the ID itself as its name.
+If the JSON is invalid, nothing is imported.</p>
+
+<h3>Backup your data</h3>
+<p>Backup includes everything in the box's app storage: all 12 presets, settings,
+and saved effect IDs.</p>
+<p><button id="mgrBackup" disabled>Backup to file</button></p>
+
+<h3>Restore your data</h3>
+<p>Importing replaces all of it on the box; load a preset
+slot afterwards to hear it.</p>
+<p><label>Import file <input type="file" id="mgrImportFile" accept=".json,application/json"></label>
+<button id="mgrImport" disabled>Import</button></p>
+</section>
 
 <script>
 "use strict";
@@ -179,7 +243,10 @@ const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04
   GET_PACKS: 0x09, ADD_PACK: 0x0a, REMOVE_FX: 0x0b, MOVE_FX: 0x0c,
   GET_PRESETS: 0x0d, LOAD_PRESET: 0x0e, SAVE_PRESET: 0x0f, SET_BYPASS: 0x10,
   GET_SETTINGS: 0x11, SET_SETTING: 0x12, SET_EQ: 0x13,
+  GET_USER_CATALOG: 0x14, ADD_USER_CATALOG: 0x15, DEL_USER_CATALOG: 0x16,
+  GET_STORE_PAGE: 0x17, SET_STORE_PAGE: 0x18, RELOAD_STORE: 0x19,
   SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c, RENAME_PRESET: 0x1d };
+const STORE_PAGE = 64; /* store transfer page size for SET/GET_STORE_PAGE */
 const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3 };
 const FLAG = { STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 };
 /* Setting ids for SET_SETTING (mirror WX_SET_* in chain.c). */
@@ -196,6 +263,17 @@ function f32bits(v) {
   const b = new ArrayBuffer(4);
   new DataView(b).setFloat32(0, v, true);
   return new DataView(b).getUint32(0, true);
+}
+function bytesToHex(b) {
+  let s = "";
+  for (const x of b) s += x.toString(16).padStart(2, "0");
+  return s;
+}
+function hexToBytes(s) {
+  if (!/^[0-9a-fA-F]*$/.test(s) || s.length % 2) throw new Error("data is not valid hex");
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16);
+  return out;
 }
 class Writer {
   constructor() { this.b = []; }
@@ -395,6 +473,48 @@ class Client {
     const w = new Writer(); w.u32(from); w.u32(to);
     return (await this.call(CMD.MOVE_FX, w.bytes())).u8();
   }
+  /* User catalog (saved effect IDs) and whole-store transfer, used by the
+   * Manager section at the bottom of this page. */
+  async getCatalog() {
+    const rows = [];
+    let total0 = -1;
+    for (let start = 0; ; ) {
+      const w = new Writer(); w.u32(start); w.u32(4);
+      const r = await this.call(CMD.GET_USER_CATALOG, w.bytes());
+      const st = r.u32(), total = r.u32();
+      if (st !== start) throw new Error("catalog page mismatch");
+      if (total0 < 0) total0 = total;
+      else if (total !== total0) throw new Error("saved-ID list changed while reading");
+      let got = 0;
+      while (r.at < r.b.length) { rows.push({ name: r.str(), id: r.str() }); got++; }
+      start += got;
+      if (start >= total0) return rows;
+      if (!got) throw new Error("short saved-ID page from the box");
+    }
+  }
+  async addCatalog(name, id) {
+    const w = new Writer(); w.str(name); w.str(id);
+    return (await this.call(CMD.ADD_USER_CATALOG, w.bytes())).u8();
+  }
+  async delCatalog(idx) {
+    const w = new Writer(); w.u32(idx);
+    return (await this.call(CMD.DEL_USER_CATALOG, w.bytes())).u8();
+  }
+  async getStorePage(off, count) {
+    const w = new Writer(); w.u32(off); w.u32(count);
+    const r = await this.call(CMD.GET_STORE_PAGE, w.bytes());
+    const o = r.u32(), total = r.u32(), n = r.u8();
+    const hex = new TextDecoder().decode(r.b.subarray(r.at, r.at + 2 * n));
+    const bytes = hexToBytes(hex);
+    if (o !== off || bytes.length !== n) throw new Error("store page mismatch");
+    return { off: o, total, bytes };
+  }
+  async setStorePage(off, bytes) {
+    const w = new Writer(); w.u32(off); w.u8(bytes.length);
+    w.b.push(...new TextEncoder().encode(bytesToHex(bytes)));
+    await this.call(CMD.SET_STORE_PAGE, w.bytes());
+  }
+  async reloadStore() { await this.call(CMD.RELOAD_STORE); }
   async getPresets() {
     const r = await this.call(CMD.GET_PRESETS);
     const out = { slot: r.u8(), dirty: !!r.u8(), count: r.u8(), slots: [] };
@@ -533,6 +653,10 @@ class FakeBox {
     this.sceneData = {}; /* scene no -> {enabled:[], values:[[...]]} */
     this.baseData = null; /* S1's logical values, captured on save/load */
     this.tablesDirty = false; /* scene tables diverge from the stored preset */
+    this.userCatalog = []; /* saved effect IDs (Manager section) */
+    this.resolvedPacks = new Set(); /* lower-case labels taught an ID via the Manager */
+    this.demoStore = new Uint8Array(4096);
+    for (let i = 0; i < this.demoStore.length; i++) this.demoStore[i] = i & 0xff;
   }
   /* Add catalog: the five factory engines first (state 3 = already in chain),
    * then the installed packs. Mirrors g_packs in chain.c. */
@@ -540,7 +664,7 @@ class FakeBox {
     return [1, 2, 3, 4, 5].map(engine => ({
       state: this.fx.some(x => x.kind === 1 && x.engine === engine) ? 3 : 0,
       label: ENGINE_TITLES[engine] }))
-      .concat(FAKE_PACKS);
+      .concat(FAKE_PACKS.map(p => this.resolvedPacks.has(p.label.toLowerCase()) ? { ...p, state: 0 } : p));
   }
   snapshot() {
     return JSON.stringify({ fx: this.fx, bypass: this.bypass, scene: this.scene,
@@ -852,6 +976,57 @@ class FakeBox {
             bands: bands.map(b => Math.max(-30, Math.min(30, b))) };
           return this.reply(cmd, seq, ST.OK, null);
         }
+        case CMD.GET_USER_CATALOG: {
+          const start = r.u32(), count = Math.min(r.u32(), 4);
+          w.u32(start); w.u32(this.userCatalog.length);
+          for (let i = start; i < Math.min(this.userCatalog.length, start + count); i++) {
+            w.str(this.userCatalog[i].name); w.str(this.userCatalog[i].id);
+          }
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.ADD_USER_CATALOG: {
+          const name = r.str(), id = r.str();
+          let status = ST.OK;
+          const idOk = id.length >= 3 && id.length <= 60 && !id.startsWith(".") &&
+            !id.endsWith(".") && !id.includes("..") && /^[A-Za-z0-9._-]+$/.test(id);
+          if (!idOk) status = ST.ARG;
+          else {
+            const at = this.userCatalog.findIndex(e => e.name.toLowerCase() === name.toLowerCase());
+            if (at >= 0) this.userCatalog[at].id = id;
+            else if (this.userCatalog.length < 20) this.userCatalog.push({ name, id });
+            else status = ST.FAILED;
+            if (status === ST.OK) this.resolvedPacks.add(name.toLowerCase());
+          }
+          w.u8(this.userCatalog.length);
+          return this.reply(cmd, seq, status, w);
+        }
+        case CMD.DEL_USER_CATALOG: {
+          const idx = r.u32();
+          if (idx < this.userCatalog.length) this.userCatalog.splice(idx, 1);
+          else return this.reply(cmd, seq, ST.ARG, null);
+          w.u8(this.userCatalog.length);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.GET_STORE_PAGE: {
+          const off = r.u32(); let count = Math.min(r.u32(), STORE_PAGE);
+          if (off > this.demoStore.length) return this.reply(cmd, seq, ST.ARG, null);
+          count = Math.min(count, this.demoStore.length - off);
+          w.u32(off); w.u32(this.demoStore.length); w.u8(count);
+          w.b.push(...new TextEncoder().encode(bytesToHex(this.demoStore.subarray(off, off + count))));
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.SET_STORE_PAGE: {
+          const off = r.u32(), n = r.u8();
+          const hex = new TextDecoder().decode(r.b.subarray(r.at, r.at + 2 * n));
+          const bytes = hexToBytes(hex);
+          if (bytes.length !== n || off + bytes.length > this.demoStore.length)
+            return this.reply(cmd, seq, ST.ARG, null);
+          this.demoStore.set(bytes, off);
+          w.u32(off);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.RELOAD_STORE:
+          return this.reply(cmd, seq, ST.OK, null);
         default:
           return this.reply(cmd, seq, ST.ARG, null);
       }
@@ -1583,7 +1758,10 @@ if (typeof document !== "undefined") {
         !confirm(`Preset ${slot + 1} already holds a preset. Overwrite it?`)) {
       return;
     }
-    act2(() => S.client.savePreset(slot, true));
+    (async () => {
+      try { await S.client.savePreset(slot, true); await refreshAll(); setStatus("Saved."); }
+      catch (e) { toast(e.message); }
+    })();
   }
 
   /* Scenes live directly below Presets. The dropdown shows the active
@@ -1622,8 +1800,11 @@ if (typeof document !== "undefined") {
       <button data-act="addfx" ${S.chain.fx.length >= 9 ? "disabled" : ""}>Add effect</button></div>`;
   }
 
+  let touchCfgVisible = false;
   function touchCfgHtml() {
     return `<h2>Touch controls</h2>
+      <button id="showTouchBtn" ${touchCfgVisible ? "hidden" : ""}>Show Touch Controls</button>
+      <div id="touchCfgBody" ${touchCfgVisible ? "" : "hidden"}>
       <div class="row">
         <label>Swipe speed
           <input class="cfgInput" type="text" inputmode="decimal" id="ctlSpeed"
@@ -1666,7 +1847,8 @@ if (typeof document !== "undefined") {
       Tapping the − button at the left edge steps down, tapping the + button at the right edge steps
       up (each flashes blue for 200ms); taps elsewhere on the bar do nothing. A vertical drag still
       scrolls the page. Double-tap a bar to reset it to its default. Settings are stored in a
-      cookie.</p>`;
+      cookie.</p>
+      </div>`;
   }
 
   function render() {
@@ -1690,6 +1872,7 @@ if (typeof document !== "undefined") {
     S.packs = await S.client.getPacks();
     S.presets = await S.client.getPresets();
     render();
+    await refreshManager();
   }
 
   /* ---- events ---- */
@@ -1844,6 +2027,311 @@ if (typeof document !== "undefined") {
     }
   });
 
+  /* ---- Web Manager section (saved effect IDs + backup/restore) ----
+   * Ported from web/index.html (the legacy standalone page); shares this
+   * editor's connection (S.client) instead of its own Connect button. */
+  let mgrDetectedRpk = null; /* {id, name, version} read from the chosen .rpk file, if any */
+  function mgrSetStatus(msg) { setStatus(msg); }
+  /* .rpk META parsing (pure: file bytes -> {id, name, version}). Container
+   * (SDK include/resona/pack.h, format 1): 32-byte "RPAK" header, then
+   * sections of {4-byte tag, u32le length, payload}. An ABI2 effect pack's
+   * META payload is a 16-byte header followed by three u8-length-prefixed
+   * strings: reverse-DNS ID, display name, version. Box App packs (META
+   * byte 0 = 1) are rejected here. */
+  function parseRpkMeta(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const fail = msg => { throw new Error(msg); };
+    if (b.length < 40) fail("that file is too small to be an .rpk pack");
+    const tagAt = o => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+    if (tagAt(0) !== "RPAK") fail("that is not an .rpk pack (missing RPAK header)");
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const format = dv.getUint16(4, true), headerBytes = dv.getUint16(6, true);
+    if (format !== 1 || headerBytes !== 32) fail("unsupported .rpk header (format " + format + ")");
+    let metaOff = -1, metaLen = 0, off = headerBytes;
+    for (let i = 0; i < 16 && off + 8 <= b.length; i++) {
+      const tag = tagAt(off), len = dv.getUint32(off + 4, true);
+      if (tag === "APP1") fail("that .rpk is a Box App, not an effect pack");
+      if (off + 8 + len > b.length) fail("that .rpk is truncated (bad section length)");
+      if (tag === "META") { metaOff = off + 8; metaLen = len; break; }
+      off += 8 + len;
+    }
+    if (metaOff < 0) fail("that .rpk has no META section");
+    if (metaLen < 16) fail("that .rpk has a truncated META section");
+    const end = metaOff + metaLen;
+    if (end > b.length) fail("that .rpk is truncated (META overruns the file)");
+    if (b[metaOff] === 1) fail("that .rpk is a Box App, not an effect pack");
+    if (b[metaOff] !== 2) fail("unsupported effect pack format (META v" + b[metaOff] + "); type its ID by hand instead");
+    let o = metaOff + 16;
+    const rdStr = () => {
+      if (o >= end) fail("truncated META strings in that .rpk");
+      const n = b[o++];
+      if (o + n > end) fail("truncated META strings in that .rpk");
+      const s = new TextDecoder().decode(b.subarray(o, o + n));
+      o += n;
+      return s;
+    };
+    const id = rdStr(), name = rdStr(), version = rdStr();
+    /* Same validity rule the box applies to saved IDs (catalog_id_valid). */
+    if (!/^[A-Za-z0-9._-]{1,60}$/.test(id) || !id.includes("."))
+      fail("the ID inside that pack ('" + id + "') is not a valid reverse-DNS ID");
+    const printable = s => [...s].every(c => c >= " " && c <= "~");
+    if (!name || name.length > 60 || !printable(name)) fail("the name inside that pack is not usable");
+    if (version.length > 20 || !printable(version)) fail("the version inside that pack is not usable");
+    return { id, name, version };
+  }
+  function selectMatchingUnresolved(meta) {
+    const sel = $("mgrPack");
+    for (const opt of sel.options) {
+      if (opt.value && opt.value.toLowerCase() === meta.name.toLowerCase()) { sel.value = opt.value; return true; }
+    }
+    return false;
+  }
+  async function refreshManager() {
+    const sel = $("mgrPack");
+    if (!sel) return;
+    const saved = $("mgrSaved");
+    if (!S.client) {
+      sel.textContent = "";
+      saved.textContent = "(not connected)";
+      $("mgrAdd").disabled = true;
+      $("mgrPack").disabled = true;
+      $("mgrBackup").disabled = true;
+      $("mgrImport").disabled = true;
+      $("mgrExportIds").disabled = true;
+      $("mgrImportIds").disabled = true;
+      mgrSetStatus("Connect in the editor above to use the Manager.");
+      return;
+    }
+    try {
+      const packs = await S.client.getPacks();
+      sel.textContent = "";
+      let any = false;
+      packs.forEach(p => {
+        if (p.state === 1) { /* PACK_NO_ID: the ones this section can fix */
+          const o = document.createElement("option");
+          o.value = p.label; o.textContent = p.label;
+          sel.appendChild(o); any = true;
+        }
+      });
+      if (!any) {
+        const o = document.createElement("option");
+        o.value = ""; /* empty: the Save handler falls back to the .rpk name */
+        o.textContent = "All installed effects resolved";
+        sel.appendChild(o);
+      }
+      if (mgrDetectedRpk) selectMatchingUnresolved(mgrDetectedRpk);
+      const cat = await S.client.getCatalog();
+      saved.textContent = "";
+      cat.forEach((e, i) => {
+        const li = document.createElement("li");
+        li.textContent = e.name + " → " + e.id;
+        const del = document.createElement("button");
+        del.textContent = "Delete";
+        del.onclick = async () => {
+          try { await S.client.delCatalog(i); mgrSetStatus("Deleted. " + (cat.length - 1) + " saved."); await refreshManager(); }
+          catch (err) { mgrSetStatus(err.message); }
+        };
+        li.appendChild(del);
+        saved.appendChild(li);
+      });
+      if (!cat.length) saved.textContent = "(none yet)";
+      $("mgrAdd").disabled = !(any || mgrDetectedRpk);
+      $("mgrPack").disabled = !any;
+      $("mgrBackup").disabled = false;
+      $("mgrExportIds").disabled = false;
+      $("mgrImportIds").disabled = false;
+      $("mgrImport").disabled = !$("mgrImportFile").files.length;
+    } catch (e) {
+      mgrSetStatus("Error: " + e.message);
+    }
+  }
+  /* Exported format: a JSON list of {"name": "...", "id": "..."} objects. The
+   * box stores name -> ID pairs and resolves an installed effect by matching
+   * the stored name to its display name, so the name travels with the ID.
+   * Import also accepts plain ID strings (saved under the ID itself as its
+   * name). The whole list is validated before anything is saved; duplicates
+   * are skipped. */
+  function parseEffectIdsJson(text) {
+    let parsed;
+    try { parsed = JSON.parse(text); }
+    catch { throw new Error("that is not valid JSON"); }
+    if (!Array.isArray(parsed)) throw new Error("expected a JSON list of effect IDs");
+    return parsed.map((entry, i) => {
+      const where = "entry " + (i + 1);
+      let name = null, id = null;
+      if (typeof entry === "string") {
+        id = entry.trim();
+      } else if (entry && typeof entry === "object" && !Array.isArray(entry) &&
+                 typeof entry.id === "string") {
+        id = entry.id.trim();
+        if (entry.name !== undefined) {
+          if (typeof entry.name !== "string") throw new Error(where + " has a name that is not a string");
+          name = entry.name.trim();
+        }
+      } else {
+        throw new Error(where + " is not an effect ID or a {\"name\", \"id\"} object");
+      }
+      if (id.length < 3 || id.length > 60 || !id.includes(".") || id.startsWith(".") ||
+          id.endsWith(".") || id.includes("..") || !/^[A-Za-z0-9._-]+$/.test(id)) {
+        throw new Error(where + " ('" + id + "') is not a valid effect ID");
+      }
+      if (!name) name = id.slice(0, 23);
+      if (!name || name.length > 23 || !/^[\x20-\x7e]+$/.test(name)) {
+        throw new Error(where + " has a name the box cannot save (23 printable characters max)");
+      }
+      return { name, id };
+    });
+  }
+  function download(name, text) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  $("mgrAdd").addEventListener("click", async () => {
+    const id = $("mgrEffectId").value.trim();
+    let name = $("mgrPack").value;
+    if (!name && mgrDetectedRpk) name = mgrDetectedRpk.name;
+    if (!name || !id) { mgrSetStatus("Pick an effect or choose its .rpk file, and make sure the ID is filled in."); return; }
+    if (name.length > 23) { mgrSetStatus("'" + name + "' is too long for the box's saved-ID list (23 characters max). Install the pack on the box, Refresh, and pick it from Unresolved effect instead."); return; }
+    if (!S.client) { mgrSetStatus("Connect to the box first (editor connection above)."); return; }
+    try {
+      await S.client.addCatalog(name, id);
+      $("mgrEffectId").value = "";
+      mgrDetectedRpk = null;
+      $("mgrRpkFile").value = "";
+      $("mgrRpkInfo").textContent = "";
+      mgrSetStatus("Saved Effect ID for " + name + ". It is stored on the box now.");
+      await refreshManager();
+    } catch (e) { mgrSetStatus("Error: " + e.message); }
+  });
+  $("mgrRpkFile").addEventListener("change", async () => {
+    const f = $("mgrRpkFile").files[0];
+    mgrDetectedRpk = null;
+    $("mgrRpkInfo").textContent = "";
+    if (!f) return;
+    if (f.size > 0x810000) {
+      $("mgrRpkInfo").textContent = "Could not read that file: file is larger than any effect pack (8 MiB max).";
+      return;
+    }
+    try {
+      const meta = parseRpkMeta(await f.arrayBuffer());
+      mgrDetectedRpk = meta;
+      $("mgrEffectId").value = meta.id;
+      const matched = selectMatchingUnresolved(meta);
+      $("mgrRpkInfo").textContent = "Read from file: " + meta.name +
+        (meta.version ? " v" + meta.version : "") + " — " + meta.id +
+        (matched ? ". It matches the unresolved effect selected above."
+                 : ". No matching unresolved effect yet — if this pack is not installed on the box yet, install it first, Refresh, then Save.");
+      $("mgrAdd").disabled = !S.client;
+    } catch (e) {
+      $("mgrRpkInfo").textContent = "Could not read that file: " + e.message + ".";
+    }
+  });
+  $("mgrExportIds").addEventListener("click", async () => {
+    if (!S.client) { mgrSetStatus("Connect to the box first."); return; }
+    try {
+      const cat = await S.client.getCatalog();
+      $("mgrEffectIdsExportJson").value = JSON.stringify(cat.map(e => ({ name: e.name, id: e.id })), null, 2);
+      mgrSetStatus("Exported " + cat.length + " effect ID(s) as JSON. Copy the text and save it to a file.");
+    } catch (e) { mgrSetStatus("Error: " + e.message); }
+  });
+  $("mgrImportIds").addEventListener("click", async () => {
+    if (!S.client) { mgrSetStatus("Connect to the box first."); return; }
+    let entries;
+    try { entries = parseEffectIdsJson($("mgrEffectIdsImportJson").value); }
+    catch (e) {
+      const msg = "Could not import effect IDs: " + e.message + ". Nothing was imported.";
+      mgrSetStatus("Error: " + e.message + " — nothing imported.");
+      alert(msg);
+      return;
+    }
+    if (!entries.length) {
+      const msg = "Could not import effect IDs: the JSON list is empty. Nothing was imported.";
+      mgrSetStatus("Error: the JSON list is empty — nothing imported.");
+      alert(msg);
+      return;
+    }
+    try {
+      const cat = await S.client.getCatalog();
+      const seenIds = new Set(cat.map(e => e.id.toLowerCase()));
+      const seenNames = new Set(cat.map(e => e.name.toLowerCase()));
+      const fresh = [];
+      let skipped = 0;
+      for (const e of entries) {
+        const idKey = e.id.toLowerCase(), nameKey = e.name.toLowerCase();
+        if (seenIds.has(idKey) || seenNames.has(nameKey)) { skipped++; continue; }
+        seenIds.add(idKey); seenNames.add(nameKey); fresh.push(e);
+      }
+      if (cat.length + fresh.length > 20) {
+        mgrSetStatus("Error: importing " + fresh.length + " new ID(s) would exceed the box's limit of 20 saved IDs (it already has " + cat.length + ") — nothing imported.");
+        return;
+      }
+      for (const e of fresh) await S.client.addCatalog(e.name, e.id);
+      await refreshManager();
+      mgrSetStatus(fresh.length
+        ? "Imported " + fresh.length + " effect ID(s)." + (skipped ? " " + skipped + " duplicate(s) skipped." : "")
+        : "Nothing new to import — " + skipped + " duplicate(s) skipped.");
+    } catch (e) { mgrSetStatus("Error: " + e.message); }
+  });
+  $("mgrImportFile").addEventListener("change", () => {
+    $("mgrImport").disabled = !S.client || !$("mgrImportFile").files.length;
+  });
+  $("mgrBackup").addEventListener("click", async () => {
+    if (!S.client) { mgrSetStatus("Connect to the box first."); return; }
+    try {
+      let hex = "", total = 0, off = 0;
+      while (true) {
+        const p = await S.client.getStorePage(off, STORE_PAGE);
+        if (off === 0) total = p.total;
+        else if (p.total !== total) throw new Error("store size changed during backup");
+        hex += bytesToHex(p.bytes);
+        off += p.bytes.length;
+        mgrSetStatus("Backing up… " + off + "/" + total);
+        if (off >= total) break;
+        if (!p.bytes.length) throw new Error("short read from the box");
+      }
+      if (hex.length / 2 !== total) throw new Error("backup size mismatch");
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      download("rbox95-backup-" + stamp + ".json", JSON.stringify({
+        magic: "rbox95-backup", version: 1, appId: "org.tonio.rbox95",
+        size: total, exportedAt: new Date().toISOString(), data: hex,
+      }, null, 1));
+      mgrSetStatus("Backup saved (" + total + " bytes).");
+    } catch (e) { mgrSetStatus("Error: " + e.message); }
+  });
+  $("mgrImport").addEventListener("click", async () => {
+    const file = $("mgrImportFile").files[0];
+    if (!file) { mgrSetStatus("Choose a backup file first."); return; }
+    if (!S.client) { mgrSetStatus("Connect to the box first."); return; }
+    try {
+      let obj;
+      try { obj = JSON.parse(await file.text()); }
+      catch { throw new Error("that file is not an rbox95 backup (bad JSON)"); }
+      if (!obj || !["rbox95-backup", "box3-backup"].includes(obj.magic) ||
+          !["org.tonio.rbox95", "org.example.box3"].includes(obj.appId) ||
+          typeof obj.data !== "string") {
+        throw new Error("that file is not an rbox95 backup");
+      }
+      const bytes = hexToBytes(obj.data);
+      if (obj.size !== bytes.length) throw new Error("backup size mismatch");
+      const probe = await S.client.getStorePage(0, 1);
+      if (probe.total !== bytes.length)
+        throw new Error("backup is " + bytes.length + " bytes but the box store is " +
+          probe.total + " bytes — refusing a partial import");
+      if (!confirm("Replace ALL presets, settings and saved effect IDs on the box with this backup?"))
+        { mgrSetStatus("Import cancelled."); return; }
+      for (let off = 0; off < bytes.length; off += STORE_PAGE) {
+        await S.client.setStorePage(off, bytes.subarray(off, off + STORE_PAGE));
+        mgrSetStatus("Importing… " + Math.min(off + STORE_PAGE, bytes.length) + "/" + bytes.length);
+      }
+      await S.client.reloadStore();
+      await refreshAll();
+      mgrSetStatus("Import complete. Load a preset slot to hear it.");
+    } catch (e) { mgrSetStatus("Error: " + e.message); }
+  });
+
   /* ---- connection ---- */
   /* Top-bar Save Preset: first tap arms ("Save?"), second tap within 3s saves
    * to the dropdown-selected slot with no confirm popup. */
@@ -1875,10 +2363,14 @@ if (typeof document !== "undefined") {
     $("connectBtn").textContent = "Connect";
     $("connectBtn").disabled = false;
     $("topSaveBtn").disabled = true;
+    $("managerBtn").hidden = true;
+    const ms = document.getElementById("managerSection");
+    if (ms) ms.hidden = true;
     disarmTopSave();
     $("refreshBtn").disabled = true;
     $("portRow").hidden = true;
     render();
+    refreshManager();
     setStatus(text || "Not connected.");
   }
 
@@ -1917,6 +2409,7 @@ if (typeof document !== "undefined") {
     Object.assign(S, { client, transport, input: extra.input || null, output: extra.output || null, hello });
     $("connectBtn").textContent = "Disconnect";
     $("connectBtn").disabled = false;
+    $("managerBtn").hidden = false;
     $("topSaveBtn").disabled = false;
     $("refreshBtn").disabled = false;
     $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · ${label}`;
@@ -1990,6 +2483,7 @@ if (typeof document !== "undefined") {
         const hello = await client.hello();
         Object.assign(S, { client, transport: null, hello, input: null, output: null });
         $("connectBtn").textContent = "Disconnect";
+        $("managerBtn").hidden = false;
         $("topSaveBtn").disabled = false;
         $("refreshBtn").disabled = false;
         $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · demo (simulated Box)`;
@@ -2036,6 +2530,24 @@ if (typeof document !== "undefined") {
   }
 
   $("connectBtn").addEventListener("click", connect);
+  $("managerBtn").addEventListener("click", () => {
+    const s = document.getElementById("managerSection");
+    if (!s) return;
+    if (s.hidden) {
+      s.hidden = false;
+      s.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      s.hidden = true;
+    }
+  });
+  document.addEventListener("click", e => {
+    if (e.target && e.target.id === "showTouchBtn") {
+      touchCfgVisible = true;
+      const b = document.getElementById("touchCfgBody");
+      if (b) b.hidden = false;
+      e.target.hidden = true;
+    }
+  });
   $("topSaveBtn").addEventListener("click", async () => {
     const btn = $("topSaveBtn");
     if (btn.disabled || !S.client || !S.presets) return;
@@ -2049,7 +2561,7 @@ if (typeof document !== "undefined") {
     disarmTopSave();
     const sel = document.getElementById("presetSel");
     const slot = sel ? Number(sel.value) : S.presets.slot;
-    try { await S.client.savePreset(slot, true); await refreshAll(); }
+    try { await S.client.savePreset(slot, true); await refreshAll(); setStatus("Saved."); }
     catch (e) { toast(e.message); }
   });
   $("refreshBtn").addEventListener("click", () => act(async () => undefined));

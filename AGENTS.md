@@ -52,7 +52,9 @@ These paths are specific to this Mac — quote them in shell commands, as they c
 - C and C++17 sources, built for the Resona device runtime into `build/<id>.rpk`.
 - `build/` is output; never edit it.
 - The standalone web page in `web/` (`web/index.html`, hosted via GitHub Pages) is
-  referred to as the **Web Manager**.
+  referred to as the **Web Manager**. Its functionality has been moved into the web editor
+  (`editor/`, bottom Manager section); the standalone page is kept for legacy purposes only
+  and should no longer be updated.
 - Keep the **web editor** (`editor/`) in sync automatically: when a Box-side change affects
   behavior or protocol the editor mirrors (including its `?demo=1` fake), update `editor/`
   in the same change without waiting to be asked.
