@@ -1,8 +1,9 @@
 # RBOX95
 
-RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK and factory effects: NAM, cab, compressor, EQ, delay, reverb, etc. Main features: gapless scenes, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
+RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK and factory effects: NAM, cab, compressor, EQ, delay, reverb, etc. Main features: gapless scenes, midi support, web editor, USB wet+dry recording. Based on the original factory chain SDK code.
 
 ## Main Features
+- [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) - can be installed as an app offline use (Chrome Android & Desktop)
 - Up to 8 effects in chain (or until CPU is maxed out)
 - Includes factory effects (gate, compressor, resona, NAM, cab)
 - 4 additional Micro effects that need to be installed separately: Micro Delay, Micro Reverb, Micro EQ, Micro Gain.
@@ -50,14 +51,9 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 - Install a new RPK effect to your device using the Livtra Creator Lab website.
 - After installing, download the package file (RPK file).
 - Restart the device (Settings > Restart Device)
-- Go to the [RBOX95 Web Manager](https://asibal.github.io/rbox95/web/), connect your device, select the installed effect, upload the effect RPK file, click Save.
+- Go to [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) > Device Manager > Connect > Save an Effect ID > select the installed effect, upload the effect RPK file, click Save.
 - You can now add the new effect to your chain.
-- The Web Manager can also backup/restore your data.
-- In the Web Manager, **Export effect IDs (json)** copies your saved effects into a text box as
-  a JSON list of `{"name","id"}` pairs (the effect name is what maps the ID to the installed
-  effect), and **Import effect IDs (json)** saves the entries in that box back onto the box
-  (entries that are already saved are skipped; if the JSON is invalid, an error is shown and
-  nothing is imported) — handy for moving your saved IDs to another Box.
+- The Web Editor Device Manager can also backup/restore your data.
 
 ## CPU/DSP/memory limit
 If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). 
