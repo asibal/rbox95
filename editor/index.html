@@ -1033,8 +1033,8 @@ if (typeof document !== "undefined") {
   const TOUCH_COOKIE = "rbox95_editor_touch";
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
   const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 10,
-    popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9, pctOffset: 12, initSwipe: 24, activateOnRelease: false };
-  const TOUCH_CFG_VERSION = 19;
+    popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9, pctOffset: 12, initSwipe: 10 };
+  const TOUCH_CFG_VERSION = 20;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -1062,7 +1062,6 @@ if (typeof document !== "undefined") {
     if (Number.isFinite(raw.topSavePad)) touchCfg.topSavePad = Math.max(0, Math.min(24, raw.topSavePad));
     if (Number.isFinite(raw.pctOffset)) touchCfg.pctOffset = Math.max(0, Math.min(30, raw.pctOffset));
     if (Number.isFinite(raw.initSwipe)) touchCfg.initSwipe = Math.max(0, Math.min(100, Math.round(raw.initSwipe)));
-    if (typeof raw.activateOnRelease === "boolean") touchCfg.activateOnRelease = raw.activateOnRelease;
   }
   (function loadTouchCfg() {
     let raw = null;
@@ -1078,15 +1077,14 @@ if (typeof document !== "undefined") {
       /* Older cookie: drop keys whose defaults changed (percentage bar height
        * before v11, popup bottom margin before v12, top-bar save padding
        * before v14, percentage bar offset before v16, initial swipe length
-       * before v18, activate-on-release before v19); removed keys (ring,
-       * touch activation delay) are simply neither read nor saved.
+       * before v20); removed keys (ring, touch activation delay,
+       * activate-on-release) are simply neither read nor saved.
        * Other settings are kept. */
       if (raw.v < 11) delete raw.pctHeight;
       if (raw.v < 12) delete raw.popGap;
       if (raw.v < 14) delete raw.topSavePad;
       if (raw.v < 16) delete raw.pctOffset;
-      if (raw.v < 18) delete raw.initSwipe;
-      delete raw.activateOnRelease;
+      delete raw.initSwipe;
     }
     touchCfgFrom(raw);
     saveTouchCfg();
@@ -1311,18 +1309,15 @@ if (typeof document !== "undefined") {
     try { el.setPointerCapture(e.pointerId); } catch (_) { /* capture is best effort */ }
   });
 
-  /* Activating a block: by default on the initial press; with the
-   * "Activate on release" setting, on release instead. Both listeners are
-   * registered after the swipe handler above so a first gesture on an
-   * inactive block activates without swiping. */
-  function maybeActivate(e) {
+  /* Pressing a block activates its touch controls (and deactivates any
+   * other block). Registered after the swipe handler so a first gesture on
+   * an inactive block activates without swiping. */
+  document.addEventListener("pointerdown", e => {
     const sec = e.target.closest && e.target.closest(".fx");
     if (!sec) return;
     const idx = Number(sec.dataset.fx);
     if (Number.isFinite(idx) && touchActiveFx !== idx) setTouchActive(idx);
-  }
-  document.addEventListener("pointerdown", e => { if (!touchCfg.activateOnRelease) maybeActivate(e); });
-  document.addEventListener("pointerup", e => { if (touchCfg.activateOnRelease) maybeActivate(e); });
+  });
 
   document.addEventListener("pointermove", e => {
     const d = swipeDrag;
@@ -1659,9 +1654,6 @@ if (typeof document !== "undefined") {
         <label>Initial swipe length
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlInitSwipe"
             value="${touchCfg.initSwipe}" data-act="touchcfg" data-key="initSwipe" aria-label="Initial swipe length in pixels before the first value step"> px</label>
-        <label><input type="checkbox" id="ctlActivateRelease"
-            data-act="touchcfg" data-key="activateOnRelease" ${touchCfg.activateOnRelease ? "checked" : ""}
-            aria-label="Activate effect block on release instead of initial touch"> Activate on release</label>
       </div>
       <p class="hint">Drag a coloured parameter bar left or right to change it: swipe right to raise
       the value, swipe left to lower it, one step per the distance above, with the value shown in
@@ -1713,8 +1705,6 @@ if (typeof document !== "undefined") {
         const hex = normHex(el.value);
         if (!hex) return; /* keep the last valid colour while typing */
         touchCfg.popColor = hex;
-      } else if (key === "activateOnRelease") {
-        touchCfg.activateOnRelease = !!el.checked;
       } else {
         const v = parseFloat(el.value);
         if (!Number.isFinite(v) || v < 0) return;
@@ -1790,8 +1780,6 @@ if (typeof document !== "undefined") {
       if (key === "popColor") {
         if (!normHex(el.value)) { toast("Popup colour must be a hex colour, e.g. #3000e0."); }
         el.value = touchCfg.popColor;
-      } else if (key === "activateOnRelease") {
-        el.checked = touchCfg.activateOnRelease;
       } else {
         if (String(el.value).trim() === "") toast("Enter a number.");
         const keys = { speed: "speed", height: "height", popSize: "popSize", popGap: "popGap",
