@@ -427,6 +427,13 @@ static void refresh_chain(void)
         cg_refresh(&g_fx[i]);
         if (g_fx[i].fault != fault) {
             changed = true;
+            if (g_fx[i].fault != 0U) {
+                /* The CPU time guard just bypassed this effect (faults latch
+                 * only while DSP runs over budget, typically a few hundred ms
+                 * after a graph commit). Tell the player on screen; the web
+                 * editor detects the same transition from GET_CHAIN. */
+                show_toast("NOT ENOUGH CPU");
+            }
         }
     }
     if (g_selected_main_item >= MAIN_EFFECT0 + main_tile_count()) {
@@ -2489,19 +2496,27 @@ static int add_effect_now(int pos)
         show_toast(error_label(rc, false));
         return rc;
     }
-    if (cg_rebuild(g_bypass != 0) != RESONA_OK) {
-        fx_t removed = g_fx[pos];
+    {
+        int brc = cg_rebuild(g_bypass != 0);
 
-        (void)cg_remove_at((uint8_t)pos);
-        if (cg_rebuild(g_bypass != 0) == RESONA_OK) {
-            /* The new graph is committed without the instance; only now may it go. */
-            cg_destroy_item(&removed);
-        } else {
-            (void)cg_insert_item(&removed, (uint8_t)pos);
-            (void)cg_rebuild(g_bypass != 0);
+        if (brc != RESONA_OK) {
+            fx_t removed = g_fx[pos];
+            bool restored = false;
+
+            (void)cg_remove_at((uint8_t)pos);
+            if (cg_rebuild(g_bypass != 0) == RESONA_OK) {
+                /* The new graph is committed without the instance; only now may it go. */
+                cg_destroy_item(&removed);
+                restored = true;
+            } else {
+                (void)cg_insert_item(&removed, (uint8_t)pos);
+                (void)cg_rebuild(g_bypass != 0);
+            }
+            show_toast("CHAIN REBUILD FAILED");
+            /* Propagate the commit's own error (e.g. NO_MEMORY) when the
+             * rollback graph stands, so the web editor can name it. */
+            return restored ? brc : RESONA_ERR_STATE;
         }
-        show_toast("CHAIN REBUILD FAILED");
-        return RESONA_ERR_STATE;
     }
     g_selected_effect = (uint8_t)pos;
     g_selected_main_item = (uint8_t)(MAIN_EFFECT0 + pos);
@@ -4667,6 +4682,9 @@ static int app_init(void *state, const resona_platform *platform)
  *
  * Frame: F0 7D 42 33 CMD SEQ args... F7                 (request, CMD < 0x40)
  *        F0 7D 42 33 CMD|0x40 SEQ STATUS payload... F7  (reply)
+ * STATUS: 0 ok / 1 bad argument / 2 save needs confirm / 3 failed /
+ * 4 out of memory / 5 CPU budget / 6 chain full (the last three name the
+ * create/recreate refusal so the editor can alert specifically).
  * Request integers are u32/i32/f32, reply integers u8/u32/i32/f32 -- all in the
  * 7-bit-safe form of wx_put_u32 (five 7-bit groups, little-endian); strings are a
  * u8 length plus sanitized ASCII. One request gets one reply of at most 512
@@ -4706,6 +4724,23 @@ static int app_init(void *state, const resona_platform *platform)
 #define WX_ST_ARG 1U
 #define WX_ST_CONFIRM 2U /* save would overwrite a slot: resend with force=1 */
 #define WX_ST_FAILED 3U
+#define WX_ST_NO_MEM 4U /* refused: out of memory (effect_create / graph commit) */
+#define WX_ST_CPU 5U    /* refused: CPU budget (RESONA_ERR_BUDGET) */
+#define WX_ST_FULL 6U   /* refused: chain already holds CG_MAX_FX effects */
+
+/* Map a create/recreate refusal onto a reply status the editor can name in
+ * its alert, instead of the generic FAILED. Older editors fall through to
+ * their generic failure text for the new codes. */
+static uint8_t wx_status_for_rc(int rc)
+{
+    switch (rc) {
+    case RESONA_OK: return WX_ST_OK;
+    case RESONA_ERR_NO_MEMORY: return WX_ST_NO_MEM;
+    case RESONA_ERR_BUDGET: return WX_ST_CPU;
+    case RESONA_ERR_FULL: return WX_ST_FULL;
+    default: return WX_ST_FAILED;
+    }
+}
 
 #define WX_BUF_MAX 504U /* payload budget inside one 512-byte midi_send */
 
@@ -5073,7 +5108,7 @@ static void wx_handle(const resona_app_event *ev)
                          x->variant, g_bypass != 0);
         if (rc != RESONA_OK) {
             show_toast(error_label(rc, false));
-            status = WX_ST_FAILED;
+            status = wx_status_for_rc(rc);
         } else {
             g_preset_dirty = true;
             g_model_edit = model_selected((uint8_t)idx);
@@ -5137,7 +5172,7 @@ static void wx_handle(const resona_app_event *ev)
         if (rc != RESONA_OK) {
             show_toast(error_label(rc, false));
             wx_put_u8(&out, x->variant); /* payload present even on failure */
-            status = WX_ST_FAILED;
+            status = wx_status_for_rc(rc);
             break;
         }
         wx_put_u8(&out, x->variant);
@@ -5187,7 +5222,7 @@ static void wx_handle(const resona_app_event *ev)
         g_add_pack = (int)pack;
         rc = add_effect_now((int)pos);
         wx_put_u8(&out, g_fx_count);
-        status = (rc == RESONA_OK) ? WX_ST_OK : WX_ST_FAILED;
+        status = wx_status_for_rc(rc);
         g_dirty = true;
         break;
     }

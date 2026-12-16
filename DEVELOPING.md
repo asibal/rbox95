@@ -123,8 +123,12 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
 
 - Request `F0 7D 42 33 CMD SEQ args… F7` (`CMD < 0x40`); reply `F0 7D 42 33 CMD|0x40 SEQ STATUS
   payload… F7`, `STATUS` 0 ok / 1 bad argument / 2 save needs confirm (resend with force=1) /
-  3 failed. One request, one reply, at most 512 bytes — the editor pages parameters (6/page),
-  models (12) and packs (16).
+  3 failed / 4 out of memory / 5 CPU budget / 6 chain full (last three from `wx_status_for_rc` on
+  the `0A`/`06`/`08` create paths, so the editor can alert the specific refusal; older editors
+  degrade to the generic failure text). One request, one reply, at most 512 bytes — the editor
+  pages parameters (6/page), models (12) and packs (16). A graph commit is not CPU-benchmarked,
+  so CPU overload surfaces later as a latched `fault` flag in `02` (the unit's time guard bypasses
+  the effect); the editor alerts when it sees a newly faulted effect.
 - Integers are 7-bit-safe: `u8` is one raw byte (<128 by construction); `u32`/`i32`/`f32` are
   five 7-bit little-endian groups. Strings are a `u8` length + sanitized ASCII.
 - Commands: `01` hello (protocol/app id/version), `02` chain headers + bypass/slot/dirty/volume,

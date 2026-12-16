@@ -247,7 +247,7 @@ const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04
   GET_STORE_PAGE: 0x17, SET_STORE_PAGE: 0x18, RELOAD_STORE: 0x19,
   SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c, RENAME_PRESET: 0x1d };
 const STORE_PAGE = 64; /* store transfer page size for SET/GET_STORE_PAGE */
-const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3 };
+const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3, NO_MEM: 4, CPU: 5, FULL: 6 };
 const FLAG = { STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 };
 /* Setting ids for SET_SETTING (mirror WX_SET_* in chain.c). */
 const SET = { VOLUME: 0, INPUT_GAIN: 1, LOOPBACK: 2, BT_ENABLE: 3, BT_VOLUME: 4,
@@ -379,6 +379,9 @@ class Client {
     if (r.status !== ST.OK) {
       const e = new Error(r.status === ST.ARG ? "The Box refused that (bad argument)."
         : r.status === ST.CONFIRM ? "That slot already holds a preset."
+        : r.status === ST.NO_MEM ? "NO MEMORY — the Box ran out of memory for that change, so nothing was added. Remove an effect (or switch to a smaller model) and try again."
+        : r.status === ST.CPU ? "NOT ENOUGH CPU — the Box refused that change: CPU budget exceeded. Remove or turn off an effect and try again."
+        : r.status === ST.FULL ? "CHAIN FULL — the chain already holds the maximum of 8 effects. Remove one before adding another."
         : "The Box could not do that (see the Box screen).");
       e.status = r.status;
       throw e;
@@ -630,6 +633,13 @@ const FAKE_PACKS = [
   { state: 0, label: "sdk tremolo" }, { state: 0, label: "sdk unitdelay" },
   { state: 1, label: "mystery rpk" },
 ];
+/* Demo-only fast-RAM model, roughly the device's: NAM and the reverbs are
+ * the big fast-RAM users (on the Box, preset 12 + NAM + sdk reverb leaves too
+ * little fast RAM for Micro Reverb's 66 KiB). The budget/costs only exist so
+ * ?demo=1 can show the same NO MEMORY alert as the real Box. */
+const FAKE_FAST_BUDGET = 300000;
+const FAKE_FAST_COST = { NAM: 120000, RESONA: 90000, CAB: 20000, COMP: 10000,
+  GATE: 10000, "SPRING REVERB": 66000, "SDK REVERB": 46000 };
 function fakeFactoryFx(engine) {
   const params = FACTORY_PARAMS[engine](0);
   return { kind: 1, engine, variant: 0, enabled: true, missing: false, fault: false,
@@ -809,15 +819,30 @@ class FakeBox {
           const pack = r.u32(), pos = r.u32();
           const pk = this.catalog()[pack];
           if (this.scenesLocked()) return this.reply(cmd, seq, ST.FAILED, null);
-          if (!pk || pk.state !== 0 || this.fx.length >= 9) return this.reply(cmd, seq, ST.FAILED, null);
+          if (!pk || pk.state !== 0) return this.reply(cmd, seq, ST.FAILED, null);
+          /* Mirror the Box refusals (status + count payload): chain full at
+           * CG_MAX_FX=8, then fast-RAM budget. */
+          if (this.fx.length >= 8) { w.u8(this.fx.length); return this.reply(cmd, seq, ST.FULL, w); }
+          const title = pack < 5 ? ENGINE_TITLES[pack + 1] : pk.label.toUpperCase();
+          const used = this.fx.reduce((s, x) => s + (FAKE_FAST_COST[x.title] ?? 12000), 0);
+          if (used + (FAKE_FAST_COST[title] ?? 12000) > FAKE_FAST_BUDGET) {
+            w.u8(this.fx.length); return this.reply(cmd, seq, ST.NO_MEM, w);
+          }
           const at = Math.min(pos, this.fx.length);
+          let item;
           if (pack < 5) {
-            this.fx.splice(at, 0, fakeFactoryFx(pack + 1));
+            item = fakeFactoryFx(pack + 1);
           } else {
             const params = PACK_PARAMS[(pack - 5) % PACK_PARAMS.length].map(p => ({ ...p }));
-            this.fx.splice(at, 0, { kind: 2, engine: 0, variant: 0,
+            item = { kind: 2, engine: 0, variant: 0,
               enabled: true, missing: false, fault: false, modelPos: -1,
-              title: pk.label.toUpperCase(), params, values: params.map(p => p.def) });
+              title: pk.label.toUpperCase(), params, values: params.map(p => p.def) };
+          }
+          this.fx.splice(at, 0, item);
+          /* Mirror the measured device timing: NAM added to a 4+ effect
+           * chain commits fine, then the CPU guard faults it ~0.5s later. */
+          if (pack === 3 && this.fx.length >= 5) {
+            setTimeout(() => { item.fault = true; }, 600);
           }
           this.dirty = true;
           this.baseData = null; this.sceneData = {};
@@ -1299,12 +1324,45 @@ if (typeof document !== "undefined") {
     setTimeout(() => { if ($("errorBox").textContent === text) $("errorBox").textContent = ""; }, 5000);
   }
 
+  /* CPU-overload detection: a graph commit is not CPU-benchmarked, so an
+   * over-budget chain only faults a moment later, when the platform's time
+   * guard bypasses the most expensive effect (fault latch in GET_CHAIN).
+   * The refresh right after an add usually still shows fault=0; the fault
+   * appears at the next refresh/poll. Alert once per newly faulted effect
+   * (seeded silently on the first refresh after connecting, re-armed when
+   * the fault clears, e.g. after Reload Effects on the Box). */
+  let faultAlerted = new Set(); /* "kind|engine|title" keys already reported */
+  let faultSeeded = false;
+  function checkFaults(fxList) {
+    const cur = new Set();
+    const names = new Map();
+    for (const x of fxList || []) {
+      if (!x.fault) continue;
+      const k = x.kind + "|" + x.engine + "|" + x.title;
+      cur.add(k);
+      names.set(k, x.title);
+    }
+    if (!faultSeeded) { faultSeeded = true; faultAlerted = cur; return; }
+    const newly = [...cur].filter(k => !faultAlerted.has(k));
+    faultAlerted = cur;
+    if (!newly.length) return;
+    const list = newly.map(k => names.get(k)).join(", ");
+    alert(`NOT ENOUGH CPU — ${list} ${newly.length > 1 ? "were" : "was"} disabled by the Box: the chain ran out of CPU. `
+      + `Remove or turn off an effect, then use Settings > Reload Effects on the Box to bring it back.`);
+  }
+
   async function act(fn, refresh = true) {
     try {
       await fn();
       if (refresh) await refreshAll();
     } catch (e) {
       toast(e.message || String(e));
+      /* Resource refusals (no memory / CPU / chain full) get a modal alert:
+       * the toast sits at the top of the page while the Add button is at the
+       * bottom, so a toast alone reads as silent. */
+      if (e.status === ST.NO_MEM || e.status === ST.CPU || e.status === ST.FULL) {
+        alert(e.message);
+      }
       if (refresh) await refreshAll().catch(() => undefined);
     }
   }
@@ -1863,6 +1921,7 @@ if (typeof document !== "undefined") {
   async function refreshAll() {
     if (!S.client) return;
     S.chain = await S.client.getChain();
+    checkFaults(S.chain.fx);
     S.fxParams = new Map();
     for (let i = 0; i < S.chain.fx.length; i++) {
       S.fxParams.set(i, toDisplayParams(S.chain.fx[i], await S.client.getFxParams(i)));
@@ -1995,6 +2054,13 @@ if (typeof document !== "undefined") {
       if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const pack = Number($("addPack").value), pos = S.chain ? S.chain.fx.length : 0; // always append at end
       act2(() => S.client.addPack(pack, pos));
+      /* A CPU overload faults an effect only ~0.5s after the add commits
+       * (the Box polls effect fault every 500ms), past act()'s own refresh.
+       * Re-check shortly after so checkFaults can alert promptly; the 2s
+       * poll remains the backstop. */
+      for (const ms of [800, 1800]) {
+        setTimeout(() => { if (S.client) refreshAll().catch(() => undefined); }, ms);
+      }
     } else if (act === "renamepreset") {
       renameActivePreset();
     } else if (act === "saveaspreset") {
@@ -2359,6 +2425,8 @@ if (typeof document !== "undefined") {
     if (S.client) S.client.close();
     Object.assign(S, { client: null, transport: null, input: null, output: null, chain: null,
       fxParams: new Map(), models: new Map(), packs: [], presets: null, hello: null });
+    faultAlerted = new Set();
+    faultSeeded = false;
     pendingParams.clear();
     $("connectBtn").textContent = "Connect";
     $("connectBtn").disabled = false;

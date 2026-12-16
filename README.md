@@ -56,7 +56,7 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 - The Web Editor Device Manager can also backup/restore your data.
 
 ## CPU/DSP/memory limit
-If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). 
+If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). In the web editor, adding an effect the Box cannot fit in memory shows a **NO MEMORY** alert (the effect is not added), and if adding an effect pushes the chain over the CPU limit — the Box then disables the most expensive effect a moment later — the editor shows a **NOT ENOUGH CPU** alert naming the disabled effect.
 
 ## Midi CC (Bluetooth & USB)
 - 20 = Preset up
@@ -228,6 +228,14 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.102
+
+- The web editor now alerts specifically when the Box refuses an added effect for lack of memory
+  (NO MEMORY — nothing is added, remove an effect and retry) or CPU budget, and detects a CPU
+  overload that disables an effect shortly after an add (NOT ENOUGH CPU alert naming the disabled
+  effect; free CPU and use Settings > Reload Effects on the Box to bring it back). The Box screen
+  also shows NOT ENOUGH CPU when its CPU guard disables an effect.
 
 ### 0.2.101
 
