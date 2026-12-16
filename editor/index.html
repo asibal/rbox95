@@ -1292,8 +1292,9 @@ if (typeof document !== "undefined") {
   const TOUCH_COOKIE = "rbox95_editor_touch";
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
   const touchCfg = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 10,
-    popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9, pctOffset: 12, initSwipe: 10 };
-  const TOUCH_CFG_VERSION = 20;
+    popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9, pctOffset: 12, initSwipe: 10,
+    holdDelay: 100, holdRate: 17 };
+  const TOUCH_CFG_VERSION = 22;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -1321,6 +1322,8 @@ if (typeof document !== "undefined") {
     if (Number.isFinite(raw.topSavePad)) touchCfg.topSavePad = Math.max(0, Math.min(24, raw.topSavePad));
     if (Number.isFinite(raw.pctOffset)) touchCfg.pctOffset = Math.max(0, Math.min(30, raw.pctOffset));
     if (Number.isFinite(raw.initSwipe)) touchCfg.initSwipe = Math.max(0, Math.min(100, Math.round(raw.initSwipe)));
+    if (Number.isFinite(raw.holdDelay)) touchCfg.holdDelay = Math.max(0, Math.min(3000, Math.round(raw.holdDelay)));
+    if (Number.isFinite(raw.holdRate)) touchCfg.holdRate = Math.max(1, Math.min(60, Math.round(raw.holdRate)));
   }
   (function loadTouchCfg() {
     let raw = null;
@@ -1336,13 +1339,15 @@ if (typeof document !== "undefined") {
       /* Older cookie: drop keys whose defaults changed (percentage bar height
        * before v11, popup bottom margin before v12, top-bar save padding
        * before v14, percentage bar offset before v16, initial swipe length
-       * before v20); removed keys (ring, touch activation delay,
+       * before v20; long-press delay/rate added in v21 with new defaults in
+       * v22); removed keys (ring, touch activation delay,
        * activate-on-release) are simply neither read nor saved.
        * Other settings are kept. */
       if (raw.v < 11) delete raw.pctHeight;
       if (raw.v < 12) delete raw.popGap;
       if (raw.v < 14) delete raw.topSavePad;
       if (raw.v < 16) delete raw.pctOffset;
+      if (raw.v < 22) { delete raw.holdDelay; delete raw.holdRate; }
       delete raw.initSwipe;
     }
     touchCfgFrom(raw);
@@ -1608,6 +1613,43 @@ if (typeof document !== "undefined") {
     return true;
   }
 
+  /* Long-press repeat on the −/+ edge buttons: after holdDelay, keep
+   * stepping at holdRate steps/s until release. The press itself already
+   * stepped once (pointerdown handler below); repeats stop on
+   * pointerup/cancel for that pointer. */
+  let holdDelayTimer = null;
+  let holdTimer = null;
+  let holdTarget = null; /* {fx, pidx, pointerId} while a hold is armed */
+  function stopHoldRepeat(pointerId) {
+    if (pointerId !== undefined && holdTarget && holdTarget.pointerId !== pointerId) return;
+    if (holdDelayTimer) { clearTimeout(holdDelayTimer); holdDelayTimer = null; }
+    if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }
+    if (holdTarget) {
+      const { fx, pidx } = holdTarget;
+      popDirs.delete(fx + ":" + pidx);
+      const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
+      if (row) paintParam(fx, pidx, 0); /* un-light the edge button */
+      holdTarget = null;
+    }
+  }
+  function startHoldRepeat(fx, pidx, dir, pointerId) {
+    stopHoldRepeat();
+    holdTarget = { fx, pidx, pointerId };
+    holdDelayTimer = setTimeout(() => {
+      holdTimer = setInterval(() => {
+        const row = S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
+        if (!row) { stopHoldRepeat(); return; }
+        commitParamValue(fx, pidx, row, stepValue(row, pidx, dir), dir);
+      }, Math.max(16, 1000 / touchCfg.holdRate));
+    }, touchCfg.holdDelay);
+  }
+  document.addEventListener("pointerup", e => stopHoldRepeat(e.pointerId));
+  document.addEventListener("pointercancel", e => stopHoldRepeat(e.pointerId));
+  /* A long press must not raise the context menu / text selection callout. */
+  document.addEventListener("contextmenu", e => {
+    if (e.target.closest && e.target.closest(".swipeCtl")) e.preventDefault();
+  });
+
   document.addEventListener("pointerdown", e => {
     const el = e.target.closest && e.target.closest(".swipeCtl");
     if (!el || !S.client || swipeDrag) return;
@@ -1617,14 +1659,16 @@ if (typeof document !== "undefined") {
     if (!row) return;
     if (touchActiveFx !== fx) return; /* first touch on an inactive block only activates it (below) */
     /* Gestures starting on the −/+ edge buttons are not swipe-tracked: the
-     * press itself steps the value immediately (so rapid taps stay exact).
-     * A swipe that started in the swipe zone still tracks over the buttons
-     * via pointer capture in the pointermove handler below. */
+     * press itself steps the value immediately (so rapid taps stay exact),
+     * and holding keeps stepping after the long-press delay. A swipe that
+     * started in the swipe zone still tracks over the buttons via pointer
+     * capture in the pointermove handler below. */
     const btn = e.target.closest && e.target.closest(".swipeCtl-btn");
     if (btn) {
       const dir = btn.classList.contains("swipeCtl-minus") ? -1 : 1;
       flashBtn(btn);
-      commitParamValue(fx, pidx, row, stepValue(row, pidx, dir));
+      commitParamValue(fx, pidx, row, stepValue(row, pidx, dir), dir);
+      startHoldRepeat(fx, pidx, dir, e.pointerId);
       return;
     }
     swipeDrag = { id: e.pointerId, el, fx, pidx, value: row.value, lastX: e.clientX,
@@ -1987,12 +2031,19 @@ if (typeof document !== "undefined") {
         <label>Initial swipe length
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlInitSwipe"
             value="${touchCfg.initSwipe}" data-act="touchcfg" data-key="initSwipe" aria-label="Initial swipe length in pixels before the first value step"> px</label>
+        <label>Long-press delay
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlHoldDelay"
+            value="${touchCfg.holdDelay}" data-act="touchcfg" data-key="holdDelay" aria-label="Delay before long-press repeat starts, in milliseconds"> ms</label>
+        <label>Long-press rate
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlHoldRate"
+            value="${touchCfg.holdRate}" data-act="touchcfg" data-key="holdRate" aria-label="Long-press adjustment speed in steps per second"> steps/s</label>
       </div>
       <p class="hint">Drag a coloured parameter bar left or right to change it: swipe right to raise
       the value, swipe left to lower it, one step per the distance above, with the value shown in
       the popup above the bar and the −/+ edge button for the direction lit blue while swiping.
       Tapping the − button at the left edge steps down, tapping the + button at the right edge steps
-      up (each flashes blue for 200ms); taps elsewhere on the bar do nothing. A vertical drag still
+      up (each flashes blue for 200ms); holding either button down keeps stepping after the
+      long-press delay, at the long-press rate. Taps elsewhere on the bar do nothing. A vertical drag still
       scrolls the page. Double-tap a bar to reset it to its default. Settings are stored in a
       cookie.</p>
       </div>`;
@@ -2061,6 +2112,8 @@ if (typeof document !== "undefined") {
         else if (key === "topSavePad") touchCfg.topSavePad = Math.max(0, Math.min(24, v));
         else if (key === "pctOffset") touchCfg.pctOffset = Math.max(0, Math.min(30, v));
         else if (key === "initSwipe") touchCfg.initSwipe = Math.max(0, Math.min(100, Math.round(v)));
+        else if (key === "holdDelay") touchCfg.holdDelay = Math.max(0, Math.min(3000, Math.round(v)));
+        else if (key === "holdRate") touchCfg.holdRate = Math.max(1, Math.min(60, Math.round(v)));
       }
       saveTouchCfg();
       applyTouchCfg();
@@ -2127,7 +2180,7 @@ if (typeof document !== "undefined") {
       } else {
         if (String(el.value).trim() === "") toast("Enter a number.");
         const keys = { speed: "speed", height: "height", popSize: "popSize", popGap: "popGap",
-          popHold: "popHold", popFade: "popFade", pctHeight: "pctHeight", topSavePad: "topSavePad", pctOffset: "pctOffset", initSwipe: "initSwipe" };
+          popHold: "popHold", popFade: "popFade", pctHeight: "pctHeight", topSavePad: "topSavePad", pctOffset: "pctOffset", initSwipe: "initSwipe", holdDelay: "holdDelay", holdRate: "holdRate" };
         el.value = String(touchCfg[keys[key]]);
       }
     }

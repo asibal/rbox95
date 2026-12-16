@@ -229,6 +229,12 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.117
+
+- Web editor: holding the −/+ edge buttons on an effect control now keeps stepping the value
+  after a delay. Two new Touch settings control it: "Long-press delay" (ms before the repeat
+  starts, default 100) and "Long-press rate" (steps per second, default 17).
+
 ### 0.2.116
 
 - Web editor: the Preset and Scene dropdowns now span the full width, and Add Scene/Delete Scene
