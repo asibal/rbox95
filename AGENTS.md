@@ -221,6 +221,11 @@ Reply `STATUS` bytes: `0` OK, `1` ARG, `2` CONFIRM, `3` FAILED, `4` NO_MEM, `5` 
 `README.md` is uploaded with every release and shown as this project's page in Creator Lab.
 Write it for players, not developers; developer notes go in `DEVELOPING.md`.
 
+- **Do not edit any text in `README.md` before the "(everything below is auto generated)"
+  marker** (the `## Complete Manual` heading). Everything above that marker is
+  hand-maintained by the user — never rewrite it, not even to document a new feature there.
+  README edits are confined to the marker line's section and below (Manual/Changes); if a
+  user-facing note belongs above the marker, raise it in your summary instead of editing it.
 - When you add, remove or rename a parameter or control, or change what it does, update the
   **How to use it** and **Controls** sections of `README.md` in the same change.
 - Add a line under **Changes** for each new version (match the version in `resona.project.json`).
