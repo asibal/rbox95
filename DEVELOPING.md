@@ -132,7 +132,10 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   editor does not infer overload from that flag; instead it shows "Effect Added" at once, polls
   the CPU once 1 s later (recording it as the baseline), and if that poll drops by more than
   10 points versus the last recorded value, shows "CPU Maxed (CPU: X%)" (adding an effect
-  should raise CPU, never drop it).
+  should raise CPU, never drop it). Box-UI adds run the same check on-device (`TIMER_CPU`,
+  1 s, toast "CPU Maxed" replacing "EFFECT ADDED"); editor-originated adds/removes are
+  excluded from the device check (`add_effect_now`/`remove_effect_at` take a `from_box` flag)
+  so the two never double-check.
 - Integers are 7-bit-safe: `u8` is one raw byte (<128 by construction); `u32`/`i32`/`f32` are
   five 7-bit little-endian groups. Strings are a `u8` length + sanitized ASCII.
 - Commands: `01` hello (protocol/app id/version), `02` chain headers + bypass/slot/dirty/volume,

@@ -229,6 +229,13 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.107
+
+- On the Box itself, adding an effect from the ADD page now also runs the CPU check 1 second
+  later: if the CPU dropped by more than 10 points versus the last recorded value, the
+  "EFFECT ADDED" toast is replaced by "CPU Maxed" (no percentage shown). Adds made from the web
+  editor are exempt — the editor already runs the same check there.
+
 ### 0.2.106
 
 - Web editor: a successful add now shows "Effect Added" immediately; the CPU is polled once, 1 s

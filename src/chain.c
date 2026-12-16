@@ -40,6 +40,7 @@
 #define TIMER_STORE 2U /* stepped app-store writes (one flash write per tick) */
 #define TIMER_STEP 3U  /* coalesced rapid preset steps (knob-rest load) */
 #define TIMER_MODEL 4U /* coalesced model/variant scroll (knob-rest recreate) */
+#define TIMER_CPU 5U   /* one-shot CPU-maxed check 1s after a Box-UI add */
 #define STEP_DEBOUNCE_MS 350U
 #define MODEL_DEBOUNCE_MS 350U
 #define PACK_MAX 37U /* catalog entries: 5 factory engines + up to 32 installed packs */
@@ -861,6 +862,49 @@ static void capture_resources_snapshot(void)
             g_mem_pct_valid = true;
         }
     }
+}
+
+/* On-device CPU-maxed check for Box-originated adds/removes only. The web
+ * editor runs the same drop heuristic for its own adds via GET_CPU, so
+ * editor-originated operations must not schedule or record here (that
+ * would check twice). The baseline is the CPU recorded after the last Box
+ * add/remove, reset whenever a new preset becomes active. */
+static uint32_t g_cpu_baseline_pct;
+static bool g_cpu_baseline_valid;
+
+static void cpu_baseline_record(void)
+{
+    capture_resources_snapshot();
+    if (g_cpu_pct_valid) {
+        g_cpu_baseline_pct = g_cpu_pct;
+        g_cpu_baseline_valid = true;
+    }
+}
+
+static void cpu_baseline_reset(void)
+{
+    g_cpu_baseline_valid = false;
+    (void)P->timer_stop(TIMER_CPU);
+}
+
+/* One-shot, 1s after a Box-UI add: poll CPU once; a drop of more than 10
+ * points versus the recorded baseline means the CPU guard bypassed an
+ * effect — replace the EFFECT ADDED toast with CPU Maxed. The polled CPU
+ * becomes the new baseline either way. */
+static void cpu_maxed_check(void)
+{
+    uint32_t prev = g_cpu_baseline_pct;
+    bool had_prev = g_cpu_baseline_valid;
+
+    capture_resources_snapshot();
+    if (!g_cpu_pct_valid) {
+        return;
+    }
+    if (had_prev && prev > g_cpu_pct + 10U) {
+        show_toast("CPU Maxed");
+    }
+    g_cpu_baseline_pct = g_cpu_pct;
+    g_cpu_baseline_valid = true;
 }
 
 static void format_setting_values(char values[BOX_UI_MAX_ROWS][16])
@@ -1945,6 +1989,7 @@ static bool apply_slot(const cs_slot_t *slot, int index)
         return false;
     }
 slot_applied:
+    cpu_baseline_reset();
     g_preset_slot = index;
     g_preset_target = index;
     g_preset_dirty = false;
@@ -2033,6 +2078,7 @@ static bool activate_empty_slot(int index)
     if (index < 0 || index >= cs_slot_count() || g_slot_used[index]) {
         return false;
     }
+    cpu_baseline_reset();
     g_preset_slot = index;
     g_preset_target = index;
     g_preset_dirty = true;
@@ -2430,7 +2476,7 @@ static void move_add_selection(int delta)
     g_dirty = true;
 }
 
-static int add_effect_now(int pos)
+static int add_effect_now(int pos, bool from_box)
 {
     const pack_item_t *pack;
     fx_t item;
@@ -2518,10 +2564,16 @@ static int add_effect_now(int pos)
     scenes_on_structural_edit();
     g_view = BOX_VIEW_MAIN;
     show_toast("EFFECT ADDED");
+    if (from_box) {
+        /* The editor checks its own adds via GET_CPU; only Box adds get
+         * the on-device check (1s later, so the guard has had time to
+         * bypass an overloaded effect and the CPU has settled). */
+        (void)P->timer_start(TIMER_CPU, 1000U, 1U);
+    }
     return RESONA_OK;
 }
 
-static void remove_effect_at(int index)
+static void remove_effect_at(int index, bool from_box)
 {
     fx_t removed;
 
@@ -2549,6 +2601,12 @@ static void remove_effect_at(int index)
     enc2_on_remove(index);
     scenes_on_structural_edit();
     show_toast("EFFECT REMOVED");
+    if (from_box) {
+        /* Record the post-remove CPU as the new baseline (and cancel any
+         * pending post-add check), mirroring the editor's remove poll. */
+        (void)P->timer_stop(TIMER_CPU);
+        cpu_baseline_record();
+    }
 }
 
 /* Destroy and recreate every instance from `saved` with its settings, then
@@ -3885,7 +3943,7 @@ static void primary_action(void)
             picker_open();
             break;
         case ADD_ADD:
-            (void)add_effect_now((int)g_fx_count); /* append at the end */
+            (void)add_effect_now((int)g_fx_count, true); /* append at the end (Box UI) */
             break;
         default:
             break;
@@ -3961,7 +4019,7 @@ static void encoder1_long_action(void)
         }
         /* Already moving pedals: long-press again removes this one. */
         if (effect_removable(e)) {
-            remove_effect_at(e);
+            remove_effect_at(e, true); /* Box UI long-press remove */
             g_reorder_mode = false;
             g_selected_main_item = (uint8_t)(MAIN_EFFECT0 +
                                             (e < g_fx_count ? e : g_fx_count));
@@ -5214,7 +5272,7 @@ static void wx_handle(const resona_app_event *ev)
             break;
         }
         g_add_pack = (int)pack;
-        rc = add_effect_now((int)pos);
+        rc = add_effect_now((int)pos, false); /* web editor: editor runs its own CPU check */
         wx_put_u8(&out, g_fx_count);
         status = wx_status_for_rc(rc);
         g_dirty = true;
@@ -5229,7 +5287,7 @@ static void wx_handle(const resona_app_event *ev)
             break;
         }
         before = g_fx_count;
-        remove_effect_at((int)idx);
+        remove_effect_at((int)idx, false); /* web editor remove: no device baseline update */
         wx_put_u8(&out, g_fx_count);
         status = (g_fx_count < before) ? WX_ST_OK : WX_ST_FAILED;
         g_dirty = true;
@@ -5962,6 +6020,8 @@ static void app_event(void *state, const resona_app_event *ev)
             }
         } else if (ev->u.timer.id == TIMER_MODEL) {
             model_pending_flush();
+        } else if (ev->u.timer.id == TIMER_CPU) {
+            cpu_maxed_check();
         } else if (ev->u.timer.id == TIMER_POLL) {
             refresh_chain();
         }
