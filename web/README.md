@@ -20,5 +20,25 @@ WX protocol as `editor/index.html`, but with plain controls only. Bluetooth LE i
 
 Append `?demo=1` to preview the page against a simulated box, no hardware needed.
 
+## Installing as an app (PWA)
+
+Both hosted pages are installable web apps. Open the page over HTTPS in Chrome
+(desktop or Android) and choose **Install app** in the ⋮ menu — or tap the page's own
+**Install app** button, which appears while Chrome offers the install. The installed
+app launches full-screen from the home screen/dock, and its service worker
+(`sw.js` in this folder) caches the page shell, so it opens offline too — the
+`?demo=1` preview included.
+
+Connecting to the Box works exactly as in a browser tab: Chrome or Edge over USB
+MIDI. On Android, Chrome supports Web MIDI over USB — plug the Box in with a
+data-capable USB-C cable (phone in USB-host/OTG mode), tap **Connect**, and allow
+Chrome's MIDI permission prompt. (Neither page uses Bluetooth LE; the Box appears
+as a USB MIDI device.)
+
+Developer note: bump `CACHE` in `sw.js` (in both `web/` and `editor/`) whenever the
+page or `sw.js` changes in a way installed apps must pick up at once. Navigations are
+network-first, so launches while online always fetch the deployed page; the cache
+only serves when offline.
+
 The separate full editor stays at `editor/index.html` (serve that folder with
 any static server, e.g. `python3 -m http.server` inside `editor/`).

@@ -154,7 +154,10 @@ value triggering.
   For effects the box cannot yet identify, the separate page in `web/` (`web/index.html`,
   also hostable via GitHub Pages — see `web/README.md`) reads an effect's ID from its
   `.rpk` file (or lets you type it in) and saves it on the box: up to 20, saved across
-  reboots — so a newly installed effect can be added without an app update.
+  reboots — so a newly installed effect can be added without an app update. Both pages
+  can be installed from Chrome (desktop or Android) via the ⋮ menu → **Install app** —
+  an **Install app** button on each page appears while Chrome offers the install — and
+  then launch offline from the home screen/dock (see **Changes** for 0.2.101).
   (The LIVTRA Resona Box Web Editor at livtramusic.com edits the factory preset bank, not this
   app: it cannot see RBOX95's chain or its twelve slots, so use this page instead.)
 - If a preset is saved with an effect that is later uninstalled, its tile shows **MISSING RPK**
@@ -229,6 +232,15 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.101
+
+- The Web Manager and the web editor are now installable web apps (PWAs): in Chrome on
+  desktop or Android, use the ⋮ menu → **Install app** (or the **Install app** button on
+  the page) to add them to the home screen/dock, and they launch offline in their own
+  window. Connecting to the Box is unchanged: Chrome or Edge over USB MIDI — on
+  Android too, where recent Chrome supports Web MIDI over USB: plug the Box in by
+  USB-C, press **Connect**, and allow Chrome's MIDI permission prompt.
 
 ### 0.2.100
 

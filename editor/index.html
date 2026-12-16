@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>rbox95 editor</title>
+<meta name="theme-color" content="#121212">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
   :root { color-scheme: dark; }
   html { overflow-x: hidden; }
@@ -132,6 +136,7 @@
   <span class="spacer"></span>
   <button id="refreshBtn" disabled>Refresh</button>
   <button id="connectBtn">Connect</button>
+  <button id="installBtn" hidden>Install app</button>
 </header>
 <p id="errorBox" class="error" role="alert"></p>
 <div id="portRow" hidden>
@@ -2067,6 +2072,35 @@ if (typeof document !== "undefined") {
     $("connectBtn").textContent = "Connect demo Box";
     connect();
   }
+}
+</script>
+<script>
+"use strict";
+/* PWA: register the service worker (its precached shell lets the
+ * installed app launch offline) and show the Install app button only
+ * while the browser is offering to install this page. */
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => { /* the offline shell is best-effort */ });
+}
+{
+  const installBtn = document.getElementById("installBtn");
+  let deferredInstall = null;
+  addEventListener("beforeinstallprompt", e => {
+    e.preventDefault();
+    deferredInstall = e;
+    if (installBtn) installBtn.hidden = false;
+  });
+  addEventListener("appinstalled", () => {
+    deferredInstall = null;
+    if (installBtn) installBtn.hidden = true;
+  });
+  if (installBtn) installBtn.addEventListener("click", async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    await deferredInstall.userChoice;
+    deferredInstall = null;
+    installBtn.hidden = true;
+  });
 }
 </script>
 </body>

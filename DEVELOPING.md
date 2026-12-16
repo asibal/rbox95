@@ -30,7 +30,10 @@ milestone status: `PROGRESS.md`.
   protocol below; edit the two sides together. Device Settings and Global EQ are currently not
   supported in the web editor (commands `11`–`13` remain in the firmware protocol but are unused
   by the editor UI) — those stay on the Box's Settings page. Bluetooth LE is not supported by
-  either web page (`editor/` or `web/`); both connect over USB MIDI only. The `controller/` Creator Lab scaffold is still
+  either web page (`editor/` or `web/`); both connect over USB MIDI only. Both pages are
+  installable PWAs — each folder carries its own `manifest.webmanifest`, `sw.js` and
+  `icons/` (generated from `images/cover.png`); bump the `CACHE` name in both `sw.js`
+  files when the cached shell changes. The `controller/` Creator Lab scaffold is still
   the untouched CC20/CC21 example — the web editor does not use it.
 
 ## Why App-owned presets

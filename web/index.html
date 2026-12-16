@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web Manager</title>
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
   body { font-family: system-ui, sans-serif; margin: 1.5em auto; max-width: 42em; }
   label { display: block; margin-top: 1em; }
@@ -25,6 +29,7 @@
 <p>
   <button id="connect">Connect to device</button>
   <button id="refresh" disabled>Refresh</button>
+  <button id="installBtn" hidden>Install app</button>
 </p>
 <p id="status" role="status">Not connected.</p>
 <p style="font-size:.9em;color:#555">Plug the Box in over USB-C (USB MIDI), then press Connect and pick
@@ -725,6 +730,35 @@ $("import").onclick = async () => {
     await refresh();
   } catch (e) { setStatus("Error: " + e.message); }
 };
+</script>
+<script>
+"use strict";
+/* PWA: register the service worker (its precached shell lets the
+ * installed app launch offline) and show the Install app button only
+ * while the browser is offering to install this page. */
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => { /* the offline shell is best-effort */ });
+}
+{
+  const installBtn = document.getElementById("installBtn");
+  let deferredInstall = null;
+  addEventListener("beforeinstallprompt", e => {
+    e.preventDefault();
+    deferredInstall = e;
+    if (installBtn) installBtn.hidden = false;
+  });
+  addEventListener("appinstalled", () => {
+    deferredInstall = null;
+    if (installBtn) installBtn.hidden = true;
+  });
+  if (installBtn) installBtn.addEventListener("click", async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    await deferredInstall.userChoice;
+    deferredInstall = null;
+    installBtn.hidden = true;
+  });
+}
 </script>
 </body>
 </html>
