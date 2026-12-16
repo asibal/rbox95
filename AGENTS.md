@@ -128,6 +128,79 @@ above).
    an installed PWA is per-origin (a workers.dev install and a github.io
    install are separate).
 
+## Testing the editor protocol directly (CoreMIDI probe)
+
+The `resona-lab presets` commands cannot drive rbox95's web-editor protocol: they talk to the
+platform preset bank (reserved SysEx), which is suspended while this app owns the graph and never
+reaches `wx_handle`. To exercise the real editor protocol (`F0 7D 42 33 ...`) against a connected
+Box from a shell, use the committed probe in `tools/editor-protocol-probe/` (single-file Swift +
+CoreMIDI; no Python MIDI library exists on this machine — a ctypes/CoreMIDI attempt crashed with
+SIGTRAP, do not retry that path):
+
+```sh
+swiftc -O -o /tmp/wxprobe tools/editor-protocol-probe/main.swift
+/tmp/wxprobe info        # read-only: HELLO, GET_CHAIN, GET_PRESETS, GET_PACKS
+/tmp/wxprobe load 11     # PATCH 12 (slots are 0-based in the protocol)
+/tmp/wxprobe add 3 4     # ADD_PACK catalog 3 at pos 4; poll chain 250ms x16 (watch FAULT)
+/tmp/wxprobe addq 8 6    # add once, print chain (quick status checks)
+/tmp/wxprobe poll 12     # read-only fault watching
+```
+
+Reply `STATUS` bytes: `0` OK, `1` ARG, `2` CONFIRM, `3` FAILED, `4` NO_MEM, `5` CPU,
+`6` FULL (4–6 only from builds >= 0.2.102; older firmware replies `3`).
+
+**CoreMIDI lessons (already solved in the probe — don't rediscover them):**
+
+- The Box appears as one source and one destination, both named "Resona Box": send via
+  `MIDISend` to the *destination*, receive by connecting the input port to the *source*,
+  selecting endpoints whose display name contains "resona".
+- Input callbacks are delivered on the main run loop: dispatch the scenario on a global
+  queue and keep the main thread in `CFRunLoopRun()` (the scenario `exit()`s when done).
+- **Long replies arrive split across multiple `MIDIPacket`s** (packet data <= 256 bytes;
+  a `GET_CHAIN` reply can exceed that). Reassemble bytes until the buffer starts with `F0`
+  and ends with `F7` before matching cmd/seq — the editor's JS client does the same. If
+  HELLO replies but `GET_CHAIN` times out, suspect reassembly, not the transport.
+- On this SDK/Swift, `MIDIPacketList`'s first packet is at **offset 4** (not 8),
+  `MIDIPacket.size` is 268, `data` is at offset 10 and `length` is `UInt16`. The probe uses
+  `MemoryLayout` offsets instead of hard-coding; assuming 8 silently sends garbage (send
+  returns `noErr`, nothing reaches the Box).
+- Swift details: call `assumingMemoryBound` on an `UnsafeMutableRawPointer` (not a buffer
+  pointer element), and match pending requests with an incrementing waiter ID — closures
+  have no identity to compare with `===`.
+- Integers are five 7-bit little-endian groups (`u32`/`i32`), strings are u8-length +
+  ASCII, and `GET_CHAIN` has two trailing scene bytes on scene-aware builds (absent on
+  older ones). Pack indexes are the `GET_PACKS` catalog indexes (five factory engines
+  first, then packs); add positions must be `<=` the current effect count (append = count),
+  otherwise the reply is `ARG` with **no payload** (failure replies from a performed add
+  still carry the count byte).
+- Shell gotcha (zsh): unquoted `$spec` does not word-split. Pass arguments explicitly
+  (`./wxprobe addq 3 4`), never via a `"3 4"` loop variable.
+
+**Behaviour lessons from device testing (preset 12, firmware 1.06):**
+
+- A graph commit is **not** CPU-benchmarked: an over-budget add replies OK, and the CPU
+  guard faults the most expensive effect **~0.25–0.75 s later** (the Box refreshes fault
+  every 500 ms). Judge adds by polling `GET_CHAIN` for a couple of seconds after
+  add/model/enable, never by the immediate reply or first chain read.
+- NO_MEMORY is usually fast-RAM **contiguity**, not the free total: `chain status` can show
+  >150 KiB fast-free yet `effect_create` refuses with "No sufficiently large contiguous
+  allocation". Reloading the preset resets allocations/fragmentation. NAM and the reverbs
+  are the big fast-RAM users; e.g. preset 12 + NAM (still fits) + sdk reverb leaves too
+  little contiguous fast RAM for Micro Reverb.
+- `resona-lab chain status` is a useful corroboration (CPU %, fast/PSRAM/code free,
+  rejection text) alongside the probe.
+
+**Safe device-test workflow:**
+
+1. `$LAB app info` (confirm the Box/app), then probe `info` **read-only** and record the
+   active slot and `dirty` flag. Loading a test preset discards unsaved tweaks — say so in
+   your summary if it was dirty.
+2. Load only the preset the user named (0-based slot), mutate the **live** chain only.
+   The probe deliberately has no save command; never `SAVE_PRESET` into a test slot unless
+   the user explicitly asks.
+3. Afterwards reload the test slot to prove its stored chain is untouched, then load the
+   originally active slot and verify its headers/dirty state match step 1.
+
 ## Hard rules (short version)
 
 - `init`, `event` and `frame` run on the app's main thread and must return quickly; never
