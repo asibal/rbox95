@@ -47,13 +47,17 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 ## Presets
 - Duplicate Preset: long press save, rotate Encoder 1 to select new location, press Encoder 1
 
+## Web Editor
+- The [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) can be installed as an app via Chrome Android or Desktop. It will work even offline.
+- On iOS, use [MIDIWeb Browser](https://midiweb.app/) to load the web editor (Chrome/Safari on iOS currently doesn't support Web Midi)
+- Use the Web Editor > Device Manager to backup/restore your data.
+
 ## Installing new effects (RPK)
 - Install a new RPK effect to your device using the Livtra Creator Lab website.
 - After installing, download the package file (RPK file).
 - Restart the device (Settings > Restart Device)
 - Go to [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) > Device Manager > Connect > Save an Effect ID > select the installed effect, upload the effect RPK file, click Save.
 - You can now add the new effect to your chain.
-- The Web Editor Device Manager can also backup/restore your data.
 
 ## CPU/DSP/memory limit
 If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). In the web editor, adding an effect the Box cannot fit in memory shows a **No memory** status with the detail under the Add-effect dropdown (the effect is not added). A successful add shows **Effect Added** at once; 1 second later the editor polls the chain CPU once, updates the status to **Effect Added (CPU: X%)**, and records it as the baseline for the next change (a successful remove polls and reports **Effect Removed (CPU: X%)** the same way). If adding an effect pushes the chain over the CPU limit, the Box disables the most expensive effect and the CPU drops instead of rising: when the delayed poll makes the CPU fall by more than 10 points versus the last recorded value, the editor assumes the chain ran out of CPU and shows **CPU Maxed (CPU: X%)**, with the detail under the Add-effect dropdown.
