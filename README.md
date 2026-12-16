@@ -229,6 +229,34 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.116
+
+- Web editor: the Preset and Scene dropdowns now span the full width, and Add Scene/Delete Scene
+  sit below the Scene dropdown.
+
+### 0.2.115
+
+- Web editor: the Rename and Save As buttons now sit below the preset dropdown instead of beside
+  it.
+
+### 0.2.114
+
+- Web editor: the Remove button now sits at the right end of the effect tools row.
+
+### 0.2.113
+
+- Web editor: the On switch now sits at the top-right of each effect block, and the Model/Type
+  dropdowns moved below the reorder/remove buttons.
+
+### 0.2.112
+
+- Web editor: preset dropdown entries now read "PRESET X" instead of "PATCH X".
+
+### 0.2.111
+
+- Web editor: removed the "Preset" and "Scene" labels next to their dropdowns, and all dropdowns
+  now use 8px padding.
+
 ### 0.2.110
 
 - Web editor: the CPU-max detail message now reads "The Box has run out of CPU and disabled an

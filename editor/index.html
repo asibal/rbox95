@@ -27,6 +27,8 @@
   button { font: inherit; padding: .25rem .7rem; cursor: pointer; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
   button:disabled { opacity: .45; cursor: default; }
   select, input[type="number"], input[type="text"] { font: inherit; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
+  select { padding: 8px; margin: 8px 0px }
+  #presetSel, #sceneSel { width: 100%; }
   input[type="checkbox"] { accent-color: #3000e0; }
   .status { opacity: .8; font-size: .9rem; }
   .error { color: #ff6b5e; font-weight: 600; }
@@ -34,10 +36,12 @@
   .fx.touch-active { opacity: 1; border-color: var(--ctl-pop-bg, #3000e0); }
   .fx:not(.touch-active) .swipeCtl { pointer-events: none; }
   .fx-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
+  .fx-head .fx-on { margin-left: auto; }
   .fx-title { font-weight: 700; }
   .badge { font-size: .75rem; border: 1px solid #8888; border-radius: 3px; padding: 0 .3rem; opacity: .85; }
   .badge.bad { color: #ff6b5e; border-color: #ff6b5e; }
-  .fx-tools { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: .3rem 0 .5rem; font-size: .92rem; }
+  .fx-tools { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: 1rem 0 .5rem; font-size: .92rem; }
+  .fx-tools .fx-remove { margin-left: auto; }
   .fx-model, .fx-type { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: .3rem 0 0; font-size: .92rem; }
   .param { display: grid; grid-template-columns: 9rem 1fr 10.5rem; gap: .4rem; align-items: center; margin: .15rem 0; }
   .param .val { white-space: nowrap; }
@@ -1793,9 +1797,10 @@ if (typeof document !== "undefined") {
     const badges = [`<span class="badge">${x.kind === 1 ? "FACTORY" : "RPK"}</span>`];
     if (x.missing) badges.push(`<span class="badge bad">MISSING RPK</span>`);
     if (x.fault) badges.push(`<span class="badge bad">FAULT — RELOAD EFFECTS on the Box</span>`);
-    let tools = `<label><input type="checkbox" data-act="enabled" data-fx="${idx}" ${x.enabled ? "checked" : ""}> On</label>`;
+    const onHtml = `<label class="fx-on"><input type="checkbox" data-act="enabled" data-fx="${idx}" ${x.enabled ? "checked" : ""}> On</label>`;
+    let tools = "";
     /* Model-bearing factory effects (RESONA/NAM/CAB) get their Model field
-     * on its own line above the On checkbox/tools row. */
+     * on its own line below the reorder/remove tools row. */
     let modelHtml = "";
     if (bank >= 0) {
       const opts = [`<option value="-1" ${x.modelPos < 0 ? "selected" : ""}>AUTO</option>`]
@@ -1803,7 +1808,7 @@ if (typeof document !== "undefined") {
           `<option value="${i}" ${x.modelPos === i ? "selected" : ""}>${esc(m.name || `Slot ${i + 1}`)}</option>`)).join("");
       modelHtml = `<label>Model <select data-act="model" data-fx="${idx}">${opts}</select></label>`;
     }
-    /* GATE gets its Type field on its own line above the On checkbox too. */
+    /* GATE gets its Type field on its own line below the tools row too. */
     let typeHtml = "";
     if (x.kind === 1 && x.engine === 1) {
       typeHtml = `<label>Type <select data-act="variant" data-fx="${idx}">
@@ -1812,22 +1817,23 @@ if (typeof document !== "undefined") {
     }
     tools += `<button data-act="left" data-fx="${idx}" ${idx === 0 ? "disabled" : ""} aria-label="Move earlier">◀</button>`;
     tools += `<button data-act="right" data-fx="${idx}" ${idx === S.chain.fx.length - 1 ? "disabled" : ""} aria-label="Move later">▶</button>`;
-    tools += `<button data-act="remove" data-fx="${idx}">Remove</button>`;
+    tools += `<button class="fx-remove" data-act="remove" data-fx="${idx}">Remove</button>`;
     const rows = S.fxParams.get(idx) || [];
     const params = rows.length
       ? rows.map((p, pi) => paramHtml(idx, pi, p)).join("")
       : `<p class="hint">${x.missing ? "No parameters — reinstall the RPK effect." : "No parameters."}</p>`;
     return `<section class="fx${idx === touchActiveFx ? " touch-active" : ""}" data-fx="${idx}">
-      <div class="fx-head"><span class="fx-title">${idx + 1}. ${esc(x.title)}</span>${badges.join("")}</div>
+      <div class="fx-head"><span class="fx-title">${idx + 1}. ${esc(x.title)}</span>${badges.join("")}${onHtml}</div>
+      <div class="fx-tools">${tools}</div>
       ${modelHtml ? `<div class="fx-model">${modelHtml}</div>` : ""}
       ${typeHtml ? `<div class="fx-type">${typeHtml}</div>` : ""}
-      <div class="fx-tools">${tools}</div>${params}</section>`;
+      ${params}</section>`;
   }
 
   /* Display name for a preset slot, mirroring preset_name_for on the Box:
    * preset 1 shows the RBOX placeholder while it is empty or unnamed
    * (an auto-stamped "PATCH 1" counts as unnamed); other slots show their
-   * stored name, or "" (the dropdown then shows just "PATCH n"). */
+   * stored name, or "" (the dropdown then shows just "PRESET n"). */
   function presetDisplayName(i, s) {
     if (s.used && s.name && !(i === 0 && s.name === "PATCH 1")) return s.name;
     return i === 0 ? "RBOX" : "";
@@ -1842,12 +1848,14 @@ if (typeof document !== "undefined") {
     const active = S.presets.slot;
     const opts = S.presets.slots.map((s, i) => {
       const shown = presetDisplayName(i, s);
-      return `<option value="${i}" ${i === active ? "selected" : ""}>PATCH ${i + 1}${shown ? " — " + esc(shown) : ""}${s.used ? "" : " (empty)"}</option>`;
+      return `<option value="${i}" ${i === active ? "selected" : ""}>PRESET ${i + 1}${shown ? " — " + esc(shown) : ""}${s.used ? "" : " (empty)"}</option>`;
     }).join("");
     const activeInfo = S.presets.slots[active];
     return `<h2>Presets${dirty ? ' <span class="dot" title="Unsaved changes">●</span>' : ""}</h2>
       <div class="row">
-        <label>Preset <select data-act="preset" id="presetSel" aria-label="Preset slot">${opts}</select></label>
+        <select data-act="preset" id="presetSel" aria-label="Preset slot">${opts}</select>
+      </div>
+      <div class="row">
         <button data-act="renamepreset" ${activeInfo && activeInfo.used ? "" : "disabled"}>Rename</button>
         <button data-act="saveaspreset">Save As</button>
       </div>`;
@@ -1868,7 +1876,7 @@ if (typeof document !== "undefined") {
       alert("That preset slot is empty — save a preset there first, then rename it.");
       return;
     }
-    const current = presetDisplayName(slot, info) || `PATCH ${slot + 1}`;
+    const current = presetDisplayName(slot, info) || `PRESET ${slot + 1}`;
     const entered = prompt(`New name for preset ${slot + 1} (up to 5 characters):`, current);
     if (entered === null) return;
     const name = entered.trim();
@@ -1917,7 +1925,9 @@ if (typeof document !== "undefined") {
     const full = (mask & 15) === 15;
     return `<h2>Scenes</h2>
       <div class="row">
-        <label>Scene <select data-act="scene" id="sceneSel" ${supported ? "" : "disabled"}>${opts}</select></label>
+        <select data-act="scene" id="sceneSel" aria-label="Scene" ${supported ? "" : "disabled"}>${opts}</select>
+      </div>
+      <div class="row">
         <button data-act="addscene" ${supported && !full ? "" : "disabled"}>Add Scene</button>
         <button data-act="deletescene" ${supported && active > 1 ? "" : "disabled"}>Delete Scene</button>
       </div>
@@ -1992,7 +2002,7 @@ if (typeof document !== "undefined") {
     const c = $("content");
     if (!S.client || !S.chain) { c.innerHTML = ""; return; }
     c.innerHTML = presetsHtml() + scenesHtml()
-      + `<h2>Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
+      + `<h2>Effects Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
       + addHtml() + touchCfgHtml();
     setTopSaveLabel();
   }
