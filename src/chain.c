@@ -427,13 +427,6 @@ static void refresh_chain(void)
         cg_refresh(&g_fx[i]);
         if (g_fx[i].fault != fault) {
             changed = true;
-            if (g_fx[i].fault != 0U) {
-                /* The CPU time guard just bypassed this effect (faults latch
-                 * only while DSP runs over budget, typically a few hundred ms
-                 * after a graph commit). Tell the player on screen; the web
-                 * editor detects the same transition from GET_CHAIN. */
-                show_toast("NOT ENOUGH CPU");
-            }
         }
     }
     if (g_selected_main_item >= MAIN_EFFECT0 + main_tile_count()) {

@@ -128,8 +128,11 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   top-bar status, detail under the Add dropdown); older editors degrade to the generic failure
   text). One request, one reply, at most 512 bytes — the editor pages parameters (6/page),
   models (12) and packs (16). A graph commit is not CPU-benchmarked, so CPU overload surfaces
-  later as a latched `fault` flag in `02` (the unit's time guard bypasses the effect); the editor
-  shows "CPU max" plus the detail when it sees a newly faulted effect.
+  later as a latched `fault` flag in `02` (the unit's time guard bypasses the effect) — the
+  editor does not infer overload from that flag; instead it shows "Effect Added" at once, polls
+  the CPU once 1 s later (recording it as the baseline), and if that poll drops by more than
+  10 points versus the last recorded value, shows "CPU Maxed (CPU: X%)" (adding an effect
+  should raise CPU, never drop it).
 - Integers are 7-bit-safe: `u8` is one raw byte (<128 by construction); `u32`/`i32`/`f32` are
   five 7-bit little-endian groups. Strings are a `u8` length + sanitized ASCII.
 - Commands: `01` hello (protocol/app id/version), `02` chain headers + bypass/slot/dirty/volume,
@@ -152,8 +155,9 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   (args slot, name — 1-5 printable ASCII, the rename input cap; the slot record still reads
   names up to 15 chars, so older longer names load as before; stored slots only, the
   live chain and its dirty state untouched; the editor's Save As is `0F` with force), `1E` CPU
-  snapshot (one `i32` percent, -1 = unavailable; the editor polls it exactly once after a
-  successful add to report "Effect Added (CPU: X%)" — never periodically).
+  snapshot (one `i32` percent, -1 = unavailable; the editor polls it exactly once 1 s after a
+  successful add and once after a successful remove, to report
+  "Effect Added/Removed (CPU: X%)" and record the baseline — never periodically).
   Commands `14`–`19` are the Web Manager's catalog/store commands.
 - The handler reuses the UI's own paths (`toggle_effect`, `cg_recreate`, `add_effect_now`,
   `load_slot`, `save_current_preset`, …) in `app_event`, so dirty flags, toasts and rebuild

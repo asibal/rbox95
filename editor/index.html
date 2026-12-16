@@ -237,7 +237,9 @@ slot afterwards to hear it.</p>
  * (SET_SCENE/ADD_SCENE/DELETE_SCENE) are (active scene, mask, aux) where
  * aux is the requested/created/deleted scene number (0 = none).
  * GET_CPU (0x1e) replies with one i32 CPU percent (-1 = unavailable); the
- * editor polls it exactly once after a successful add, never periodically.
+ * editor polls it exactly once after a successful remove, and exactly once
+ * 1s after a successful add (recorded as the baseline for its CPU-drop
+ * check), never periodically.
  * ====================================================================== */
 const HEAD = [0xf0, 0x7d, 0x42, 0x33];
 const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04,
@@ -752,8 +754,9 @@ class FakeBox {
           w.u8(this.scene); w.u8(this.sceneMask());
           return this.reply(cmd, seq, ST.OK, w);
         case CMD.GET_CPU: {
-          /* Demo CPU % derived from the fake fast-RAM costs (budget = 100%). */
-          const used = this.fx.reduce((s, x) => s + (FAKE_FAST_COST[x.title] ?? 12000), 0);
+          /* Demo CPU % derived from the fake fast-RAM costs (budget = 100%);
+           * a faulted (bypassed) effect draws no CPU, like the real guard. */
+          const used = this.fx.reduce((s, x) => s + (x.fault ? 0 : (FAKE_FAST_COST[x.title] ?? 12000)), 0);
           w.i32(Math.min(999, Math.round(used / (FAKE_FAST_BUDGET / 100))));
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -854,10 +857,14 @@ class FakeBox {
               title: pk.label.toUpperCase(), params, values: params.map(p => p.def) };
           }
           this.fx.splice(at, 0, item);
-          /* Mirror the measured device timing: NAM added to a 4+ effect
-           * chain commits fine, then the CPU guard faults it ~0.5s later. */
-          if (pack === 3 && this.fx.length >= 5) {
-            setTimeout(() => { item.fault = true; }, 600);
+          /* Mirror the measured device timing: in a 5+ effect chain the
+           * CPU guard faults NAM (the most expensive effect here) ~0.5s
+           * after an add commits — whether NAM itself was just added or an
+           * earlier add now overloads the chain. Its CPU cost then drops
+           * out of GET_CPU, as on the Box. */
+          const nam = this.fx.find(x => x.kind === 1 && x.engine === 4);
+          if (nam && this.fx.length >= 5 && !nam.fault) {
+            setTimeout(() => { nam.fault = true; }, 600);
           }
           this.dirty = true;
           this.baseData = null; this.sceneData = {};
@@ -1364,32 +1371,37 @@ if (typeof document !== "undefined") {
     const el = document.getElementById("addError");
     if (el) el.textContent = "";
   }
+  /* A newly loaded preset invalidates the previous preset's status (e.g. a
+   * "CPU max" / "No memory" from an add there): clear #status and the
+   * Add-dropdown detail. Set when the preset picker reloads the already
+   * active slot (no slot change to detect); consumed by the next refresh. */
+  let pendingPresetLoadClear = false;
+  function clearStatusAndAddError() {
+    clearAddError();
+    const st = $("status");
+    st.textContent = "";
+    st.classList.remove("error");
+  }
 
-  /* CPU-overload detection: a graph commit is not CPU-benchmarked, so an
-   * over-budget chain only faults a moment later, when the platform's time
-   * guard bypasses the most expensive effect (fault latch in GET_CHAIN).
-   * The refresh right after an add usually still shows fault=0; the fault
-   * appears at the next refresh/poll. Report once per newly faulted effect
-   * (seeded silently on the first refresh after connecting, re-armed when
-   * the fault clears, e.g. after Reload Effects on the Box). */
-  let faultAlerted = new Set(); /* "kind|engine|title" keys already reported */
-  let faultSeeded = false;
-  function checkFaults(fxList) {
-    const cur = new Set();
-    const names = new Map();
-    for (const x of fxList || []) {
-      if (!x.fault) continue;
-      const k = x.kind + "|" + x.engine + "|" + x.title;
-      cur.add(k);
-      names.set(k, x.title);
+  /* CPU baseline for the drop heuristic: recorded with exactly one GET_CPU
+   * poll after each successful add (1s later, see addEffectViaUi) / remove
+   * (never periodic), and reset when a new preset loads (see refreshAll).
+   * If an add makes the CPU drop by more than 10 points versus this
+   * baseline, the Box has most likely run out of CPU and bypassed an
+   * effect — adding an effect should raise CPU, never drop it. A sequence
+   * number supersedes a pending delayed poll when a newer add/remove or a
+   * preset load intervenes, so only the latest one polls and updates. */
+  let lastCpuPct = null;
+  let cpuPollSeq = 0;
+  async function pollCpuOnce() {
+    const prev = lastCpuPct;
+    try {
+      const pct = await S.client.getCpu();
+      if (pct != null) lastCpuPct = pct;
+      return { prev, pct };
+    } catch (_) {
+      return { prev, pct: null }; /* older Box without GET_CPU */
     }
-    if (!faultSeeded) { faultSeeded = true; faultAlerted = cur; return; }
-    const newly = [...cur].filter(k => !faultAlerted.has(k));
-    faultAlerted = cur;
-    if (!newly.length) return;
-    const list = newly.map(k => names.get(k)).join(", ");
-    showAddError("CPU max", `NOT ENOUGH CPU — ${list} ${newly.length > 1 ? "were" : "was"} disabled by the Box: the chain ran out of CPU. `
-      + `Remove or turn off an effect, then use Settings > Reload Effects on the Box to bring it back.`);
   }
 
   async function act(fn, refresh = true) {
@@ -1961,8 +1973,15 @@ if (typeof document !== "undefined") {
 
   async function refreshAll() {
     if (!S.client) return;
+    const prevSlot = S.chain ? S.chain.slot : null;
     S.chain = await S.client.getChain();
-    checkFaults(S.chain.fx);
+    /* New preset loaded (slot changed here or on the Box, or the preset
+     * picker just reloaded): drop the old preset's status/detail, and its
+     * CPU baseline (the next add/remove on this preset records a fresh one). */
+    const presetLoaded = pendingPresetLoadClear
+      || (prevSlot !== null && S.chain.slot !== prevSlot);
+    pendingPresetLoadClear = false;
+    if (presetLoaded) { clearStatusAndAddError(); lastCpuPct = null; cpuPollSeq++; }
     S.fxParams = new Map();
     for (let i = 0; i < S.chain.fx.length; i++) {
       S.fxParams.set(i, toDisplayParams(S.chain.fx[i], await S.client.getFxParams(i)));
@@ -2060,6 +2079,7 @@ if (typeof document !== "undefined") {
         return;
       }
       setTouchActive(-1);
+      pendingPresetLoadClear = true; /* also clears when reloading the active slot */
       act2(() => S.client.loadPreset(slot));
     } else if (act === "scene") {
       act2(() => S.client.setScene(Number(el.value)));
@@ -2079,11 +2099,13 @@ if (typeof document !== "undefined") {
 
   function act2(fn) { act(fn); }
 
-  /* Add-effect flow: on success, refresh the chain, poll CPU exactly once,
-   * and report "Effect Added (CPU: X%)" in #status. The 800/1800ms chain
-   * re-checks stay (a CPU fault latches ~0.5s after commit; checkFaults then
-   * replaces the success status with "CPU max" + detail). Resource refusals
-   * show the short status + detail below the dropdown, never a modal. */
+  /* Add-effect flow: a successful add is assumed good and reported at once
+   * as plain "Effect Added" — no CPU check yet. Exactly 1s later the CPU is
+   * polled once: the status then becomes "Effect Added (CPU: X%)", or
+   * "CPU Maxed (CPU: X%)" + detail if it dropped by more than 10 points
+   * versus the last recorded CPU (see pollCpuOnce). The poll becomes the
+   * new baseline either way. Resource refusals show the short status +
+   * detail below the dropdown, never a modal. */
   async function addEffectViaUi(pack, pos) {
     clearAddError();
     try {
@@ -2097,15 +2119,41 @@ if (typeof document !== "undefined") {
     }
     clearAddError();
     await refreshAll().catch(() => undefined);
-    let cpuLabel = "";
+    setStatus("Effect Added");
+    const seq = ++cpuPollSeq;
+    setTimeout(async () => {
+      if (seq !== cpuPollSeq || !S.client) return; /* superseded by a newer add/remove/load */
+      const { prev: prevCpuPct, pct: cpuPct } = await pollCpuOnce();
+      if (seq !== cpuPollSeq) return;
+      if (cpuPct != null && prevCpuPct !== null && prevCpuPct - cpuPct > 10) {
+        showAddError(`CPU Maxed (CPU: ${cpuPct}%)`,
+          `CPU dropped from ${prevCpuPct}% to ${cpuPct}% after adding the effect — the Box has likely run out of CPU and disabled an effect. `
+          + `Remove or turn off an effect and try again.`);
+        render(); /* the poll ran after refreshAll's render: show the detail now */
+      } else if (cpuPct != null) {
+        setStatus(`Effect Added (CPU: ${cpuPct}%)`);
+      }
+    }, 1000);
+  }
+
+  /* Remove-effect flow: on success, refresh and poll CPU exactly once to
+   * record the new baseline (a remove normally lowers CPU — that is the
+   * reference the next add's drop heuristic compares against). */
+  async function removeEffectViaUi(idx) {
     try {
-      const cpuPct = await S.client.getCpu(); /* the one CPU poll for this add */
-      if (cpuPct != null) cpuLabel = ` (CPU: ${cpuPct}%)`;
-    } catch (_) { /* older Box without GET_CPU: plain "Effect Added" */ }
-    if (!addErrorDetail) setStatus(`Effect Added${cpuLabel}`);
-    for (const ms of [800, 1800]) {
-      setTimeout(() => { if (S.client) refreshAll().catch(() => undefined); }, ms);
+      await S.client.removeFx(idx);
+    } catch (e) {
+      const short = resourceErrorShort(e.status);
+      if (short) showAddError(short, e.message);
+      else toast(e.message || String(e));
+      await refreshAll().catch(() => undefined);
+      return;
     }
+    cpuPollSeq++; /* supersede any pending delayed post-add poll */
+    clearAddError();
+    await refreshAll().catch(() => undefined);
+    const { pct: cpuPct } = await pollCpuOnce();
+    setStatus(cpuPct != null ? `Effect Removed (CPU: ${cpuPct}%)` : "Effect Removed");
   }
 
   document.addEventListener("click", e => {
@@ -2119,7 +2167,7 @@ if (typeof document !== "undefined") {
       if (to >= 0 && to < S.chain.fx.length) act2(() => S.client.moveFx(fx, to));
     } else if (act === "remove") {
       if (chainLockedByScenes()) { sceneLockAlert(); return; }
-      if (confirm("Remove this effect from the chain?")) act2(() => S.client.removeFx(fx));
+      if (confirm("Remove this effect from the chain?")) void removeEffectViaUi(fx);
     } else if (act === "addfx") {
       if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const pack = Number($("addPack").value), pos = S.chain ? S.chain.fx.length : 0; // always append at end
@@ -2488,8 +2536,9 @@ if (typeof document !== "undefined") {
     if (S.client) S.client.close();
     Object.assign(S, { client: null, transport: null, input: null, output: null, chain: null,
       fxParams: new Map(), models: new Map(), packs: [], presets: null, hello: null });
-    faultAlerted = new Set();
-    faultSeeded = false;
+    lastCpuPct = null;
+    cpuPollSeq++;
+    pendingPresetLoadClear = false;
     pendingParams.clear();
     $("connectBtn").textContent = "Connect";
     $("connectBtn").disabled = false;

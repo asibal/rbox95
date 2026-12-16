@@ -181,8 +181,11 @@ Reply `STATUS` bytes: `0` OK, `1` ARG, `2` CONFIRM, `3` FAILED, `4` NO_MEM, `5` 
 
 - A graph commit is **not** CPU-benchmarked: an over-budget add replies OK, and the CPU
   guard faults the most expensive effect **~0.25–0.75 s later** (the Box refreshes fault
-  every 500 ms). Judge adds by polling `GET_CHAIN` for a couple of seconds after
-  add/model/enable, never by the immediate reply or first chain read.
+  every 500 ms). When device-testing, judge adds by polling `GET_CHAIN` for a couple of
+  seconds after add/model/enable, never by the immediate reply or first chain read. (The web
+  editor itself no longer infers overload from the fault flag — it assumes an add succeeded,
+  polls CPU once 1 s later (and once on remove), and flags an add whose CPU drops >10 points
+  vs the recorded baseline.)
 - NO_MEMORY is usually fast-RAM **contiguity**, not the free total: `chain status` can show
   >150 KiB fast-free yet `effect_create` refuses with "No sufficiently large contiguous
   allocation". Reloading the preset resets allocations/fragmentation. NAM and the reverbs
