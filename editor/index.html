@@ -129,6 +129,7 @@
   #managerSection li button { margin-left: .8em; }
   #mgrRpkInfo { color: #888; }
   #managerSection { scroll-margin-top: 56px; }
+  #managerSection hr { border: none; border-top: 1px solid #555; margin: 1.2em 0; }
   @media (max-width: 560px) { .param { grid-template-columns: 7rem 1fr 6rem; } }
 </style>
 </head>
@@ -168,6 +169,7 @@ Settings page for those.</p>
 <p>RBOX95 will only recognize an installed effect on your device once you save the effect ID here.
 This section uses the editor connection above; its messages appear in the top-bar status.</p>
 
+<hr>
 <h3>Save an Effect ID</h3>
 <p><b>Reminder: install the effect on your device before saving the Effect ID here.</b> <br>If the installed effect is not showing on Step 1, restart your device (Settings &gt; Restart Device) then refresh this page.</p>
 
@@ -186,9 +188,11 @@ This section uses the editor connection above; its messages appear in the top-ba
 
 <p><button id="mgrAdd" disabled>Save Effect ID</button></p>
 
+<hr>
 <h3>Saved Effect IDs</h3>
 <ul id="mgrSaved"></ul>
 
+<hr>
 <h3>Batch Import/Export Effect IDs</h3>
 
 <h4>Import effect IDs</h4>
@@ -207,11 +211,13 @@ Import reads that list back and saves any entries that are not already saved (du
 a plain ID string is also accepted and saved with the ID itself as its name.
 If the JSON is invalid, nothing is imported.</p>
 
+<hr>
 <h3>Backup your data</h3>
 <p>Backup includes everything in the box's app storage: all 12 presets, settings,
 and saved effect IDs.</p>
 <p><button id="mgrBackup" disabled>Backup to file</button></p>
 
+<hr>
 <h3>Restore your data</h3>
 <p>Importing replaces all of it on the box; load a preset
 slot afterwards to hear it.</p>
@@ -1802,8 +1808,8 @@ if (typeof document !== "undefined") {
 
   let touchCfgVisible = false;
   function touchCfgHtml() {
-    return `<h2>Touch controls</h2>
-      <button id="showTouchBtn" ${touchCfgVisible ? "hidden" : ""}>Show Touch Controls</button>
+    return `<h2>Touch Control Settings</h2>
+      <button id="showTouchBtn" ${touchCfgVisible ? "hidden" : ""}>Show Touch Control Settings</button>
       <div id="touchCfgBody" ${touchCfgVisible ? "" : "hidden"}>
       <div class="row">
         <label>Swipe speed
