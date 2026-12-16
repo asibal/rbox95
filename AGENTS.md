@@ -143,7 +143,7 @@ swiftc -O -o /tmp/wxprobe tools/editor-protocol-probe/main.swift
 /tmp/wxprobe load 11     # PATCH 12 (slots are 0-based in the protocol)
 /tmp/wxprobe add 3 4     # ADD_PACK catalog 3 at pos 4; poll chain 250ms x16 (watch FAULT)
 /tmp/wxprobe addq 8 6    # add once, print chain (quick status checks)
-/tmp/wxprobe cpu         # one-shot GET_CPU % snapshot (read-only)
+/tmp/wxprobe cpu         # last device-recorded CPU % + cpu_max flag (read-only)
 /tmp/wxprobe poll 12     # read-only fault watching
 ```
 
@@ -183,9 +183,9 @@ Reply `STATUS` bytes: `0` OK, `1` ARG, `2` CONFIRM, `3` FAILED, `4` NO_MEM, `5` 
   guard faults the most expensive effect **~0.25–0.75 s later** (the Box refreshes fault
   every 500 ms). When device-testing, judge adds by polling `GET_CHAIN` for a couple of
   seconds after add/model/enable, never by the immediate reply or first chain read. (The web
-  editor itself no longer infers overload from the fault flag — it assumes an add succeeded,
-  polls CPU once 1 s later (and once on remove), and flags an add whose CPU drops >10 points
-  vs the recorded baseline.)
+  editor itself no longer infers overload from the fault flag — the device records CPU
+  before each add and 1 s after each add/remove and sets cpu_max on a >10-point drop; the
+  editor only reads that recorded result back 1.5 s after its add/remove.)
 - NO_MEMORY is usually fast-RAM **contiguity**, not the free total: `chain status` can show
   >150 KiB fast-free yet `effect_create` refuses with "No sufficiently large contiguous
   allocation". Reloading the preset resets allocations/fragmentation. NAM and the reverbs

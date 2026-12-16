@@ -128,14 +128,13 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   top-bar status, detail under the Add dropdown); older editors degrade to the generic failure
   text). One request, one reply, at most 512 bytes — the editor pages parameters (6/page),
   models (12) and packs (16). A graph commit is not CPU-benchmarked, so CPU overload surfaces
-  later as a latched `fault` flag in `02` (the unit's time guard bypasses the effect) — the
-  editor does not infer overload from that flag; instead it shows "Effect Added" at once, polls
-  the CPU once 1 s later (recording it as the baseline), and if that poll drops by more than
-  10 points versus the last recorded value, shows "CPU Maxed (CPU: X%)" (adding an effect
-  should raise CPU, never drop it). Box-UI adds run the same check on-device (`TIMER_CPU`,
-  1 s, toast "CPU Maxed" replacing "EFFECT ADDED"); editor-originated adds/removes are
-  excluded from the device check (`add_effect_now`/`remove_effect_at` take a `from_box` flag)
-  so the two never double-check.
+  later as a latched `fault` flag in `02` (the unit's time guard bypasses the effect). CPU-max
+  determination lives entirely on the device: every successful add/remove (Box UI or web
+  editor) captures the CPU before the change (adds) and records it again 1 s later
+  (`TIMER_CPU`); an add whose settled CPU drops by more than 10 points versus its before
+  value sets `cpu_max` (and toasts "CPU Maxed" on the Box) — adding an effect should raise
+  CPU, never drop it. The editor shows "Effect Added" at once, then reads the recorded
+  result back 1.5 s later and displays it without comparing anything itself.
 - Integers are 7-bit-safe: `u8` is one raw byte (<128 by construction); `u32`/`i32`/`f32` are
   five 7-bit little-endian groups. Strings are a `u8` length + sanitized ASCII.
 - Commands: `01` hello (protocol/app id/version), `02` chain headers + bypass/slot/dirty/volume,
@@ -157,10 +156,10 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   replies are (active scene, mask, requested/created/deleted aux byte), `1D` rename preset
   (args slot, name — 1-5 printable ASCII, the rename input cap; the slot record still reads
   names up to 15 chars, so older longer names load as before; stored slots only, the
-  live chain and its dirty state untouched; the editor's Save As is `0F` with force), `1E` CPU
-  snapshot (one `i32` percent, -1 = unavailable; the editor polls it exactly once 1 s after a
-  successful add and once after a successful remove, to report
-  "Effect Added/Removed (CPU: X%)" and record the baseline — never periodically).
+  live chain and its dirty state untouched; the editor's Save As is `0F` with force), `1E`
+  last recorded CPU (one `i32` percent, -1 = none recorded yet since preset load, plus one
+  `u8` cpu_max flag; reads device state only and never polls the platform — the editor calls
+  it once, 1.5 s after its add/remove, to report "Effect Added/Removed (CPU: X%)").
   Commands `14`–`19` are the Web Manager's catalog/store commands.
 - The handler reuses the UI's own paths (`toggle_effect`, `cg_recreate`, `add_effect_now`,
   `load_slot`, `save_current_preset`, …) in `app_event`, so dirty flags, toasts and rebuild

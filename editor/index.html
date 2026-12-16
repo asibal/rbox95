@@ -18,7 +18,7 @@
   h2 { font-size: 1.05rem; margin: 1.6rem 0 .5rem; border-bottom: 1px solid #8886; padding-bottom: .2rem; }
   header { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: 52px; }
   header .spacer { flex: 1; }
-  #topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 30; display: flex; align-items: center; gap: .6rem;
+  #topbar { position: fixed; top: 0; left: 0; right: 0; max-width: 880px; margin: 0 auto; z-index: 30; display: flex; align-items: center; gap: .6rem;
     padding: .45rem .8rem; background: #1b1b1b; border-bottom: 1px solid #8886; }
   #topbar .spacer { flex: 1; }
   #topSaveBtn { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre;
@@ -473,11 +473,14 @@ class Client {
     const w = new Writer(); w.u32(packPos); w.u32(pos);
     return (await this.call(CMD.ADD_PACK, w.bytes())).u8();
   }
-  /* One-shot CPU snapshot (i32 percent, -1 = unavailable). The UI calls this
-   * exactly once after a successful add; older Boxes reply ARG. */
+  /* Last CPU recorded on-device (i32 percent, -1 = none yet) plus its
+   * cpu_max flag (u8). Reading this never polls the platform; the device
+   * records/polls internally after each add/remove. */
   async getCpu() {
-    const pct = (await this.call(CMD.GET_CPU)).i32();
-    return pct < 0 ? null : pct;
+    const r = await this.call(CMD.GET_CPU);
+    const pct = r.i32();
+    const cpuMax = !!r.u8();
+    return { pct: pct < 0 ? null : pct, cpuMax };
   }
   async removeFx(idx) {
     const w = new Writer(); w.u32(idx);
@@ -678,6 +681,26 @@ class FakeBox {
     this.resolvedPacks = new Set(); /* lower-case labels taught an ID via the Manager */
     this.demoStore = new Uint8Array(4096);
     for (let i = 0; i < this.demoStore.length; i++) this.demoStore[i] = i & 0xff;
+    /* Device-recorded CPU state (GET_CPU reads this; never polls live). */
+    this.lastCpu = -1;
+    this.cpuMax = false;
+    this._cpuTimer = null;
+  }
+  /* Live demo CPU % from the fake costs (budget = 100%); a faulted
+   * (bypassed) effect draws no CPU, like the real guard. */
+  cpuPctNow() {
+    const used = this.fx.reduce((s, x) => s + (x.fault ? 0 : (FAKE_FAST_COST[x.title] ?? 12000)), 0);
+    return Math.min(999, Math.round(used / (FAKE_FAST_BUDGET / 100)));
+  }
+  /* Emulate the on-device recording: 1s after a successful add/remove,
+   * record the CPU; adds also set cpuMax on a >10-point drop vs before. */
+  scheduleCpuRecord(beforeCpu) {
+    if (this._cpuTimer) clearTimeout(this._cpuTimer);
+    this._cpuTimer = setTimeout(() => {
+      const after = this.cpuPctNow();
+      this.cpuMax = beforeCpu !== null && beforeCpu - after > 10;
+      this.lastCpu = after;
+    }, 1000);
   }
   /* Add catalog: the five factory engines first (state 3 = already in chain),
    * then the installed packs. Mirrors g_packs in chain.c. */
@@ -754,10 +777,9 @@ class FakeBox {
           w.u8(this.scene); w.u8(this.sceneMask());
           return this.reply(cmd, seq, ST.OK, w);
         case CMD.GET_CPU: {
-          /* Demo CPU % derived from the fake fast-RAM costs (budget = 100%);
-           * a faulted (bypassed) effect draws no CPU, like the real guard. */
-          const used = this.fx.reduce((s, x) => s + (x.fault ? 0 : (FAKE_FAST_COST[x.title] ?? 12000)), 0);
-          w.i32(Math.min(999, Math.round(used / (FAKE_FAST_BUDGET / 100))));
+          /* Last device-recorded CPU + cpu_max flag (see scheduleCpuRecord). */
+          w.i32(this.lastCpu);
+          w.u8(this.cpuMax ? 1 : 0);
           return this.reply(cmd, seq, ST.OK, w);
         }
         case CMD.GET_FX_PARAMS: {
@@ -846,6 +868,7 @@ class FakeBox {
           if (used + (FAKE_FAST_COST[title] ?? 12000) > FAKE_FAST_BUDGET) {
             w.u8(this.fx.length); return this.reply(cmd, seq, ST.NO_MEM, w);
           }
+          const beforeCpu = this.cpuPctNow(); /* device "before" capture */
           const at = Math.min(pos, this.fx.length);
           let item;
           if (pack < 5) {
@@ -866,6 +889,7 @@ class FakeBox {
           if (nam && this.fx.length >= 5 && !nam.fault) {
             setTimeout(() => { nam.fault = true; }, 600);
           }
+          this.scheduleCpuRecord(beforeCpu);
           this.dirty = true;
           this.baseData = null; this.sceneData = {};
           w.u8(this.fx.length);
@@ -876,6 +900,7 @@ class FakeBox {
           const x = this.fx[idx];
           if (this.scenesLocked() || !x) { w.u8(this.fx.length); return this.reply(cmd, seq, ST.FAILED, w); }
           this.fx.splice(idx, 1); this.dirty = true;
+          this.scheduleCpuRecord(null); /* remove: record only, clears cpuMax */
           this.baseData = null; this.sceneData = {};
           w.u8(this.fx.length);
           return this.reply(cmd, seq, ST.OK, w);
@@ -909,6 +934,9 @@ class FakeBox {
           }
           this.slot = slot;
           this.dirty = !this.presets[slot].used;
+          /* Device resets its recorded CPU state on preset load. */
+          if (this._cpuTimer) clearTimeout(this._cpuTimer);
+          this._cpuTimer = null; this.lastCpu = -1; this.cpuMax = false;
           w.u8(this.slot);
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -1383,24 +1411,29 @@ if (typeof document !== "undefined") {
     st.classList.remove("error");
   }
 
-  /* CPU baseline for the drop heuristic: recorded with exactly one GET_CPU
-   * poll after each successful add (1s later, see addEffectViaUi) / remove
-   * (never periodic), and reset when a new preset loads (see refreshAll).
-   * If an add makes the CPU drop by more than 10 points versus this
-   * baseline, the Box has most likely run out of CPU and bypassed an
-   * effect — adding an effect should raise CPU, never drop it. A sequence
-   * number supersedes a pending delayed poll when a newer add/remove or a
-   * preset load intervenes, so only the latest one polls and updates. */
-  let lastCpuPct = null;
+  /* CPU-max determination lives entirely on the device: it records the
+   * CPU before/after each add (1s later) and sets cpu_max there. The
+   * editor only reads the recorded result back (1.5s after its add/remove,
+   * via GET_CPU — which reads device state, never polls) and displays it;
+   * it does no comparison itself. A sequence number supersedes a pending
+   * delayed read when a newer add/remove or a preset load intervenes, so
+   * only the latest read updates the status. */
   let cpuPollSeq = 0;
-  async function pollCpuOnce() {
-    const prev = lastCpuPct;
+  async function readCpuStatus() {
     try {
-      const pct = await S.client.getCpu();
-      if (pct != null) lastCpuPct = pct;
-      return { prev, pct };
+      return await S.client.getCpu();
     } catch (_) {
-      return { prev, pct: null }; /* older Box without GET_CPU */
+      return null; /* read failed: keep the plain Added/Removed status */
+    }
+  }
+  function applyCpuStatus(info, verb) {
+    if (!info) return;
+    if (info.cpuMax) {
+      showAddError(`CPU Maxed${info.pct != null ? ` (CPU: ${info.pct}%)` : ""}`,
+        `The Box has run out of CPU and disabled an effect. Remove the effect with the red dot on the device and try again.`);
+      render(); /* the read ran after refreshAll's render: show the detail now */
+    } else if (info.pct != null) {
+      setStatus(`Effect ${verb} (CPU: ${info.pct}%)`);
     }
   }
 
@@ -1817,12 +1850,7 @@ if (typeof document !== "undefined") {
         <label>Preset <select data-act="preset" id="presetSel" aria-label="Preset slot">${opts}</select></label>
         <button data-act="renamepreset" ${activeInfo && activeInfo.used ? "" : "disabled"}>Rename</button>
         <button data-act="saveaspreset">Save As</button>
-      </div>
-      <p class="hint">Choosing a preset loads it on the Box (unsaved changes are lost). Use
-      <b>Save Preset</b> in the top bar to store the playing chain in the selected slot,
-      <b>Rename</b> to set the selected preset's name on the Box (web only, up to 5 characters;
-      an empty slot has no preset to rename yet), or <b>Save As</b> to store the playing chain
-      in a preset number you enter.</p>`;
+      </div>`;
   }
 
   /* Rename/Save As prompt flows. A cancelled prompt (null) just does
@@ -1894,10 +1922,8 @@ if (typeof document !== "undefined") {
         <button data-act="deletescene" ${supported && active > 1 ? "" : "disabled"}>Delete Scene</button>
       </div>
       ${supported
-        ? `<p class="hint">Choosing a scene switches on the Box (unsaved changes are discarded — Save first to keep them).
-           Add Scene copies the current scene as the next scene and switches to it; Delete Scene
-           deletes the active scene and returns to S1. Scenes are stored with the preset on Save,
-           and while any scene exists the chain structure is locked.</p>`
+        ? `<p class="hint">Save the preset before switching scenes. Unsaved changes are discarded.<br>
+           Creating a scene locks the chain. Delete scenes S2-S5 to edit the chain.</p>`
         : `<p class="hint">This Box app version does not report scenes — update the Box app to switch, add or delete scenes here.</p>`}`;
   }
 
@@ -1981,7 +2007,7 @@ if (typeof document !== "undefined") {
     const presetLoaded = pendingPresetLoadClear
       || (prevSlot !== null && S.chain.slot !== prevSlot);
     pendingPresetLoadClear = false;
-    if (presetLoaded) { clearStatusAndAddError(); lastCpuPct = null; cpuPollSeq++; }
+    if (presetLoaded) { clearStatusAndAddError(); cpuPollSeq++; }
     S.fxParams = new Map();
     for (let i = 0; i < S.chain.fx.length; i++) {
       S.fxParams.set(i, toDisplayParams(S.chain.fx[i], await S.client.getFxParams(i)));
@@ -2100,12 +2126,11 @@ if (typeof document !== "undefined") {
   function act2(fn) { act(fn); }
 
   /* Add-effect flow: a successful add is assumed good and reported at once
-   * as plain "Effect Added" — no CPU check yet. Exactly 1s later the CPU is
-   * polled once: the status then becomes "Effect Added (CPU: X%)", or
-   * "CPU Maxed (CPU: X%)" + detail if it dropped by more than 10 points
-   * versus the last recorded CPU (see pollCpuOnce). The poll becomes the
-   * new baseline either way. Resource refusals show the short status +
-   * detail below the dropdown, never a modal. */
+   * as plain "Effect Added". 1.5s later the editor reads the CPU result the
+   * device recorded (its own poll lands at 1s) and updates the status to
+   * "Effect Added (CPU: X%)" — or "CPU Maxed (CPU: X%)" + detail if the
+   * device set cpu_max. The editor compares nothing itself. Resource
+   * refusals show the short status + detail below the dropdown, never a modal. */
   async function addEffectViaUi(pack, pos) {
     clearAddError();
     try {
@@ -2123,22 +2148,15 @@ if (typeof document !== "undefined") {
     const seq = ++cpuPollSeq;
     setTimeout(async () => {
       if (seq !== cpuPollSeq || !S.client) return; /* superseded by a newer add/remove/load */
-      const { prev: prevCpuPct, pct: cpuPct } = await pollCpuOnce();
+      const info = await readCpuStatus();
       if (seq !== cpuPollSeq) return;
-      if (cpuPct != null && prevCpuPct !== null && prevCpuPct - cpuPct > 10) {
-        showAddError(`CPU Maxed (CPU: ${cpuPct}%)`,
-          `CPU dropped from ${prevCpuPct}% to ${cpuPct}% after adding the effect — the Box has likely run out of CPU and disabled an effect. `
-          + `Remove or turn off an effect and try again.`);
-        render(); /* the poll ran after refreshAll's render: show the detail now */
-      } else if (cpuPct != null) {
-        setStatus(`Effect Added (CPU: ${cpuPct}%)`);
-      }
-    }, 1000);
+      applyCpuStatus(info, "Added");
+    }, 1500);
   }
 
-  /* Remove-effect flow: on success, refresh and poll CPU exactly once to
-   * record the new baseline (a remove normally lowers CPU — that is the
-   * reference the next add's drop heuristic compares against). */
+  /* Remove-effect flow: report "Effect Removed" at once, then read the
+   * device-recorded CPU 1.5s later (the device records at 1s) and show
+   * "Effect Removed (CPU: X%)". */
   async function removeEffectViaUi(idx) {
     try {
       await S.client.removeFx(idx);
@@ -2149,11 +2167,17 @@ if (typeof document !== "undefined") {
       await refreshAll().catch(() => undefined);
       return;
     }
-    cpuPollSeq++; /* supersede any pending delayed post-add poll */
+    cpuPollSeq++; /* supersede any pending delayed post-add read */
     clearAddError();
     await refreshAll().catch(() => undefined);
-    const { pct: cpuPct } = await pollCpuOnce();
-    setStatus(cpuPct != null ? `Effect Removed (CPU: ${cpuPct}%)` : "Effect Removed");
+    setStatus("Effect Removed");
+    const seq = ++cpuPollSeq;
+    setTimeout(async () => {
+      if (seq !== cpuPollSeq || !S.client) return;
+      const info = await readCpuStatus();
+      if (seq !== cpuPollSeq) return;
+      applyCpuStatus(info, "Removed");
+    }, 1500);
   }
 
   document.addEventListener("click", e => {
@@ -2536,7 +2560,6 @@ if (typeof document !== "undefined") {
     if (S.client) S.client.close();
     Object.assign(S, { client: null, transport: null, input: null, output: null, chain: null,
       fxParams: new Map(), models: new Map(), packs: [], presets: null, hello: null });
-    lastCpuPct = null;
     cpuPollSeq++;
     pendingPresetLoadClear = false;
     pendingParams.clear();

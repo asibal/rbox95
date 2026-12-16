@@ -229,6 +229,23 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.110
+
+- Web editor: the CPU-max detail message now reads "The Box has run out of CPU and disabled an
+  effect. Remove the effect with the red dot on the device and try again."
+
+### 0.2.109
+
+- Web editor: the fixed top bar now uses the same 880px maximum width as the page body, so its
+  contents align with the page column on wide screens.
+
+### 0.2.108
+
+- CPU-max detection now lives entirely on the Box: it records the CPU before each add and
+  1 second after each add/remove (whether changed from the Box or the web editor) and sets
+  its cpu_max flag on a drop of more than 10 points. The web editor no longer compares
+  anything — 1.5 seconds after an add/remove it just reads back the recorded CPU % and flag.
+
 ### 0.2.107
 
 - On the Box itself, adding an effect from the ADD page now also runs the CPU check 1 second
