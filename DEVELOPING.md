@@ -53,9 +53,11 @@ Listing installed RPKs by their reverse-DNS pack ID needs `resona_platform.entry
 tail-extension added after `effects_status` in SDK 1.1.0 (`RESONA_PLATFORM_VERSION` stays 1).
 `cg_has_entry_pack_id()` checks `P->size` before touching the tail pointer; on older firmware
 the App falls back to a compiled catalog of the supported workspace pack IDs (Micro Gain
-`org.tonio.gain`, Micro EQ `org.tonio.eq`, Micro Delay `org.tonio.delay` and Micro Reverb
-`org.tonio.reverb`, from the gain1, eq1, delay1 and reverb_freeverb projects) matched by
-entry name, and marks anything else `ID ?`.
+`org.tonio.rbox95.fx.gain`, Micro EQ `org.tonio.rbox95.fx.eq`, Micro Delay
+`org.tonio.rbox95.fx.delay`, Micro Reverb `org.tonio.rbox95.fx.reverb`, Micro Chorus
+`org.tonio.rbox95.fx.chorus`, Micro Flanger `org.tonio.rbox95.fx.flanger` and Micro
+Tremolo `org.tonio.rbox95.fx.tremolo`, from the App-owned `algorithms/micro-*` projects)
+matched by entry name, and marks anything else `ID ?`.
 
 The 1.1.0 SDK is installed in the shared cache from a working copy
 (`…/T/opencode/resona-sdk-1.1.0`, hash in `resona.sdk.lock`). **Do not run bare
@@ -80,18 +82,40 @@ save/reboot restore can only be verified on a box.
 
 ## Packaging the app + effect packs (one install for users)
 
-`resona-lab app bundle` packages the compiled app `.rpk` together with effect pack
-`.rpk` files into a single Community-upload bundle, so users install the app and its
-packs at once. Verified 2026-12-12 with standalone sibling packs (eq1; eq1+reverb2):
+The seven Micro packs are App-owned algorithms nested in `algorithms/micro-gain`,
+`algorithms/micro-eq`, `algorithms/micro-delay`, `algorithms/micro-reverb`,
+`algorithms/micro-chorus`, `algorithms/micro-flanger` and `algorithms/micro-tremolo`
+(ids `org.tonio.rbox95.fx.gain` / `.eq` / `.delay` / `.reverb` / `.chorus` / `.flanger` /
+`.tremolo` — an owned algorithm's ID must start with the app's ID plus `.fx.`). Lab
+discovers them (`resona-lab app algorithms .` lists all seven), so releasing from this
+project —
+Creator Lab GUI upload, or `resona-lab app prepare-install .` followed by
+`resona-lab app install-plan <plan>` — ships the app and its packs as one Community
+package. Plain `app install .` installs the app only; it does not refresh the bundled
+packs on the box.
+
+The manual equivalent (what `rbox95-bundle.sh` runs before its local install-checked
+step) assembles the same bundle from the compiled pack `.rpk` files. Verified
+2026-12-17 with the nested algorithms under SDK 1.1.0:
 
 ```bash
 LAB="/Applications/ResonaLab.app/Contents/MacOS/resona-lab"
 $LAB app build .                          # build/org-tonio-rbox95.rpk
-(cd ../eq1 && $LAB pack build .)          # ../eq1/build/org-example-eq1.rpk
-(cd ../reverb2 && $LAB pack build .)      # ../reverb2/build/org-example-reverb2.rpk
+$LAB pack build algorithms/micro-gain     # algorithms/micro-gain/build/org-tonio-rbox95-fx-gain.rpk
+$LAB pack build algorithms/micro-eq       # .../org-tonio-rbox95-fx-eq.rpk
+$LAB pack build algorithms/micro-delay    # .../org-tonio-rbox95-fx-delay.rpk
+$LAB pack build algorithms/micro-reverb   # .../org-tonio-rbox95-fx-reverb.rpk
+$LAB pack build algorithms/micro-chorus   # .../org-tonio-rbox95-fx-chorus.rpk
+$LAB pack build algorithms/micro-flanger  # .../org-tonio-rbox95-fx-flanger.rpk
+$LAB pack build algorithms/micro-tremolo  # .../org-tonio-rbox95-fx-tremolo.rpk
 $LAB app bundle \
-  --algorithm ../eq1/build/org-example-eq1.rpk \
-  --algorithm ../reverb2/build/org-example-reverb2.rpk \
+  --algorithm algorithms/micro-gain/build/org-tonio-rbox95-fx-gain.rpk \
+  --algorithm algorithms/micro-eq/build/org-tonio-rbox95-fx-eq.rpk \
+  --algorithm algorithms/micro-delay/build/org-tonio-rbox95-fx-delay.rpk \
+  --algorithm algorithms/micro-reverb/build/org-tonio-rbox95-fx-reverb.rpk \
+  --algorithm algorithms/micro-chorus/build/org-tonio-rbox95-fx-chorus.rpk \
+  --algorithm algorithms/micro-flanger/build/org-tonio-rbox95-fx-flanger.rpk \
+  --algorithm algorithms/micro-tremolo/build/org-tonio-rbox95-fx-tremolo.rpk \
   --out rbox95-bundle.bin \
   build/org-tonio-rbox95.rpk
 # Upload rbox95-bundle.bin via Creator Lab (Community upload).
@@ -101,12 +125,25 @@ Gotchas (all verified empirically):
 
 - Arguments are **compiled `.rpk` files** (app last), not project directories —
   passing a directory fails with `Is a directory (os error 21)`.
-- `--algorithm` is repeatable, one flag per pack. Standalone sibling-pack `.rpk`
-  files are accepted directly; the `app new-algorithm` Flow-algorithm route
-  (`algorithms/<name>` inside the app project) is not required for these.
+- `--algorithm` is repeatable, one flag per pack.
 - The output is a Lab bundle container, **not a zip**, whatever the filename.
 - Bundling does not embed DSP in the app binary: installs deliver the packs into
   the device pool and the app still resolves them there at runtime by pack ID.
+- The packs were renamed when they moved under `algorithms/`: the first four from the
+  standalone IDs (`org.tonio.gain` / `.eq` / `.delay` / `.reverb` in the old sibling
+  projects), Chorus/Flanger/Tremolo from the SDK example IDs (`org.example.sdk-chorus` /
+  `.sdk-flanger` / `.sdk-tremolo`, display names `sdk_chorus` etc. → `Micro Chorus` etc.).
+  `pack_alias_id` in `chain_graph.c` maps legacy ↔ owned so presets saved under either
+  ID revive, and records whichever ID actually opened.
+- Keep each `algorithms/*/resona.sdk.lock` at this project's 1.1.0 lock (write
+  `version`/`sha256` by hand — never bare `sdk sync`, see above). Trust is per nested
+  project: `resona-lab trust allow algorithms/<name> --acknowledge-native-code` once
+  before `check`/`pack build`.
+- `app build` Flow-syncs the owned algorithms and refuses hand-edited code. If one
+  drifts (micro-reverb's and micro-chorus's Flows were already ahead of their code), rebaseline with
+  `resona-lab flow algorithms/<name> from-code --replace-flow`: it rebuilds `flow.json`
+  from the code and leaves `src/` untouched (verified by hash). Never "fix" drift with
+  `flow sync --replace-code` — that regenerates the DSP from the Flow graph.
 - On firmware without `entry_pack_id`, the shipped app build must already contain
   catalog entries (compiled `catalog[]` in `fallback_pack_id`) for the bundled
   packs — user-entered IDs are per-device and do not ship. Once the

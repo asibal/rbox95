@@ -414,11 +414,45 @@ int cg_create_factory(fx_t *fx, uint32_t engine, uint32_t model, uint32_t varian
     return RESONA_OK;
 }
 
+/* The bundled Micro packs lived under other IDs before they moved under the
+ * App-owned algorithms/ namespace: standalone packs (org.tonio.gain and
+ * friends) and SDK example packs (org.example.sdk-chorus and friends).
+ * Presets saved under either ID revive through the other; the ID that
+ * actually opened is the one recorded. */
+static const char *pack_alias_id(const char *id)
+{
+    static const struct {
+        const char *legacy;
+        const char *owned;
+    } aliases[] = {
+        {"org.tonio.gain", "org.tonio.rbox95.fx.gain"},
+        {"org.tonio.eq", "org.tonio.rbox95.fx.eq"},
+        {"org.tonio.delay", "org.tonio.rbox95.fx.delay"},
+        {"org.tonio.reverb", "org.tonio.rbox95.fx.reverb"},
+        {"org.example.sdk-chorus", "org.tonio.rbox95.fx.chorus"},
+        {"org.example.sdk-flanger", "org.tonio.rbox95.fx.flanger"},
+        {"org.example.sdk-tremolo", "org.tonio.rbox95.fx.tremolo"},
+    };
+    size_t i;
+
+    for (i = 0U; i < sizeof(aliases) / sizeof(aliases[0]); ++i) {
+        if (strcmp(id, aliases[i].legacy) == 0) {
+            return aliases[i].owned;
+        }
+        if (strcmp(id, aliases[i].owned) == 0) {
+            return aliases[i].legacy;
+        }
+    }
+    return NULL;
+}
+
 int cg_create_pack(fx_t *fx, const char *id, uint32_t crc)
 {
     resona_effect_source source;
     resona_effect_handle handle = 0U;
-    int rc;
+    const char *try_id;
+    const char *alias;
+    int rc = RESONA_ERR_ARG;
 
     if (!fx) {
         return RESONA_ERR_ARG;
@@ -427,11 +461,24 @@ int cg_create_pack(fx_t *fx, const char *id, uint32_t crc)
     if (!id || !id[0]) {
         return RESONA_ERR_ARG;
     }
-    resona_effect_source_init(&source, RESONA_EFFECT_PACK);
-    strncpy(source.id, id, sizeof(source.id) - 1U);
-    source.id[sizeof(source.id) - 1U] = '\0';
-    source.crc32 = crc;
-    rc = P->effect_create(&source, &handle);
+    try_id = id;
+    alias = pack_alias_id(id);
+    for (;;) {
+        resona_effect_source_init(&source, RESONA_EFFECT_PACK);
+        strncpy(source.id, try_id, sizeof(source.id) - 1U);
+        source.id[sizeof(source.id) - 1U] = '\0';
+        source.crc32 = crc;
+        handle = 0U;
+        rc = P->effect_create(&source, &handle);
+        if (rc == RESONA_OK && handle != 0U) {
+            break;
+        }
+        if (!alias) {
+            break;
+        }
+        try_id = alias;
+        alias = NULL;
+    }
     if (rc != RESONA_OK || handle == 0U) {
         fx->handle = 0U;
         return rc != RESONA_OK ? rc : RESONA_ERR_STATE;
@@ -440,7 +487,7 @@ int cg_create_pack(fx_t *fx, const char *id, uint32_t crc)
     fx->kind = FX_KIND_PACK;
     fx->enabled = 1U;
     fx->pack_crc32 = crc;
-    strncpy(fx->pack_id, id, CG_PACK_ID_BYTES);
+    strncpy(fx->pack_id, try_id, CG_PACK_ID_BYTES);
     fx->pack_id[CG_PACK_ID_BYTES] = '\0';
     cg_refresh(fx);
     cg_seed_values(fx);

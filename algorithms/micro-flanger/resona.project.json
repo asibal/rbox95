@@ -1,0 +1,12 @@
+{
+  "name": "Micro Flanger",
+  "id": "org.tonio.rbox95.fx.flanger",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "A swept comb filter with feedback.",
+  "sources": [
+    "src/dsp.cpp",
+    "src/ui.cpp",
+    "src/main.cpp"
+  ]
+}

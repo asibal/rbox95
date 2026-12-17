@@ -30,21 +30,27 @@ fi
 
 cd "$PROJECT"
 
-# 1. Rebuild the four effect packs and the app
+# 1. Rebuild the seven bundled effect packs (App-owned algorithms/) and the app
 echo "==> 1/5 Rebuilding effect packs and app"
-"$LAB" pack build "/Users/asibal/Documents/Resona Lab/gain1"
-"$LAB" pack build "/Users/asibal/Documents/Resona Lab/eq1"
-"$LAB" pack build "/Users/asibal/Documents/Resona Lab/delay1"
-"$LAB" pack build "/Users/asibal/Documents/Resona Lab/reverb_freeverb"
+"$LAB" pack build algorithms/micro-gain
+"$LAB" pack build algorithms/micro-eq
+"$LAB" pack build algorithms/micro-delay
+"$LAB" pack build algorithms/micro-reverb
+"$LAB" pack build algorithms/micro-chorus
+"$LAB" pack build algorithms/micro-flanger
+"$LAB" pack build algorithms/micro-tremolo
 "$LAB" app build .
 
 # 2. Create the bundle (packs first, app .rpk last)
 echo "==> 2/5 Creating bundle"
 "$LAB" app bundle \
-  --algorithm ../gain1/build/org-tonio-gain.rpk \
-  --algorithm ../eq1/build/org-tonio-eq.rpk \
-  --algorithm ../delay1/build/org-tonio-delay.rpk \
-  --algorithm ../reverb_freeverb/build/org-tonio-reverb.rpk \
+  --algorithm algorithms/micro-gain/build/org-tonio-rbox95-fx-gain.rpk \
+  --algorithm algorithms/micro-eq/build/org-tonio-rbox95-fx-eq.rpk \
+  --algorithm algorithms/micro-delay/build/org-tonio-rbox95-fx-delay.rpk \
+  --algorithm algorithms/micro-reverb/build/org-tonio-rbox95-fx-reverb.rpk \
+  --algorithm algorithms/micro-chorus/build/org-tonio-rbox95-fx-chorus.rpk \
+  --algorithm algorithms/micro-flanger/build/org-tonio-rbox95-fx-flanger.rpk \
+  --algorithm algorithms/micro-tremolo/build/org-tonio-rbox95-fx-tremolo.rpk \
   --out rbox95-bundle.bin \
   build/org-tonio-rbox95.rpk
 

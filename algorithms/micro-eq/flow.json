@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "graph": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "input",
+        "kind": "input",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      },
+      {
+        "id": "band100",
+        "kind": "eq",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {
+          "freq": 100.0,
+          "gain": 0.0
+        },
+        "expose": {
+          "freq": false,
+          "gain": true,
+          "labmod_freq_anchor": false,
+          "labmod_freq_depth": false,
+          "labmod_freq_max": false,
+          "labmod_freq_min": false,
+          "labmod_freq_span": false,
+          "labmod_gain_anchor": false,
+          "labmod_gain_depth": false,
+          "labmod_gain_max": false,
+          "labmod_gain_min": false,
+          "labmod_gain_span": false,
+          "labmod_q_anchor": false,
+          "labmod_q_depth": false,
+          "labmod_q_max": false,
+          "labmod_q_min": false,
+          "labmod_q_span": false,
+          "q": false,
+          "shape": false
+        },
+        "options": {}
+      },
+      {
+        "id": "band250",
+        "kind": "eq",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {
+          "freq": 250.0,
+          "gain": 0.0
+        },
+        "expose": {
+          "freq": false,
+          "gain": true,
+          "labmod_freq_anchor": false,
+          "labmod_freq_depth": false,
+          "labmod_freq_max": false,
+          "labmod_freq_min": false,
+          "labmod_freq_span": false,
+          "labmod_gain_anchor": false,
+          "labmod_gain_depth": false,
+          "labmod_gain_max": false,
+          "labmod_gain_min": false,
+          "labmod_gain_span": false,
+          "labmod_q_anchor": false,
+          "labmod_q_depth": false,
+          "labmod_q_max": false,
+          "labmod_q_min": false,
+          "labmod_q_span": false,
+          "q": false,
+          "shape": false
+        },
+        "options": {}
+      },
+      {
+        "id": "band630",
+        "kind": "eq",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {
+          "freq": 630.0,
+          "gain": 0.0
+        },
+        "expose": {
+          "freq": false,
+          "gain": true,
+          "labmod_freq_anchor": false,
+          "labmod_freq_depth": false,
+          "labmod_freq_max": false,
+          "labmod_freq_min": false,
+          "labmod_freq_span": false,
+          "labmod_gain_anchor": false,
+          "labmod_gain_depth": false,
+          "labmod_gain_max": false,
+          "labmod_gain_min": false,
+          "labmod_gain_span": false,
+          "labmod_q_anchor": false,
+          "labmod_q_depth": false,
+          "labmod_q_max": false,
+          "labmod_q_min": false,
+          "labmod_q_span": false,
+          "q": false,
+          "shape": false
+        },
+        "options": {}
+      },
+      {
+        "id": "band1k6",
+        "kind": "eq",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {
+          "freq": 1600.0,
+          "gain": 0.0
+        },
+        "expose": {
+          "freq": false,
+          "gain": true,
+          "labmod_freq_anchor": false,
+          "labmod_freq_depth": false,
+          "labmod_freq_max": false,
+          "labmod_freq_min": false,
+          "labmod_freq_span": false,
+          "labmod_gain_anchor": false,
+          "labmod_gain_depth": false,
+          "labmod_gain_max": false,
+          "labmod_gain_min": false,
+          "labmod_gain_span": false,
+          "labmod_q_anchor": false,
+          "labmod_q_depth": false,
+          "labmod_q_max": false,
+          "labmod_q_min": false,
+          "labmod_q_span": false,
+          "q": false,
+          "shape": false
+        },
+        "options": {}
+      },
+      {
+        "id": "band4k",
+        "kind": "eq",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {
+          "freq": 4000.0,
+          "gain": 0.0
+        },
+        "expose": {
+          "freq": false,
+          "gain": true,
+          "labmod_freq_anchor": false,
+          "labmod_freq_depth": false,
+          "labmod_freq_max": false,
+          "labmod_freq_min": false,
+          "labmod_freq_span": false,
+          "labmod_gain_anchor": false,
+          "labmod_gain_depth": false,
+          "labmod_gain_max": false,
+          "labmod_gain_min": false,
+          "labmod_gain_span": false,
+          "labmod_q_anchor": false,
+          "labmod_q_depth": false,
+          "labmod_q_max": false,
+          "labmod_q_min": false,
+          "labmod_q_span": false,
+          "q": false,
+          "shape": false
+        },
+        "options": {}
+      },
+      {
+        "id": "output",
+        "kind": "gain",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {
+          "level": 0.0
+        },
+        "expose": {
+          "labmod_level_anchor": false,
+          "labmod_level_depth": false,
+          "labmod_level_max": false,
+          "labmod_level_min": false,
+          "labmod_level_span": false,
+          "level": true
+        },
+        "options": {}
+      },
+      {
+        "id": "output",
+        "kind": "output",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      }
+    ],
+    "cables": [
+      {
+        "from": "input.out",
+        "to": "band100.in"
+      },
+      {
+        "from": "band100.out",
+        "to": "band250.in"
+      },
+      {
+        "from": "band250.out",
+        "to": "band630.in"
+      },
+      {
+        "from": "band630.out",
+        "to": "band1k6.in"
+      },
+      {
+        "from": "band1k6.out",
+        "to": "band4k.in"
+      },
+      {
+        "from": "band4k.out",
+        "to": "output.in"
+      },
+      {
+        "from": "output.out",
+        "to": "output.in"
+      }
+    ]
+  },
+  "synced": {
+    "flow": "c96794a320e47b30",
+    "code": "1f1aca100d59ef51"
+  }
+}

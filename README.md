@@ -233,6 +233,13 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.118
+
+- The Micro Gain, Micro EQ, Micro Delay, Micro Reverb, Micro Chorus, Micro Flanger and
+  Micro Tremolo effects now ship bundled with RBOX95: installing RBOX95 also installs
+  the seven effects, so they are ready to add from the ADD EFFECT page right away.
+  Presets saved with these effects keep working.
+
 ### 0.2.117
 
 - Web editor: holding the −/+ edge buttons on an effect control now keeps stepping the value

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "graph": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "input",
+        "kind": "input",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      },
+      {
+        "id": "gain1",
+        "kind": "gain",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {
+          "labmod_level_anchor": false,
+          "labmod_level_depth": false,
+          "labmod_level_max": false,
+          "labmod_level_min": false,
+          "labmod_level_span": false,
+          "level": false
+        },
+        "options": {}
+      },
+      {
+        "id": "output",
+        "kind": "output",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      }
+    ],
+    "cables": []
+  },
+  "synced": {
+    "flow": "7c3d5f03776a1919",
+    "code": "c052b1bb46734461"
+  }
+}

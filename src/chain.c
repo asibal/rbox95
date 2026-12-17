@@ -2242,8 +2242,9 @@ static void fallback_pack_id(pack_item_t *it)
 {
     /* Firmware older than entry_pack_id: the entry list carries only display
      * names, so resolve through a compiled catalog of the supported pack IDs
-     * (Micro Gain, Micro EQ, Micro Delay and Micro Reverb from the gain1,
-     * eq1, delay1 and reverb_freeverb projects, plus the SDK block packs
+     * (Micro Gain, Micro EQ, Micro Delay, Micro Reverb, Micro Chorus,
+     * Micro Flanger and Micro Tremolo from the App-owned algorithms/micro-*
+     * projects, plus the remaining SDK block packs
      * from the sdk_* projects), then accept a raw entry
      * name that is itself a reverse-DNS ID. Anything else stays ID ? until
      * the firmware provides entry_pack_id(). */
@@ -2251,13 +2252,13 @@ static void fallback_pack_id(pack_item_t *it)
         const char *name;
         const char *id;
     } catalog[] = {
-        {"micro gain", "org.tonio.gain"}, /* simple gain in the gain1 project */
-        {"micro eq", "org.tonio.eq"}, /* five-band EQ in the eq1 project */
-        {"micro delay", "org.tonio.delay"}, /* digital delay in the delay1 project */
-        {"micro reverb", "org.tonio.reverb"}, /* freeverb in the reverb_freeverb project */
+        {"micro gain", "org.tonio.rbox95.fx.gain"}, /* simple gain in algorithms/micro-gain */
+        {"micro eq", "org.tonio.rbox95.fx.eq"}, /* five-band EQ in algorithms/micro-eq */
+        {"micro delay", "org.tonio.rbox95.fx.delay"}, /* digital delay in algorithms/micro-delay */
+        {"micro reverb", "org.tonio.rbox95.fx.reverb"}, /* freeverb in algorithms/micro-reverb */
         {"itg strobo tuner", "org.itg.strobo-tuner-dsp"},
         {"sdk_allpass", "org.example.sdk-allpass"},
-        {"sdk_chorus", "org.example.sdk-chorus"},
+        {"micro chorus", "org.tonio.rbox95.fx.chorus"}, /* detuned copies in algorithms/micro-chorus */
         {"sdk_clip", "org.example.sdk-clip"},
         {"sdk_comb", "org.example.sdk-comb"},
         {"sdk_compressor", "org.example.sdk-compressor"},
@@ -2267,7 +2268,7 @@ static void fallback_pack_id(pack_item_t *it)
         {"sdk_drive", "org.example.sdk-drive"},
         {"sdk_eq", "org.example.sdk-eq"},
         {"sdk_filter", "org.example.sdk-filter"},
-        {"sdk_flanger", "org.example.sdk-flanger"},
+        {"micro flanger", "org.tonio.rbox95.fx.flanger"}, /* swept comb in algorithms/micro-flanger */
         {"sdk_fold", "org.example.sdk-fold"},
         {"sdk_gain", "org.example.sdk-gain"},
         {"sdk_gate", "org.example.sdk-gate"},
@@ -2280,7 +2281,7 @@ static void fallback_pack_id(pack_item_t *it)
         {"sdk_rectify", "org.example.sdk-rectify"},
         {"sdk_reverb", "org.example.sdk-reverb"},
         {"sdk_room", "org.example.sdk-room"},
-        {"sdk_tremolo", "org.example.sdk-tremolo"},
+        {"micro tremolo", "org.tonio.rbox95.fx.tremolo"}, /* level LFO in algorithms/micro-tremolo */
         {"sdk_unitdelay", "org.example.sdk-unitdelay"},
     };
     char cand[sizeof(it->raw)];
