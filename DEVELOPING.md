@@ -133,8 +133,9 @@ Gotchas (all verified empirically):
   standalone IDs (`org.tonio.gain` / `.eq` / `.delay` / `.reverb` in the old sibling
   projects), Chorus/Flanger/Tremolo from the SDK example IDs (`org.example.sdk-chorus` /
   `.sdk-flanger` / `.sdk-tremolo`, display names `sdk_chorus` etc. → `Micro Chorus` etc.).
-  `pack_alias_id` in `chain_graph.c` maps legacy ↔ owned so presets saved under either
-  ID revive, and records whichever ID actually opened.
+  Presets saved under the old IDs were migrated on the one device that ran them
+  (load via a temporary alias in 0.2.118, then re-save); the alias code was removed in
+  0.2.119 — preset records now reference the owned IDs directly.
 - Keep each `algorithms/*/resona.sdk.lock` at this project's 1.1.0 lock (write
   `version`/`sha256` by hand — never bare `sdk sync`, see above). Trust is per nested
   project: `resona-lab trust allow algorithms/<name> --acknowledge-native-code` once

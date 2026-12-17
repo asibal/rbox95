@@ -233,6 +233,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.119
+
+- Presets using the bundled Micro effects now store the bundled effect IDs directly.
+
 ### 0.2.118
 
 - The Micro Gain, Micro EQ, Micro Delay, Micro Reverb, Micro Chorus, Micro Flanger and
