@@ -4240,99 +4240,6 @@ static void present_all(void)
     P->screen_present(0, 0, 0, 0);
 }
 
-/* ---- main-screen CPU/MEM readout ----------------------------------------------
- *
- * Deliberately separate from the Settings snapshot (capture_resources_snapshot)
- * and the CPU-max recording: its own cache, its own values, its own cadence. It
- * is polled from frame ticks (about 10 s of elapsed time, approximate) instead
- * of a platform timer, and never touches g_cpu_pct/g_mem_pct. */
-#define STATUS_POLL_MS 10000U
-
-static uint32_t g_status_cpu_pct;
-static uint32_t g_status_mem_pct;
-static bool g_status_cpu_valid;
-static bool g_status_mem_valid;
-static uint32_t g_status_accum_ms = STATUS_POLL_MS; /* poll on the first frame */
-
-static void status_poll(void)
-{
-    resona_program_resources r;
-    uint32_t totals[3];
-    uint32_t frees[3];
-    uint32_t cpu_ticks;
-    uint32_t cpu_total;
-    uint8_t i;
-
-    if (!P || !P->program_resources) {
-        return;
-    }
-    memset(&r, 0, sizeof(r));
-    P->program_resources(&r);
-    cpu_ticks = r.reserved_ticks ? r.reserved_ticks : r.audio_last_ticks;
-    cpu_total = r.budget_ticks ? r.budget_ticks : r.period_ticks;
-    g_status_cpu_valid = cpu_total != 0U;
-    g_status_cpu_pct = g_status_cpu_valid ?
-        (uint32_t)(100.0f * (float)cpu_ticks / (float)cpu_total + 0.5f) : 0U;
-    totals[0] = r.fast_total;
-    totals[1] = r.psram_total;
-    totals[2] = r.code_total;
-    frees[0] = r.fast_free;
-    frees[1] = r.psram_free;
-    frees[2] = r.code_used <= r.code_total ? r.code_total - r.code_used : 0U;
-    g_status_mem_valid = false;
-    for (i = 0U; i < 3U; ++i) {
-        uint32_t free_bytes = frees[i] <= totals[i] ? frees[i] : totals[i];
-        uint32_t pct;
-
-        if (totals[i] == 0U) {
-            continue;
-        }
-        pct = (uint32_t)(100.0f * (float)(totals[i] - free_bytes) / (float)totals[i] + 0.5f);
-        if (!g_status_mem_valid || pct > g_status_mem_pct) {
-            g_status_mem_pct = pct;
-            g_status_mem_valid = true;
-        }
-    }
-}
-
-/* Up to eleven characters, scale 1, zero padded: "C:99% M:99%". Values of
- * 100 or more show as 99; a value the platform does not report shows as "--". */
-static void status_text(char out[12])
-{
-    unsigned cpu = g_status_cpu_valid ? (unsigned)g_status_cpu_pct : 0U;
-    unsigned mem = g_status_mem_valid ? (unsigned)g_status_mem_pct : 0U;
-
-    if (cpu > 99U) {
-        cpu = 99U;
-    }
-    if (mem > 99U) {
-        mem = 99U;
-    }
-    if (g_status_cpu_valid && g_status_mem_valid) {
-        snprintf(out, 12, "C:%02u%% M:%02u%%", cpu, mem);
-    } else if (g_status_cpu_valid) {
-        snprintf(out, 12, "C:%02u%% M:--", cpu);
-    } else if (g_status_mem_valid) {
-        snprintf(out, 12, "C:-- M:%02u%%", mem);
-    } else {
-        snprintf(out, 12, "C:-- M:--");
-    }
-}
-
-static void status_tick(uint32_t ms)
-{
-    g_status_accum_ms = ms >= STATUS_POLL_MS ? STATUS_POLL_MS :
-                        g_status_accum_ms + ms;
-    if (g_status_accum_ms < STATUS_POLL_MS) {
-        return;
-    }
-    g_status_accum_ms = 0U;
-    status_poll();
-    if (g_view == BOX_VIEW_MAIN) {
-        g_dirty = true;
-    }
-}
-
 static void render_ui(void)
 {
     box_ui_render_state_t state;
@@ -4376,9 +4283,6 @@ static void render_ui(void)
         state.volume_popup = true;
     }
     state.master_volume = (uint8_t)clamp_int(g_volume, 0, 100);
-    state.resource_alert = (g_status_cpu_valid && g_status_cpu_pct >= 95U) ||
-                           (g_status_mem_valid && g_status_mem_pct >= 95U);
-    status_text(state.resource_text);
     P->meters(&state.input_level, &state.output_level, NULL);
     memset(preset_name, 0, sizeof(preset_name));
     shown_slot = (g_preset_browse || g_preset_conflict || g_preset_save_as) ?
@@ -6182,6 +6086,7 @@ static void app_frame(void *state, uint32_t ms)
     uint32_t t = now();
 
     (void)state;
+    (void)ms;
     poll_led();
     if (g_toast && (int32_t)(t - g_toast_until) >= 0) {
         g_toast = NULL;
@@ -6216,7 +6121,6 @@ static void app_frame(void *state, uint32_t ms)
         solo_frame();
         return;
     }
-    status_tick(ms);
     if (g_dirty) {
         render_ui();
         return;
@@ -6233,8 +6137,7 @@ static void app_frame(void *state, uint32_t ms)
             g_meter_in = in;
             g_meter_out = out;
             g_meter_valid = true;
-            P->screen_present((int32_t)BOX_UI_METER_X0, (int32_t)BOX_UI_METER_Y,
-                              (int32_t)BOX_UI_METER_STRIP_W, (int32_t)BOX_UI_METER_H);
+            P->screen_present(38, 8, 270, 11);
         }
     }
 }
