@@ -54,7 +54,8 @@ These paths are specific to this Mac — quote them in shell commands, as they c
 - The standalone web page in `web/` (`web/index.html`, hosted via GitHub Pages) is
   referred to as the **Web Manager**. Its functionality has been moved into the web editor
   (`editor/`, bottom Manager section); the standalone page is kept for legacy purposes only
-  and should no longer be updated.
+  and should no longer be updated, apart from automatically redirecting to the
+  official editor URL.
 - Keep the **web editor** (`editor/`) in sync automatically: when a Box-side change affects
   behavior or protocol the editor mirrors (including its `?demo=1` fake), update `editor/`
   in the same change without waiting to be asked.
@@ -88,20 +89,33 @@ on the box and ship with the web page itself (e.g. GitHub Pages); verify them in
 instead (e.g. the `?demo=1` fake). The build/install loop applies only when Box-side code
 changes.
 
-**Deploying the web pages to Cloudflare:** when the user says "deploy the web
-editor to cloudflare pages" (or otherwise asks to deploy the web pages to
-Cloudflare), deploy **both** PWAs (`web/` and `editor/`) as one **Worker with
-Static Assets** (`wrangler deploy`) — not a Cloudflare Pages project
-(Cloudflare steers new static sites to Workers); deploy just one page only if
-the user names it. Deploy the current working tree as-is; do not commit or push
-unless asked. No firmware build/install is involved (see *Web-only changes*
-above).
+**Deploying the web editor — Cloudflare for development, GitHub Pages for
+production:** the canonical production web-editor PWA is the GitHub Pages URL
+`https://asibal.github.io/rbox95/editor/` (the repo manifest's `id`,
+`start_url`, and `scope` are absolute there). During development, deploy to
+Cloudflare Workers Static Assets for testing; use GitHub Pages only for a
+production release. The standalone `web/` page is legacy and is not updated by
+an editor deploy (see *The project*), apart from its existing redirect to the
+production editor URL. No firmware build/install is involved (see *Web-only
+changes* above).
 
-1. **Stage:** copy `web/` and `editor/` into a staging `public/` directory
-   (a temp dir is fine; recreate it from the repo if it is gone, and drop
-   `web/README.md` from the copy), with a minimal assets-only `wrangler.jsonc`:
+**Development — Cloudflare:** when the user says "deploy the web editor to
+cloudflare pages" (or otherwise asks to deploy to Cloudflare/workers.dev),
+deploy as one **Worker with Static Assets** (`wrangler deploy`) — not a
+Cloudflare Pages project (Cloudflare steers new static sites to Workers).
+Deploy the current working tree as-is; do not commit or push unless asked.
+
+1. **Stage:** copy `editor/` into a staging `public/editor/` directory (a temp
+   dir is fine; recreate it from the repo if it is gone). Add `web/` only if the
+   user asks to test the full production root layout — its redirect stub points
+   at the production GitHub editor, so `/web/` on workers.dev will bounce to
+   production. Use a minimal assets-only `wrangler.jsonc`:
    `"name": "rbox95"`, `"compatibility_date"` = today, and
    `"assets": { "directory": "./public" }` — no `main`, no `binding`.
+   **Staged-manifest override (dev only):** in the staged copy only, rewrite the
+   manifest `id`/`start_url`/`scope` from the production GitHub Pages URL to
+   the workers.dev editor URL (or to relative `"."`), so the dev PWA's scope
+   matches its own origin. Never change the repo manifest for this.
 2. **Auth:** run `npx wrangler whoami` first. If not logged in, run
    `npx wrangler login --scopes account:read --scopes user:read --scopes workers_scripts:write`
    (one `--scopes` flag per scope; a quoted space-separated string is invalid)
@@ -114,19 +128,40 @@ above).
    user's account). Only if the user asks for a throwaway test URL, use
    `npx wrangler deploy --temporary` instead (temporary account; the deployment
    expires after 60 minutes unless claimed via the printed claim URL).
-4. **URL:** `https://rbox95.<account-subdomain>.workers.dev/web/` and `/editor/`.
-   A first-ever deploy auto-registers the workers.dev subdomain from the
-   staging dir name, and DNS/certificate propagation can take a few minutes
-   (TLS handshake failures until then are normal — retry). Warn the user they
-   can edit that subdomain in Dashboard → Workers & Pages → subdomain settings,
-   and should do so **before** installing the PWAs (changing it changes the
-   origin an installed PWA is tied to).
+4. **URL:** `https://rbox95.<account-subdomain>.workers.dev/editor/`. A
+   first-ever deploy auto-registers the workers.dev subdomain from the staging
+   dir name, and DNS/certificate propagation can take a few minutes (TLS
+   handshake failures until then are normal — retry).
 5. **Verify live before reporting success:** every asset returns 200 (manifests
-   as `application/manifest+json`), and in Chrome both service workers register
-   with scope `/web/` resp. `/editor/`, precache the shell, launch offline, and
-   meet installability (`beforeinstallprompt` fires). Report the URLs and note
-   an installed PWA is per-origin (a workers.dev install and a github.io
-   install are separate).
+   as `application/manifest+json`), and in Chrome the service worker registers
+   with scope `https://rbox95.<account-subdomain>.workers.dev/editor/`,
+   precaches the shell, launches offline, and meets installability
+   (`beforeinstallprompt` fires). Report it as the development/testing URL, not
+   production.
+
+**Production — GitHub Pages:** only when the user asks for a production
+release/deploy to GitHub Pages:
+
+1. **Prepare:** make the intended `editor/` changes in the working tree
+   (including the usual version bump + a **Changes** line below the README
+   auto-generated marker when the change ships). Check `git status` and do not
+   sweep unrelated changes into the deploy commit without flagging them.
+2. **Deploy:** commit the intended changes and push the Pages source branch
+   (`main`) to `origin`; GitHub Pages then rebuilds from the repo root.
+   (Merely updating the PWA files locally, without a production-deploy request,
+   is not a push.)
+3. **Verify live before reporting success:** wait for the Pages build if needed
+   (the live URL can lag the push), then confirm
+   `https://asibal.github.io/rbox95/editor/`, its `manifest.webmanifest`
+   (200, `application/manifest+json`, absolute official `id`/`start_url`/`scope`),
+   `sw.js`, and icons all serve correctly, and in Chrome the service worker
+   registers with scope `https://asibal.github.io/rbox95/editor/`, precaches the
+   shell, launches offline, and meets installability (`beforeinstallprompt`
+   fires). Bump the `CACHE` name in `editor/sw.js` whenever the cached shell
+   (page/manifest/icons) changes, so installed apps refresh it.
+4. **Report** the official URL as the production install address, and note an
+   installed PWA is per-origin (a github.io production install is separate from
+   any workers.dev development install).
 
 ## Testing the editor protocol directly (CoreMIDI probe)
 
