@@ -50,9 +50,6 @@ RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots
 - Go to [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) > Device Manager > Connect > Save an Effect ID > select the installed effect, upload the effect RPK file, click Save.
 - You can now add the new effect to your chain.
 
-## CPU/DSP/memory limit
-If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings. The CPU/memory info is only polled once when you open Settings (not continuously). In the web editor, adding an effect the Box cannot fit in memory shows a **No memory** status with the detail under the Add-effect dropdown (the effect is not added). A successful add shows **Effect Added** at once; 1 second later the editor polls the chain CPU once, updates the status to **Effect Added (CPU: X%)**, and records it as the baseline for the next change (a successful remove polls and reports **Effect Removed (CPU: X%)** the same way). If adding an effect pushes the chain over the CPU limit, the Box disables the most expensive effect and the CPU drops instead of rising: when the delayed poll makes the CPU fall by more than 10 points versus the last recorded value, the editor assumes the chain ran out of CPU and shows **CPU Maxed (CPU: X%)**, with the detail under the Add-effect dropdown.
-
 ## Midi CC (Bluetooth & USB)
 - 20 = Preset up
 - 21 = Preset down
@@ -66,3 +63,6 @@ You can play solo effects on its own UI by going to Settings > Solo effect. It w
 
 ## Tuner
 This box app does not have a built in tuner. You need to install a tuner effect (RPK) into the device. I recommend ITG STROBO TUNER. When a tuner effect is installed, go to Settings > Solo effect > select the tuner effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95. ITG STROBO TUNER is already supported by default, you don't have to add it to the Web Editor > Device Manager. If you installed other effects, make sure to add the RPK file using the Device Manager.
+
+## CPU/DSP/memory limit
+If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings.
