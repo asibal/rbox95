@@ -143,8 +143,8 @@ Deploy the current working tree as-is; do not commit or push unless asked.
 release/deploy to GitHub Pages:
 
 1. **Prepare:** make the intended `editor/` changes in the working tree
-   (including the usual version bump + a **Changes** line below the README
-   auto-generated marker when the change ships). Check `git status` and do not
+   (including the usual version bump + a **Changes** line in `manual.md`
+   when the change ships). Check `git status` and do not
    sweep unrelated changes into the deploy commit without flagging them.
 2. **Deploy:** commit the intended changes and push the Pages source branch
    (`main`) to `origin`; GitHub Pages then rebuilds from the repo root.
@@ -256,14 +256,15 @@ Reply `STATUS` bytes: `0` OK, `1` ARG, `2` CONFIRM, `3` FAILED, `4` NO_MEM, `5` 
 `README.md` is uploaded with every release and shown as this project's page in Creator Lab.
 Write it for players, not developers; developer notes go in `DEVELOPING.md`.
 
-- **Do not edit any text in `README.md` before the "(everything below is auto generated)"
-  marker** (the `## Complete Manual` heading). Everything above that marker is
-  hand-maintained by the user — never rewrite it, not even to document a new feature there.
-  README edits are confined to the marker line's section and below (Manual/Changes); if a
-  user-facing note belongs above the marker, raise it in your summary instead of editing it.
+- **`README.md` is editable only by the user. AI agents must never edit `README.md`** — not
+  even to document a new feature, fix a typo, or update controls; if a user-facing note
+  belongs in `README.md`, raise it in your summary instead of editing it.
+- The auto-generated manual (`## Complete Manual`) and the `## Changes` changelog live in
+  `manual.md`, which AI agents own and update.
 - When you add, remove or rename a parameter or control, or change what it does, update the
-  **How to use it** and **Controls** sections of `README.md` in the same change.
-- Add a line under **Changes** for each new version (match the version in `resona.project.json`).
+  **How to use it** and **Controls** sections of `manual.md` in the same change.
+- Add a line under **Changes** in `manual.md` for each new version (match the version in
+  `resona.project.json`).
 - **Increment the version in `resona.project.json` on every change** (patch-level, e.g.
   `0.2.1` → `0.2.2`, unless the change is a release-worthy minor/major bump). The Settings
   **BOX VERSION** row displays `RESONA_APP_VERSION`, which the build injects from that file,
