@@ -4745,8 +4745,11 @@ static int app_init(void *state, const resona_platform *platform)
  * create/recreate refusal so the editor can alert specifically).
  * Request integers are u32/i32/f32, reply integers u8/u32/i32/f32 -- all in the
  * 7-bit-safe form of wx_put_u32 (five 7-bit groups, little-endian); strings are a
- * u8 length plus sanitized ASCII. One request gets one reply of at most 512
- * bytes, so the editor pages through parameters, models and packs.
+ * u8 length plus sanitized ASCII. Replies are kept to WX_FRAME_MAX bytes: BLE
+ * MIDI hosts (Lab Control / phone BLE stacks) drop a single SysEx frame near
+ * 256 bytes, so the editor and controller page through parameters, models,
+ * packs and the saved-ID catalog, and GET_CHAIN trims titles only when a full
+ * chain would exceed the budget.
  */
 #define WX_CMD_HELLO 0x01U
 #define WX_CMD_GET_CHAIN 0x02U
@@ -4802,6 +4805,9 @@ static uint8_t wx_status_for_rc(int rc)
 }
 
 #define WX_BUF_MAX 504U /* payload budget inside one 512-byte midi_send */
+/* A single reply frame is kept within this many bytes so it survives BLE MIDI
+ * transports/hosts that cap one SysEx message below 256 bytes. */
+#define WX_FRAME_MAX 240U
 
 typedef struct {
     uint8_t buf[WX_BUF_MAX];
@@ -4981,7 +4987,7 @@ static void wx_reply(uint32_t port, uint8_t cmd, uint8_t seq, uint8_t status,
     (void)P->midi_send(port, frame, n);
 }
 
-static void wx_put_fx_header(wx_buf_t *b, uint8_t e)
+static void wx_put_fx_header(wx_buf_t *b, uint8_t e, uint32_t title_cap)
 {
     fx_t *x = effect_at(e);
 
@@ -4993,7 +4999,7 @@ static void wx_put_fx_header(wx_buf_t *b, uint8_t e)
     wx_put_u8(b, x ? x->fault : 0U);
     wx_put_i32(b, model_selected(e)); /* bank position; -1 = auto/none/not a model */
     wx_put_u8(b, x ? x->param_count : 0U);
-    wx_put_str(b, effect_title(e), 32U);
+    wx_put_str(b, effect_title(e), title_cap);
 }
 
 /* Web-local setting ids for WX_CMD_SET_SETTING. */
@@ -5050,20 +5056,34 @@ static void wx_handle(const resona_app_event *ev)
         wx_put_str(&out, RESONA_APP_VERSION, 24U);
         wx_put_str(&out, RESONA_APP_NAME, 32U);
         break;
-    case WX_CMD_GET_CHAIN:
+    case WX_CMD_GET_CHAIN: {
+        /* Frame = 14 fixed bytes (7 header + 5 chain fields + 2 scene bytes)
+         * + 13 fixed bytes per effect + title lengths. Trim titles only when
+         * a large chain would push the reply past WX_FRAME_MAX. */
+        uint32_t title_cap = 32U;
+        uint32_t fixed = 14U + 13U * (uint32_t)g_fx_count;
+
+        if (g_fx_count != 0U) {
+            uint32_t avail = fixed < WX_FRAME_MAX ? (WX_FRAME_MAX - fixed) / g_fx_count : 0U;
+
+            if (title_cap > avail) {
+                title_cap = avail;
+            }
+        }
         wx_put_u8(&out, g_fx_count);
         wx_put_u8(&out, g_bypass ? 1U : 0U);
         wx_put_u8(&out, g_preset_slot >= 0 ? (uint8_t)g_preset_slot : 0U);
         wx_put_u8(&out, g_preset_dirty ? 1U : 0U);
         wx_put_u8(&out, (uint8_t)clamp_int(g_volume, 0, 100));
         for (uint8_t i = 0U; i < g_fx_count; ++i) {
-            wx_put_fx_header(&out, i);
+            wx_put_fx_header(&out, i, title_cap);
         }
         /* Trailing scene fields (web editor): active scene and the
          * present-scene mask. Older editors simply never read them. */
         wx_put_u8(&out, g_scene_index);
         wx_put_u8(&out, scene_present_mask());
         break;
+    }
     case WX_CMD_GET_FX_PARAMS: {
         uint32_t idx = wx_get_u32(&r);
         uint32_t start = wx_get_u32(&r);
@@ -5671,8 +5691,8 @@ static void wx_handle(const resona_app_event *ev)
             status = WX_ST_ARG;
             break;
         }
-        if (count > 4U) {
-            count = 4U;
+        if (count > 2U) {
+            count = 2U; /* two max-length rows stay under WX_FRAME_MAX */
         }
         end = start + count;
         if (end > total) {
@@ -5755,10 +5775,10 @@ static void wx_handle(const resona_app_event *ev)
             status = WX_ST_ARG;
             break;
         }
-        /* The count travels as one raw byte: cap at 127 so it stays a
-         * valid SysEx data byte (128+ truncates the reply on-device). */
-        if (count == 0U || count > 127U) {
-            count = 127U;
+        /* Cap at 111 bytes: 18 fixed bytes + 2 hex bytes per byte stays at
+         * WX_FRAME_MAX (and under the 127 raw-byte SysEx limit). */
+        if (count == 0U || count > 111U) {
+            count = 111U;
         }
         if (count > total - off) {
             count = total - off;

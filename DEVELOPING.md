@@ -29,12 +29,14 @@ milestone status: `PROGRESS.md`.
   `?demo=1` runs a simulated box in-page). It speaks the app-owned SysEx
   protocol below; edit the two sides together. Device Settings and Global EQ are currently not
   supported in the web editor (commands `11`–`13` remain in the firmware protocol but are unused
-  by the editor UI) — those stay on the Box's Settings page. Bluetooth LE is not supported by
-  either web page (`editor/` or `web/`); both connect over USB MIDI only. Both pages are
-  installable PWAs — each folder carries its own `manifest.webmanifest`, `sw.js` and
+  by the editor UI) — those stay on the Box's Settings page. Both pages (`editor/` and `web/`)
+  are installable PWAs — each folder carries its own `manifest.webmanifest`, `sw.js` and
   `icons/` (generated from `images/cover.png`); bump the `CACHE` name in both `sw.js`
-  files when the cached shell changes. The `controller/` Creator Lab scaffold is still
-  the untouched CC20/CC21 example — the web editor does not use it.
+  files when the cached shell changes.
+- `controller/` — Creator Lab companion interfaces for the same app SysEx protocol:
+  `mobile/` is the phone touch controller and `shared/rbox95-protocol.js` is its protocol
+  client (mirrors `editor/index.html`). Native Lab Control hosts provide raw MIDI/BLE framing;
+  the controller still pages replies to the same BLE-safe sizes as the editor.
 
 ## Why App-owned presets
 
@@ -179,8 +181,11 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   3 failed / 4 out of memory / 5 CPU budget / 6 chain full (last three from `wx_status_for_rc` on
   the `0A`/`06`/`08` create paths, so the editor can show the specific refusal (short text in the
   top-bar status, detail under the Add dropdown); older editors degrade to the generic failure
-  text). One request, one reply, at most 512 bytes — the editor pages parameters (6/page),
-  models (12) and packs (16). A graph commit is not CPU-benchmarked, so CPU overload surfaces
+  text). BLE MIDI transports/hosts (Lab Control on phones, Web Bluetooth) drop a single SysEx
+  frame near 256 bytes, so every reply is kept within 240 bytes: the editor/controller page
+  parameters (3/page), models (5), packs (6) and the saved-ID catalog (2), GET_CHAIN trims
+  titles only when an 8-effect chain would exceed the budget, and store pages cap at 111 bytes.
+  A graph commit is not CPU-benchmarked, so CPU overload surfaces
   later as a latched `fault` flag in `02` (the unit's time guard bypasses the effect). CPU-max
   determination lives entirely on the device: every successful add/remove (Box UI or web
   editor) captures the CPU before the change (adds) and records it again 1 s later

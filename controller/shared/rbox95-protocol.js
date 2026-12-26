@@ -33,6 +33,15 @@ export const SET = Object.freeze({
 });
 
 export const STORE_PAGE = 64; // store transfer page size for SET/GET_STORE_PAGE
+// BLE MIDI hosts (Lab Control / BLE stacks) cap a single SysEx message below
+// 256 bytes. Keep each paged reply comfortably under that: parameter rows are
+// up to 54 bytes (name 15 + unit 7 + 6 numeric fields), model rows up to 29,
+// pack rows up to 24, and catalog rows up to ~85. The Box-side handler and
+// editor/index.html use the same page sizes.
+export const PARAMS_PAGE = 3;
+export const MODELS_PAGE = 5;
+export const PACKS_PAGE = 6;
+export const CATALOG_PAGE = 2;
 
 export function encU32(v) {
   v = v >>> 0;
@@ -199,16 +208,19 @@ export class Rbox95Client {
   async getFxParams(idx) {
     const rows = [];
     for (let start = 0; ; ) {
-      const w = new Writer(); w.u32(idx); w.u32(start); w.u32(6);
+      const w = new Writer(); w.u32(idx); w.u32(start); w.u32(PARAMS_PAGE);
       const r = await this.call(CMD.GET_FX_PARAMS, w.bytes());
       r.u8(); const st = r.u32(); const total = r.u32();
       if (st !== start) throw new Error("parameter page mismatch");
+      let got = 0;
       while (r.at < r.b.length) {
         rows.push({ name: r.str(), unit: r.str(), min: r.f32(), max: r.f32(), def: r.f32(),
           step: r.f32(), flags: r.u32(), value: r.f32() });
+        got++;
       }
-      start += 6;
+      start += got;
       if (start >= total) return rows;
+      if (!got) throw new Error("short parameter page from the Box");
     }
   }
   async setParam(idx, pidx, value) {
@@ -226,13 +238,15 @@ export class Rbox95Client {
   async getModels(bank) {
     const rows = [];
     for (let start = 0; ; ) {
-      const w = new Writer(); w.u32(bank); w.u32(start); w.u32(12);
+      const w = new Writer(); w.u32(bank); w.u32(start); w.u32(MODELS_PAGE);
       const r = await this.call(CMD.GET_MODELS, w.bytes());
       r.u32(); const st = r.u32(); const total = r.u32();
       if (st !== start) throw new Error("model page mismatch");
-      while (r.at < r.b.length) rows.push({ name: r.str(), id: r.u32() });
-      start += 12;
+      let got = 0;
+      while (r.at < r.b.length) { rows.push({ name: r.str(), id: r.u32() }); got++; }
+      start += got;
       if (start >= total) return rows;
+      if (!got) throw new Error("short model page from the Box");
     }
   }
   async setVariant(idx, variant) {
@@ -242,13 +256,15 @@ export class Rbox95Client {
   async getPacks() {
     const rows = [];
     for (let start = 0; ; ) {
-      const w = new Writer(); w.u32(start); w.u32(16);
+      const w = new Writer(); w.u32(start); w.u32(PACKS_PAGE);
       const r = await this.call(CMD.GET_PACKS, w.bytes());
       const st = r.u32(); const total = r.u32();
       if (st !== start) throw new Error("pack page mismatch");
-      while (r.at < r.b.length) rows.push({ state: r.u8(), label: r.str() });
-      start += 16;
+      let got = 0;
+      while (r.at < r.b.length) { rows.push({ state: r.u8(), label: r.str() }); got++; }
+      start += got;
       if (start >= total) return rows;
+      if (!got) throw new Error("short pack page from the Box");
     }
   }
   async addPack(packPos, pos) {
@@ -339,7 +355,7 @@ export class Rbox95Client {
     const rows = [];
     let total0 = -1;
     for (let start = 0; ; ) {
-      const w = new Writer(); w.u32(start); w.u32(4);
+      const w = new Writer(); w.u32(start); w.u32(CATALOG_PAGE);
       const r = await this.call(CMD.GET_USER_CATALOG, w.bytes());
       const st = r.u32(), total = r.u32();
       if (st !== start) throw new Error("catalog page mismatch");

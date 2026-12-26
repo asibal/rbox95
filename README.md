@@ -224,6 +224,14 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.121
+
+- Bluetooth MIDI control (Lab Control app and BLE hosts) now works reliably: status
+  replies stay within the BLE message limit (parameters, models, packs and saved IDs
+  are paged in smaller pages, and long effect names are shortened only when a full
+  8-effect chain would exceed the limit), so the Box no longer goes silent while the
+  editor or mobile controller is loading models/parameters.
+
 ### 0.2.120
 
 - The bundled Micro effects' knobs now move consistently: percent controls in 1 %

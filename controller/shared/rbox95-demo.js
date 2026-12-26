@@ -180,7 +180,7 @@ export class DemoBox {
     try {
       switch (cmd) {
         case CMD.HELLO:
-          w.u32(1); w.str("org.tonio.rbox95"); w.str("0.2.120-demo"); w.str("RBOX95");
+          w.u32(1); w.str("org.tonio.rbox95"); w.str("0.2.121-demo"); w.str("RBOX95");
           return this.reply(cmd, seq, ST.OK, w);
         case CMD.GET_CHAIN:
           w.u8(this.fx.length); w.u8(this.bypass ? 1 : 0); w.u8(this.slot);

@@ -16,7 +16,10 @@ one the web editor uses). The implementation lives in `shared/`:
   effects and the action layer.
 
 Keep the protocol module in sync with the Box-side protocol when it changes
-(see `DEVELOPING.md`, *Web editor protocol*).
+(see `DEVELOPING.md`, *Web editor protocol*). BLE MIDI hosts cap one SysEx
+message below 256 bytes, so the client requests small pages (3 parameters, 5
+models, 6 packs, 2 saved IDs per reply) and advances by the rows it actually
+received.
 
 `shared/device.js` provides the MIDI transport (Web MIDI, or the companion
 host's native MIDI) and verifies the target App identity/version before any App
