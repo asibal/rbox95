@@ -47,7 +47,7 @@ RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots
 - Install a new RPK effect to your device using the Livtra Creator Lab website.
 - After installing, download the package file (RPK file).
 - Restart the device (Settings > Restart Device)
-- Go to [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) > Device Manager > Connect > Save an Effect ID > select the installed effect, upload the effect RPK file, click Save.
+- Go to [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) > Device Manager > Save an Effect ID > select the installed effect, upload the effect RPK file, click Save.
 - You can now add the new effect to your chain.
 
 ## Midi CC (Bluetooth & USB)
