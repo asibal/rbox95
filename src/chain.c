@@ -2697,8 +2697,8 @@ static const char *pack_value_label(const pack_item_t *it)
     if (it->is_factory) {
         return it->state == PACK_PRESENT ? "IN CHAIN" : "FACTORY";
     }
-    return it->state == PACK_OK ? "PACK" :
-           it->state == PACK_INVALID ? "INVALID PACK" : "ID ?";
+    return it->state == PACK_OK ? "RPK" :
+           it->state == PACK_INVALID ? "INVALID RPK" : "ID ?";
 }
 
 /* ---- ADD page ------------------------------------------------------------------ */
@@ -6199,8 +6199,9 @@ static void wx_handle(const resona_app_event *ev)
 }
 
 /* ---- MIDI control (SCENES-SPEC.md §3.10) ----------------------------------------
- * CC20 preset up, CC21 preset down, CC22 next present scene, CC23 previous
- * present scene, CC24 select scene by value (0=S1, 1=S2, ...); Program
+ * CC20 preset down, CC21 preset up, CC22 previous present scene (scene down),
+ * CC23 next present scene (scene up), CC24 select scene by value
+ * (0=S1, 1=S2, ...); Program
  * Change selects a preset slot directly (value 0 = slot 1). Any value
  * triggers. Reception follows Settings > MIDI CHANNEL (0 = OMNI). */
 /* Cached MIDI channel: refreshed at init and on the 500 ms TIMER_POLL
@@ -6279,19 +6280,19 @@ static void midi_control_handle(const resona_app_event *ev)
     if (kind == 0xB0U && len == 3U) {
         switch (d[1]) {
         case 20U:
-            step_preset(1);
-            g_dirty = true;
-            break;
-        case 21U:
             step_preset(-1);
             g_dirty = true;
             break;
+        case 21U:
+            step_preset(1);
+            g_dirty = true;
+            break;
         case 22U:
-            scene_advance_dir(1);
+            scene_advance_dir(-1);
             g_dirty = true;
             break;
         case 23U:
-            scene_advance_dir(-1);
+            scene_advance_dir(1);
             g_dirty = true;
             break;
         case 24U: {

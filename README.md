@@ -1,6 +1,6 @@
 # RBOX95
 
-RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK, factory effects, bundled effects: NAM, cab, compressor, EQ, modulations, delay, reverb. Main features: gapless scenes, web editor, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
+RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. Supports RPK, factory effects, bundled effects: NAM, cab, compressor, EQ, modulations, delay, reverb. Main features: gapless scenes, web editor, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
 
 ## Main Features
 - [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/)
@@ -51,10 +51,10 @@ RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots
 - You can now add the new effect to your chain.
 
 ## Midi CC (Bluetooth & USB)
-- 20 = Preset up
-- 21 = Preset down
-- 22 = Scene up
-- 23 = Scene down
+- 20 = Preset down
+- 21 = Preset up
+- 22 = Scene down
+- 23 = Scene up
 - 24 = Switch scene based on value (0 = S1, 1 = S2, 2 = S3, 3 = S4, 4 = S5)
 - PC codes = Switch to preset number
 
@@ -66,3 +66,7 @@ This box app does not have a built in tuner. You need to install a tuner effect 
 
 ## CPU/DSP/memory limit
 If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings.
+
+## Manual
+Read the complete manual here:
+[https://github.com/asibal/rbox95/blob/main/manual.md](https://asibal.github.io/rbox95/editor/)

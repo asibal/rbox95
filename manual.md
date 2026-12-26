@@ -26,10 +26,10 @@ whatever custom MIDI control is mapped to CC 127, alternating values 127 and 0 o
 trigger (starting with 127), without sending an actual MIDI message. Switching scenes discards unsaved changes (yellow dot) — press **SAVE**
 before switching to store your tweaks in the scene you're leaving; scenes are stored with
 the preset and saved with **SAVE**.
-Over MIDI (honouring the **MIDI CHANNEL** setting, 0 = OMNI): **CC20**/**CC21** step the preset
-up/down, **CC22**/**CC23** step to the next/previous scene, **CC24** with value 0–4 selects
-S1–S5 directly, and **Program Change** 0–11 jumps straight to preset slots 1–12 — all with any
-value triggering.
+Over MIDI (honouring the **MIDI CHANNEL** setting, 0 = OMNI): **CC20** = preset down,
+**CC21** = preset up, **CC22** = scene down, **CC23** = scene up, **CC24** with value
+0–4 selects S1–S5 directly, and **Program Change** 0–11 jumps straight to preset slots
+1–12 — all with any value triggering.
 Custom MIDI controls (Web Editor → Device Manager → **Custom Midi Control**) map a free MIDI CC
 (0–127; CC20–24 stay reserved) to one parameter of an effect in the current chain, up to 20
 entries. Each entry picks a target effect and parameter, a translation mode, and a preset
@@ -179,6 +179,16 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.150
+
+- ADD EFFECT / SOLO EFFECT list: installed effects now show **RPK** instead of
+  **PACK** (and **INVALID RPK** instead of **INVALID PACK**).
+
+### 0.2.149
+
+- Built-in MIDI CC changed: **CC20** = preset down, **CC21** = preset up,
+  **CC22** = scene down, **CC23** = scene up (CC24 still selects scenes directly).
 
 ### 0.2.148
 
