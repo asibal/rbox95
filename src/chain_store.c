@@ -1432,14 +1432,16 @@ static bool midi_entry_valid(const cs_midi_map_entry_t *e)
     uint32_t pl = strn_len(e->param_name, sizeof(e->param_name));
 
     if (e->cc >= 128U || e->mode > 1U || e->preset > CS_MAX_SLOTS ||
-        e->param_index >= CG_MAX_PARAMS || ll == 0U ||
+        (e->param_index != CS_MIDI_MAP_PARAM_TOGGLE &&
+         e->param_index >= CG_MAX_PARAMS) || ll == 0U ||
         ll >= sizeof(e->effect_label) || pl == 0U ||
         pl >= sizeof(e->param_name) || !printable_str(e->effect_label, ll) ||
         !printable_str(e->param_name, pl)) {
         return false;
     }
     if (e->kind == FX_KIND_FACTORY) {
-        return e->engine >= 1U && e->engine <= 5U && e->mode == 0U;
+        return e->engine >= 1U && e->engine <= 5U &&
+               (e->mode == 0U || e->param_index == CS_MIDI_MAP_PARAM_TOGGLE);
     }
     if (e->kind == FX_KIND_PACK) {
         return e->engine == 0U;
