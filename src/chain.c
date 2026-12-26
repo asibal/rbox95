@@ -991,7 +991,8 @@ static void store_save_settings(void)
     st.map_valid = (uint8_t)(g_enc2_map_valid != 0);
     st.map_kind = g_enc2_map_kind;
     st.map_row = g_enc2_map_row;
-    st.usb_mode = (uint8_t)((g_usb_split ? 0U : 1U) | (g_mute_wet ? 2U : 0U));
+    /* Mute mode is session-only (not persisted): bit1 is always written 0. */
+    st.usb_mode = (uint8_t)(g_usb_split ? 0U : 1U);
     st.solo_active = g_solo_cfg_active ? 1U : 0U;
     st.solo_entry = g_solo_cfg_entry;
     st.solo_has_snapshot = g_solo_cfg_has_snapshot ? 1U : 0U;
@@ -1016,7 +1017,9 @@ static void store_load_settings(void)
     g_solo_cfg_entry = 0U;
     g_solo_cfg_has_snapshot = false;
     /* Default (also every pre-toggle record, whose byte reads 0): split,
-     * wet audible. Bit0 of the stored byte selects stereo, bit1 mutes wet. */
+     * wet audible. Bit0 of the stored byte selects stereo. Bit1 (legacy
+     * mute-wet flag) is intentionally ignored: MUTE MODE is session-only
+     * and always starts OFF after a reboot. */
     g_usb_split = true;
     cg_set_usb_stereo(false);
     g_mute_wet = false;
@@ -1026,8 +1029,6 @@ static void store_load_settings(void)
     }
     g_usb_split = (st.usb_mode & 1U) == 0U;
     cg_set_usb_stereo(!g_usb_split);
-    g_mute_wet = (st.usb_mode & 2U) != 0U;
-    cg_set_mute_wet(g_mute_wet);
     for (int i = 0; i < GESTURE_COUNT; ++i) {
         if (st.actions[i] < ACTION_COUNT) {
             g_gesture_actions[i] = st.actions[i];
@@ -3768,9 +3769,8 @@ static void edit_setting(int delta)
                 cg_set_mute_wet(!mute);
                 (void)cg_rebuild(g_bypass != 0);
                 show_toast("MUTE MODE FAILED");
-            } else {
-                store_save_settings();
             }
+            /* No store_save_settings(): MUTE MODE is session-only. */
         }
         break;
     }

@@ -124,7 +124,8 @@ no peer identity, and typical BLE MIDI devices do not answer identity inquiries)
   channel 1) and audio returning from the DAW over USB is still heard at the output — so you
   hear only your DAW/VST processing, and can test and monitor plugins from the DAW through
   the box. With USB OUT = WET ONLY, muting wet also removes the guitar from the capture (the
-  capture is then the USB/Bluetooth monitoring mix only).
+  capture is then the USB/Bluetooth monitoring mix only). MUTE MODE is not saved: it always
+  starts **OFF** again after the box restarts.
 
 ## Controls
 
@@ -154,6 +155,11 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.131
+
+- Settings: MUTE MODE is no longer persisted — it resets to OFF when the box restarts.
+  Existing saved settings remain valid; no data is cleared.
 
 ### 0.2.129
 

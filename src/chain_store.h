@@ -56,7 +56,8 @@ typedef struct cs_settings {
     uint8_t map_row;
     uint8_t usb_mode; /* bit0: 1 = USB capture stereo wet, 0 = wet/dry split
                        * (the default; also every pre-toggle record's value);
-                       * bit1: 1 = mute wet at the device output */
+                       * bit1: legacy mute-wet flag, no longer persisted
+                       * (ignored on load, written 0; MUTE MODE always boots OFF) */
     uint8_t solo_active; /* 1: boot into reboot-solo (Settings > SOLO EFFECT) */
     uint32_t solo_entry; /* RESONA_ENTRY(PACK, pool) of the solo effect */
     uint8_t solo_has_snapshot; /* 1: a chain snapshot is stored for restore */
