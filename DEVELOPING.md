@@ -25,8 +25,8 @@ milestone status: `PROGRESS.md`.
 - `src/renderer.c` / `.h` — pixel UI (320×172 RGB565), pedal art in
   `src/generated/box_ui_pedal_assets.inc`. Header has a fourth item, SAVE (`BOX_UI_MAIN_SAVE`);
   the last tile is the dashed `+` ADD tile (`BOX_UI_MAX_EFFECTS` 9 = 8 pedals + ADD).
-- `editor/index.html` — the single-page web editor (plain HTML/JS, Web MIDI over USB,
-  `?demo=1` runs a simulated box in-page). It speaks the app-owned SysEx
+- `editor/index.html` — the single-page web editor (plain HTML/JS, Web MIDI over USB or Web
+  Bluetooth BLE-MIDI, `?demo=1` runs a simulated box in-page). It speaks the app-owned SysEx
   protocol below; edit the two sides together. Device Settings and Global EQ are currently not
   supported in the web editor (commands `11`–`13` remain in the firmware protocol but are unused
   by the editor UI) — those stay on the Box's Settings page. The editor is an installable

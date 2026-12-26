@@ -62,9 +62,12 @@ value triggering.
   **NONE** in Settings (assign it an action there to go back to acting on release).
 - **Web editor**: (EXPERIMENTAL) the project includes `editor/index.html`, a single-page browser editor for
   everything above. Plug the Box in over USB-C, open the page in Chrome or Edge (browsers only
-  allow MIDI on secure pages, so serve the folder with any static server such as
+  allow MIDI/Bluetooth on secure pages, so serve the folder with any static server such as
   `python3 -m http.server`, or open it over https), press **Connect**, and every effect's
-  parameters, on/off, model and order, and the twelve preset slots are on one page. Changes are
+  parameters, on/off, model and order, and the twelve preset slots are on one page. Choose
+  **Bluetooth LE** under **Connection** instead of **USB MIDI** to connect wirelessly (make sure
+  Bluetooth is enabled on the Box in Settings and pick its MIDI device, not its Audio device; on
+  a phone use Chrome on Android over HTTPS). Changes are
   live as you move them; use a slot's **Save** to store them. The **Rename** button next to the
   preset dropdown renames the selected preset on the Box (web only, up to 5 characters), and
   **Save As** asks for a preset number and stores the playing chain in that slot. Device Settings and Global EQ are
@@ -155,6 +158,13 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.133
+
+- Web editor: Bluetooth LE connection support is back: choose **Bluetooth LE** under
+  **Connection** (defaulted on phones) to connect over Web Bluetooth, with BLE-safe reply
+  paging so model, parameter, pack and saved-ID lists stay within the BLE MIDI message limit.
+  USB MIDI behaviour is unchanged.
 
 ### 0.2.132
 

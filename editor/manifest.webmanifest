@@ -1,7 +1,7 @@
 {
   "name": "RBOX95 Editor",
   "short_name": "RBOX95 Editor",
-  "description": "Browser editor for the RBOX95 effects chain on the Resona Box: effects, parameters, models, presets and scenes over USB MIDI.",
+  "description": "Browser editor for the RBOX95 effects chain on the Resona Box: effects, parameters, models, presets and scenes over USB MIDI or Bluetooth LE.",
   "id": "https://asibal.github.io/rbox95/editor/",
   "start_url": "https://asibal.github.io/rbox95/editor/",
   "scope": "https://asibal.github.io/rbox95/editor/",
