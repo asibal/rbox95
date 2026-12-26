@@ -2253,10 +2253,9 @@ static void fallback_pack_id(pack_item_t *it)
      * names, so resolve through a compiled catalog of the supported pack IDs
      * (Micro Gain, Micro EQ, Micro Delay, Micro Reverb, Micro Chorus,
      * Micro Flanger and Micro Tremolo from the App-owned algorithms/micro-*
-     * projects, the remaining SDK block packs from the sdk_* projects, and
-     * supported community packs), then accept a raw entry name that is itself
-     * a reverse-DNS ID. Anything else stays ID ? until the firmware provides
-     * entry_pack_id(). */
+     * projects and supported community packs), then accept a raw entry name
+     * that is itself a reverse-DNS ID. Anything else stays ID ? until the
+     * firmware provides entry_pack_id(). */
     static const struct {
         const char *name;
         const char *id;
@@ -2278,32 +2277,38 @@ static void fallback_pack_id(pack_item_t *it)
         {"toire-tuneboost", "com.livtra.toire-tuneboost"},
         {"vibe lx", "org.vard.vibe-lx"},
         {"vibe mini", "org.vard.vibe-mini"},
-        {"sdk_allpass", "org.example.sdk-allpass"},
+        {"multiverb", "org.vard.multiverb"},
+        {"itg bombdrop dsp", "org.itg.bombdrop-dsp"},
+        {"error", "org.example.error"},
+        {"capture amp gain", "com.captureampgain.resona"},
+        {"capture tone eq", "org.example.capture-tone-eq"},
+        {"microtubes x ultra", "org.example.darkglass"},
+        {"psychedelic bass", "org.example.my-effect"},
+        {"sitar", "com.gr55.sitar"},
+        {"grand organ", "org.example.grand-organ"},
+        {"guitar synth", "org.local.guitar-synth"},
+        {"rockman", "org.example.rockman"},
+        {"my effect", "org.example.my-effect"},
+        {"cali76", "org.example.cali76"},
+        {"bass eq（para）", "org.example.bass-eq-para"},
+        {"reflections", "org.example.reflections"},
+        {"bass eq(normal)", "org.example.bass-eq-normal"},
+        {"bass eq(heavy)", "org.example.bass-eq-heavy"},
+        {"proeq4", "org.example.proeq4"},
+        {"bass comp", "org.example.bass-comp"},
+        {"bass micro synth", "org.example.bass-micro-synth"},
+        {"x bass drive", "org.example.x-bass-drive"},
+        {"vowel choir", "org.resona.sound.vowel-choir"},
+        {"tuned ring", "org.resona.sound.tuned-ring"},
+        {"spiral echo", "org.resona.sound.spiral-echo"},
+        {"shard echo", "org.resona.sound.shard-echo"},
+        {"grain cloud", "org.resona.sound.grain-cloud"},
+        {"dust memory", "org.resona.sound.dust-memory"},
+        {"bounce echo", "org.resona.sound.bounce-echo"},
+        {"glitch grid", "org.resona.sound.glitch-grid"},
         {"micro chorus", "org.tonio.rbox95.fx.chorus"}, /* detuned copies in algorithms/micro-chorus */
-        {"sdk_clip", "org.example.sdk-clip"},
-        {"sdk_comb", "org.example.sdk-comb"},
-        {"sdk_compressor", "org.example.sdk-compressor"},
-        {"sdk_crush", "org.example.sdk-crush"},
-        {"sdk_delay", "org.example.sdk-delay"},
-        {"sdk_delayline", "org.example.sdk-delayline"},
-        {"sdk_drive", "org.example.sdk-drive"},
-        {"sdk_eq", "org.example.sdk-eq"},
-        {"sdk_filter", "org.example.sdk-filter"},
         {"micro flanger", "org.tonio.rbox95.fx.flanger"}, /* swept comb in algorithms/micro-flanger */
-        {"sdk_fold", "org.example.sdk-fold"},
-        {"sdk_gain", "org.example.sdk-gain"},
-        {"sdk_gate", "org.example.sdk-gate"},
-        {"sdk_mixer", "org.example.sdk-mixer"},
-        {"sdk_multiply", "org.example.sdk-multiply"},
-        {"sdk_onepole", "org.example.sdk-onepole"},
-        {"sdk_phase", "org.example.sdk-phase"},
-        {"sdk_phaser", "org.example.sdk-phaser"},
-        {"sdk_polezero", "org.example.sdk-polezero"},
-        {"sdk_rectify", "org.example.sdk-rectify"},
-        {"sdk_reverb", "org.example.sdk-reverb"},
-        {"sdk_room", "org.example.sdk-room"},
         {"micro tremolo", "org.tonio.rbox95.fx.tremolo"}, /* level LFO in algorithms/micro-tremolo */
-        {"sdk_unitdelay", "org.example.sdk-unitdelay"},
     };
     char cand[sizeof(it->raw)];
     size_t len;
