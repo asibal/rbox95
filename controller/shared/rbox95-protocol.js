@@ -17,7 +17,7 @@ export const CMD = Object.freeze({
   GET_USER_CATALOG: 0x14, ADD_USER_CATALOG: 0x15, DEL_USER_CATALOG: 0x16,
   GET_STORE_PAGE: 0x17, SET_STORE_PAGE: 0x18, RELOAD_STORE: 0x19,
   SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c, RENAME_PRESET: 0x1d,
-  GET_CPU: 0x1e,
+  GET_CPU: 0x1e, GET_MIDI_MAP: 0x1f, ADD_MIDI_MAP: 0x20, DEL_MIDI_MAP: 0x21,
 });
 
 export const ST = Object.freeze({
@@ -42,6 +42,7 @@ export const PARAMS_PAGE = 3;
 export const MODELS_PAGE = 5;
 export const PACKS_PAGE = 6;
 export const CATALOG_PAGE = 2;
+export const MIDI_MAP_PAGE = 4;
 
 export function encU32(v) {
   v = v >>> 0;
@@ -375,6 +376,36 @@ export class Rbox95Client {
   async delCatalog(idx) {
     const w = new Writer(); w.u32(idx);
     return (await this.call(CMD.DEL_USER_CATALOG, w.bytes())).u8();
+  }
+  async getCustomMidi() {
+    const rows = [];
+    let total0 = -1;
+    for (let start = 0; ; ) {
+      const w = new Writer(); w.u32(start); w.u32(MIDI_MAP_PAGE);
+      const r = await this.call(CMD.GET_MIDI_MAP, w.bytes());
+      const st = r.u32(), total = r.u32();
+      if (st !== start) throw new Error("custom MIDI page mismatch");
+      if (total0 < 0) total0 = total;
+      else if (total !== total0) throw new Error("custom MIDI list changed while reading");
+      let got = 0;
+      while (r.at < r.b.length) {
+        rows.push({ cc: r.u8(), mode: r.u8(), preset: r.u8(), paramIndex: r.u8(),
+          kind: r.u8(), engine: r.u8(), effectLabel: r.str(), paramName: r.str() });
+        got++;
+      }
+      start += got;
+      if (start >= total0) return rows;
+      if (!got) throw new Error("short custom MIDI page from the box");
+    }
+  }
+  async addCustomMidi(cc, mode, preset, fxIdx, paramIdx) {
+    const w = new Writer();
+    w.u32(cc); w.u32(mode); w.u32(preset); w.u32(fxIdx); w.u32(paramIdx);
+    return (await this.call(CMD.ADD_MIDI_MAP, w.bytes())).u8();
+  }
+  async delCustomMidi(idx) {
+    const w = new Writer(); w.u32(idx);
+    return (await this.call(CMD.DEL_MIDI_MAP, w.bytes())).u8();
   }
   async getStorePage(off, count) {
     const w = new Writer(); w.u32(off); w.u32(count);

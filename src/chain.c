@@ -123,6 +123,10 @@ static bool g_pack_create_unsupported;
  * taught to the box from the web editor; checked before the compiled catalog. */
 static cs_catalog_entry_t g_user_catalog[CS_USER_CATALOG_MAX];
 static uint8_t g_user_catalog_count;
+/* User-supplied custom MIDI CC bindings (persisted in app_store, max
+ * CS_MIDI_MAP_MAX), configured from the web editor's Device Manager. */
+static cs_midi_map_entry_t g_custom_midi[CS_MIDI_MAP_MAX];
+static uint8_t g_custom_midi_count;
 
 /* view state */
 static box_view_t g_view;
@@ -2362,6 +2366,210 @@ static void load_user_catalog(void)
     int n = cs_load_user_catalog(g_user_catalog, (int)CS_USER_CATALOG_MAX);
 
     g_user_catalog_count = n > 0 ? (uint8_t)n : 0U;
+}
+
+/* ---- custom MIDI controls ------------------------------------------------------ */
+
+static uint32_t midi_effect_hash(const char *s)
+{
+    uint32_t h = 2166136261U;
+
+    if (!s) {
+        return 0U;
+    }
+    while (*s) {
+        h ^= (uint8_t)*s++;
+        h *= 16777619U;
+    }
+    return h;
+}
+
+static void load_custom_midi(void)
+{
+    int n = cs_load_midi_map(g_custom_midi, (int)CS_MIDI_MAP_MAX);
+
+    if (n < 0) {
+        n = 0;
+    }
+    if (n > (int)CS_MIDI_MAP_MAX) {
+        n = (int)CS_MIDI_MAP_MAX;
+    }
+    g_custom_midi_count = (uint8_t)n;
+}
+
+static void copy_printable(char *dst, uint32_t cap, const char *src)
+{
+    uint32_t n = 0U;
+
+    if (!dst || cap == 0U) {
+        return;
+    }
+    while (src && src[n] && n + 1U < cap) {
+        uint8_t c = (uint8_t)src[n];
+
+        dst[n] = (c >= 0x20U && c < 0x7FU) ? (char)c : ' ';
+        ++n;
+    }
+    dst[n] = '\0';
+}
+
+/* Apply the first matching custom control for a CC (list order wins). Matching
+ * requires the active preset (0 = all), then finds the first chain instance of
+ * the target effect type and parameter. Returns true when a value was applied. */
+static bool custom_midi_apply_cc(uint8_t cc, uint8_t midi_value)
+{
+    for (uint8_t i = 0U; i < g_custom_midi_count; ++i) {
+        const cs_midi_map_entry_t *m = &g_custom_midi[i];
+        uint8_t preset_no = (uint8_t)(g_preset_slot + 1);
+
+        if (m->cc != cc) {
+            continue;
+        }
+        if (m->preset != 0U && m->preset != preset_no) {
+            continue;
+        }
+        for (uint8_t e = 0U; e < g_fx_count; ++e) {
+            fx_t *x = &g_fx[e];
+            uint32_t pidx = 0U;
+            resona_effect_param q;
+            float value;
+            bool found = false;
+
+            if (x->handle == 0U) {
+                continue;
+            }
+            if (m->kind == FX_KIND_FACTORY) {
+                if (x->kind != FX_KIND_FACTORY || x->engine != m->engine) {
+                    continue;
+                }
+            } else {
+                if (x->kind != FX_KIND_PACK ||
+                    midi_effect_hash(x->pack_id) != m->effect_hash) {
+                    continue;
+                }
+            }
+            if (m->param_index < x->param_count &&
+                cg_param_info(x, m->param_index, &q) == RESONA_OK &&
+                same_name(q.name, m->param_name)) {
+                pidx = m->param_index;
+                found = true;
+            } else {
+                for (uint32_t p = 0U; p < x->param_count && p < CG_MAX_PARAMS; ++p) {
+                    if (cg_param_info(x, p, &q) == RESONA_OK &&
+                        same_name(q.name, m->param_name)) {
+                        pidx = p;
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (!found && m->param_index < x->param_count &&
+                cg_param_info(x, m->param_index, &q) == RESONA_OK) {
+                pidx = m->param_index;
+                found = true;
+            }
+            if (!found) {
+                break;
+            }
+            if (m->mode == 1U) {
+                value = (float)midi_value;
+            } else {
+                float t = (float)midi_value / 127.0f;
+
+                if ((q.flags & RESONA_PARAM_LOG) && q.min > 0.0f) {
+                    value = resona_expf(resona_logf(q.min) +
+                                        t * (resona_logf(q.max) - resona_logf(q.min)));
+                } else {
+                    value = q.min + t * (q.max - q.min);
+                }
+            }
+            if (cg_param_set_value(x, pidx, value) == RESONA_OK) {
+                g_preset_dirty = true;
+                g_dirty = true;
+                return true;
+            }
+            return false;
+        }
+    }
+    return false;
+}
+
+static int apply_custom_midi(const cs_midi_map_entry_t *next, int next_count)
+{
+    int rc = cs_save_midi_map(next, next_count);
+
+    if (rc == RESONA_OK) {
+        memcpy(g_custom_midi, next, sizeof(g_custom_midi));
+        g_custom_midi_count = (uint8_t)next_count;
+        g_dirty = true;
+    }
+    return rc;
+}
+
+static int custom_midi_add(uint32_t cc, uint32_t mode, uint32_t preset,
+                           uint32_t fx_idx, uint32_t param_idx)
+{
+    cs_midi_map_entry_t next[CS_MIDI_MAP_MAX];
+    cs_midi_map_entry_t *m;
+    fx_t *x;
+    resona_effect_param q;
+    int rc;
+
+    if (cc >= 128U || (cc >= 20U && cc <= 24U) || mode > 1U ||
+        preset > (uint32_t)CS_MAX_SLOTS || fx_idx >= g_fx_count ||
+        param_idx >= CG_MAX_PARAMS) {
+        return RESONA_ERR_ARG;
+    }
+    x = &g_fx[fx_idx];
+    if (x->handle == 0U || param_idx >= x->param_count ||
+        cg_param_info(x, param_idx, &q) != RESONA_OK || g_custom_midi_count >= CS_MIDI_MAP_MAX) {
+        return g_custom_midi_count >= CS_MIDI_MAP_MAX ? RESONA_ERR_FULL : RESONA_ERR_ARG;
+    }
+    if (x->kind == FX_KIND_FACTORY) {
+        if (mode != 0U || x->engine < 1U || x->engine > 5U) {
+            return RESONA_ERR_ARG; /* factory params are normalized only */
+        }
+    } else if (x->kind == FX_KIND_PACK) {
+        if (mode == 1U && !(q.min >= 0.0f && q.max <= 127.0f)) {
+            return RESONA_ERR_ARG; /* Direct only when the real range fits 0..127 */
+        }
+    } else {
+        return RESONA_ERR_ARG;
+    }
+    memcpy(next, g_custom_midi, sizeof(next));
+    m = &next[g_custom_midi_count];
+    memset(m, 0, sizeof(*m));
+    m->cc = (uint8_t)cc;
+    m->mode = (uint8_t)mode;
+    m->preset = (uint8_t)preset;
+    m->param_index = (uint8_t)param_idx;
+    m->kind = x->kind;
+    m->engine = x->kind == FX_KIND_FACTORY ? x->engine : 0U;
+    m->effect_hash = x->kind == FX_KIND_PACK ? midi_effect_hash(x->pack_id) : 0U;
+    copy_printable(m->effect_label, sizeof(m->effect_label), effect_title(fx_idx));
+    copy_printable(m->param_name, sizeof(m->param_name), q.name);
+    if (!m->effect_label[0] || !m->param_name[0]) {
+        return RESONA_ERR_ARG;
+    }
+    rc = apply_custom_midi(next, (int)g_custom_midi_count + 1);
+    return rc;
+}
+
+static int custom_midi_del(uint32_t idx)
+{
+    cs_midi_map_entry_t next[CS_MIDI_MAP_MAX];
+    int nc = 0;
+
+    if (idx >= g_custom_midi_count) {
+        return RESONA_ERR_ARG;
+    }
+    memset(next, 0, sizeof(next));
+    for (uint32_t i = 0U; i < g_custom_midi_count; ++i) {
+        if (i != idx) {
+            next[nc++] = g_custom_midi[i];
+        }
+    }
+    return apply_custom_midi(next, nc);
 }
 
 /* One enumeration pass over the platform entry list filling both the model
@@ -4664,6 +4872,7 @@ static int app_init(void *state, const resona_platform *platform)
         return -1;
     }
     cg_init(P);
+    cs_register_extension(CS_MIDI_MAP_MAGIC);
     cs_init(P);
     store_load_settings();
     /* Stepped store writes run from this timer (started before the solo
@@ -4676,6 +4885,7 @@ static int app_init(void *state, const resona_platform *platform)
         return 0;
     }
     load_user_catalog(); /* before scan_entries: pack-ID fallbacks read it */
+    load_custom_midi();
     scan_entries();
     scan_slots();
     active = g_preset_slot;
@@ -4793,6 +5003,9 @@ static int app_init(void *state, const resona_platform *platform)
 #define WX_CMD_DELETE_SCENE 0x1CU
 #define WX_CMD_RENAME_PRESET 0x1DU
 #define WX_CMD_GET_CPU 0x1EU /* last recorded CPU % (i32, -1 = none) + cpu_max flag (u8) */
+#define WX_CMD_GET_MIDI_MAP 0x1FU
+#define WX_CMD_ADD_MIDI_MAP 0x20U
+#define WX_CMD_DEL_MIDI_MAP 0x21U
 
 #define WX_ST_OK 0U
 #define WX_ST_ARG 1U
@@ -5776,6 +5989,74 @@ static void wx_handle(const resona_app_event *ev)
         wx_put_u8(&out, g_user_catalog_count);
         break;
     }
+    case WX_CMD_GET_MIDI_MAP: {
+        uint32_t start = wx_get_u32(&r);
+        uint32_t count = wx_get_u32(&r);
+        uint32_t total = g_custom_midi_count;
+        uint32_t end;
+
+        if (!r.ok) {
+            status = WX_ST_ARG;
+            break;
+        }
+        if (count > 4U) {
+            count = 4U;
+        }
+        end = start + count;
+        if (end > total) {
+            end = total;
+        }
+        wx_put_u32(&out, start);
+        wx_put_u32(&out, total);
+        for (uint32_t i = start; i < end; ++i) {
+            const cs_midi_map_entry_t *m = &g_custom_midi[i];
+
+            wx_put_u8(&out, m->cc);
+            wx_put_u8(&out, m->mode);
+            wx_put_u8(&out, m->preset);
+            wx_put_u8(&out, m->param_index);
+            wx_put_u8(&out, m->kind);
+            wx_put_u8(&out, m->engine);
+            wx_put_str(&out, m->effect_label, sizeof(m->effect_label));
+            wx_put_str(&out, m->param_name, sizeof(m->param_name));
+            if (out.overflow) {
+                break;
+            }
+        }
+        break;
+    }
+    case WX_CMD_ADD_MIDI_MAP: {
+        uint32_t cc = wx_get_u32(&r);
+        uint32_t mode = wx_get_u32(&r);
+        uint32_t preset = wx_get_u32(&r);
+        uint32_t fx_idx = wx_get_u32(&r);
+        uint32_t param_idx = wx_get_u32(&r);
+        int rc;
+
+        if (!r.ok) {
+            status = WX_ST_ARG;
+            break;
+        }
+        rc = custom_midi_add(cc, mode, preset, fx_idx, param_idx);
+        status = rc == RESONA_OK ? WX_ST_OK :
+                 rc == RESONA_ERR_ARG ? WX_ST_ARG : WX_ST_FAILED;
+        wx_put_u8(&out, g_custom_midi_count);
+        break;
+    }
+    case WX_CMD_DEL_MIDI_MAP: {
+        uint32_t idx = wx_get_u32(&r);
+        int rc;
+
+        if (!r.ok) {
+            status = WX_ST_ARG;
+            break;
+        }
+        rc = custom_midi_del(idx);
+        status = rc == RESONA_OK ? WX_ST_OK :
+                 rc == RESONA_ERR_ARG ? WX_ST_ARG : WX_ST_FAILED;
+        wx_put_u8(&out, g_custom_midi_count);
+        break;
+    }
     case WX_CMD_GET_STORE_PAGE: {
         static uint8_t chunk[160];
         static const char hexd[] = "0123456789abcdef";
@@ -5850,6 +6131,7 @@ static void wx_handle(const resona_app_event *ev)
          * overwriting the imported preset with stale scene state. */
         cs_init(P);
         load_user_catalog();
+        load_custom_midi();
         scan_slots();
         store_load_settings();
         scan_entries();
@@ -5990,6 +6272,9 @@ static void midi_control_handle(const resona_app_event *ev)
         }
         default:
             break;
+        }
+        if (d[1] < 20U || d[1] > 24U) {
+            (void)custom_midi_apply_cc(d[1], d[2]);
         }
     } else if (kind == 0xC0U && len == 2U) {
         uint32_t slot = d[1];
