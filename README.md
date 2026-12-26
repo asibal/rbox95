@@ -39,15 +39,16 @@ RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. 
 - Duplicate Preset: long press save, rotate Encoder 1 to select new location, press Encoder 1
 
 ## Web Editor
-- The [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) can be installed as an app via Chrome Android or Desktop so it can work offline.
+- The [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) can be installed as an offline app (PWA) using Chrome on Android/Mac/Windows/Linux. It connects via USB or Bluetooth Midi.
 - On iOS, use [MIDIWeb Browser](https://midiweb.app/) to load the web editor (Chrome/Safari on iOS currently doesn't support Web Midi)
 - Use the Web Editor > Device Manager to backup/restore your data.
 
 ## Installing new effects (RPK)
-- Install a new RPK effect to your device using the Livtra Creator Lab website.
+- Install a new RPK effect to your device from the Livtra Creator Lab website.
 - After installing, download the package file (RPK file).
 - Restart the device (Settings > Restart Device)
 - Go to [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) > Device Manager > Save an Effect ID > select the installed effect, upload the effect RPK file, click Save.
+- Some effects are already supported by default so you may not need to add the Effect ID.
 - You can now add the new effect to your chain.
 
 ## Midi CC (Bluetooth & USB)
@@ -57,6 +58,7 @@ RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. 
 - 23 = Scene up
 - 24 = Switch scene based on value (0 = S1, 1 = S2, 2 = S3, 3 = S4, 4 = S5)
 - PC codes = Switch to preset number
+- Use Web Editor → Device Manager → **Custom Midi Control** to map any Midi CC to any effect parameter
 
 ## Solo Effects
 You can play solo effects on its own UI by going to Settings > Solo effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95.
