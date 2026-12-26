@@ -92,7 +92,9 @@ backup/restore.
   The Device Manager also has a **Batch Import/Export Effect IDs** button that opens its
   bulk JSON import/export section, and holds **Custom Midi Control** entries (add/delete
   only, up to 20), which map MIDI CCs to effect parameters; see the MIDI paragraph above.
-  **Touch Control Settings** is the last section of the Device Manager.
+  **Touch Control Settings** is the last section of the Device Manager, including the
+  loading emoji character, font size, fade speed, starting opacity, and a button to preview
+  the loading emoji.
   Add `?demo=1` to the page address to preview it against a simulated Box, no hardware needed.
   For effects the box cannot yet identify, the separate page in `web/` (`web/index.html`,
   also hostable via GitHub Pages — see `web/README.md`) reads an effect's ID from its
@@ -177,6 +179,18 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.146
+
+- Web editor Touch Control Settings: added **Loading emoji character** and **Loading emoji
+  fade starting opacity** controls.
+
+### 0.2.145
+
+- Web editor: removing an effect now also shows the Bluetooth loading state. During BLE
+  loading states (and preview) a 🌏 emoji fades in the middle of the screen; Touch Control
+  Settings adds **Loading emoji font size**, **Loading emoji fade speed**, and a **Preview
+  loading emoji** button (click anywhere to dismiss).
 
 ### 0.2.144
 
