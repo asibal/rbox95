@@ -2307,7 +2307,13 @@ if (typeof document !== "undefined") {
       return;
     }
     (async () => {
-      try { await S.client.savePreset(slot, true); await refreshAll(); setStatus("Saved."); }
+      try {
+        await runBleAction(async () => {
+          await S.client.savePreset(slot, true);
+          await refreshAll();
+          setStatus("Saved.");
+        });
+      }
       catch (e) { toast(e.message); }
     })();
   }
@@ -2549,7 +2555,7 @@ if (typeof document !== "undefined") {
       }
       setTouchActive(-1);
       pendingPresetLoadClear = true; /* also clears when reloading the active slot */
-      act2(() => S.client.loadPreset(slot));
+      act2(() => S.client.loadPreset(slot), true);
     } else if (act === "scene") {
       act2(() => S.client.setScene(Number(el.value)));
     } else if (act === "touchcfg") {
@@ -3473,7 +3479,13 @@ if (typeof document !== "undefined") {
     disarmTopSave();
     const sel = document.getElementById("presetSel");
     const slot = sel ? Number(sel.value) : S.presets.slot;
-    try { await S.client.savePreset(slot, true); await refreshAll(); setStatus("Saved."); }
+    try {
+      await runBleAction(async () => {
+        await S.client.savePreset(slot, true);
+        await refreshAll();
+        setStatus("Saved.");
+      });
+    }
     catch (e) { toast(e.message); }
   });
   $("mgrBatchIdsToggle").addEventListener("click", () => {
