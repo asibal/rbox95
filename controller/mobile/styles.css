@@ -185,21 +185,7 @@ input[type="checkbox"] { accent-color: #3000e0; width: 18px; height: 18px; }
   text-transform: uppercase;
   letter-spacing: .05em;
 }
-#managerSection h4 { font-size: .88rem; margin: .9rem 0 .25rem; }
 #managerSection hr { border: none; border-top: 1px solid #555; margin: 1.2em 0; }
-#managerSection textarea {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: .85rem;
-  background: #2b2b2b;
-  color: #e8e8e8;
-  border: 1px solid #555;
-  border-radius: 6px;
-  padding: .5rem;
-  resize: vertical;
-}
 #managerSection input[type="text"] { width: 100%; padding: .5rem; margin: 4px 0; }
 #managerSection input[type="file"] { display: block; max-width: 100%; margin: 4px 0; font-size: .85rem; }
 #mgrPack { margin-top: 4px; }

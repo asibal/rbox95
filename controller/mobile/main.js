@@ -5,7 +5,7 @@
 // only, exactly as in the editor.
 import { DemoBox } from '../shared/rbox95-demo.js';
 import { openDevice } from '../shared/device.js';
-import { FLAG, STORE_PAGE, bytesToHex, hexToBytes } from '../shared/rbox95-protocol.js';
+import { FLAG } from '../shared/rbox95-protocol.js';
 import {
   ENGINE_BANK, Rbox95State, factoryFromNorm, fmtVal, isLog,
   presetDisplayName, snapVal, toPos,
@@ -492,9 +492,9 @@ state.addEventListener('param', e => paintParam(e.detail.idx, e.detail.pidx));
 state.addEventListener('change', render);
 
 /* -------------------------------------------------------- Device Manager */
-/* Saved effect IDs and whole-store backup/restore, ported from the web
- * editor's Manager section (same protocol commands and messages). Shares
- * this controller's connection in state.client. */
+/* Saved effect IDs, ported from the web editor's Manager section (same
+ * protocol commands and messages). Shares this controller's connection in
+ * state.client. */
 let mgrDetectedRpk = null; /* {id, name, version} read from the chosen .rpk file */
 function mgrSetStatus(msg) { setStatus(msg); }
 
@@ -563,10 +563,6 @@ async function refreshManager() {
     saved.textContent = '(not connected)';
     $('mgrAdd').disabled = true;
     $('mgrPack').disabled = true;
-    $('mgrBackup').disabled = true;
-    $('mgrImport').disabled = true;
-    $('mgrExportIds').disabled = true;
-    $('mgrImportIds').disabled = true;
     return;
   }
   try {
@@ -609,61 +605,9 @@ async function refreshManager() {
     if (!cat.length) saved.textContent = '(none yet)';
     $('mgrAdd').disabled = !(any || mgrDetectedRpk);
     $('mgrPack').disabled = !any;
-    $('mgrBackup').disabled = false;
-    $('mgrExportIds').disabled = false;
-    $('mgrImportIds').disabled = false;
-    $('mgrImport').disabled = !$('mgrImportFile').files.length;
   } catch (e) {
     mgrSetStatus('Error: ' + e.message);
   }
-}
-
-/* Exported format: a JSON list of {"name": "...", "id": "..."} objects. The
- * box stores name -> ID pairs and resolves an installed effect by matching
- * the stored name to its display name, so the name travels with the ID.
- * Import also accepts plain ID strings (saved under the ID itself as its
- * name). The whole list is validated before anything is saved; duplicates
- * are skipped. */
-function parseEffectIdsJson(text) {
-  let parsed;
-  try { parsed = JSON.parse(text); }
-  catch { throw new Error('that is not valid JSON'); }
-  if (!Array.isArray(parsed)) throw new Error('expected a JSON list of effect IDs');
-  return parsed.map((entry, i) => {
-    const where = 'entry ' + (i + 1);
-    let name = null, id = null;
-    if (typeof entry === 'string') {
-      id = entry.trim();
-    } else if (entry && typeof entry === 'object' && !Array.isArray(entry) &&
-               typeof entry.id === 'string') {
-      id = entry.id.trim();
-      if (entry.name !== undefined) {
-        if (typeof entry.name !== 'string') throw new Error(where + ' has a name that is not a string');
-        name = entry.name.trim();
-      }
-    } else {
-      throw new Error(where + ' is not an effect ID or a {"name", "id"} object');
-    }
-    if (id.length < 3 || id.length > 60 || !id.includes('.') || id.startsWith('.') ||
-        id.endsWith('.') || id.includes('..') || !/^[A-Za-z0-9._-]+$/.test(id)) {
-      throw new Error(where + " ('" + id + "') is not a valid effect ID");
-    }
-    if (!name) name = id.slice(0, 23);
-    if (!name || name.length > 23 || !/^[\x20-\x7e]+$/.test(name)) {
-      throw new Error(where + ' has a name the box cannot save (23 printable characters max)');
-    }
-    return { name, id };
-  });
-}
-
-function downloadBackup(name, text) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 $('managerBtn').addEventListener('click', () => {
@@ -719,115 +663,6 @@ $('mgrRpkFile').addEventListener('change', async () => {
   } catch (e) {
     $('mgrRpkInfo').textContent = 'Could not read that file: ' + e.message + '.';
   }
-});
-
-$('mgrExportIds').addEventListener('click', async () => {
-  if (!state.connected || !state.client) { mgrSetStatus('Connect to the box first.'); return; }
-  try {
-    const cat = await state.client.getCatalog();
-    $('mgrEffectIdsExportJson').value = JSON.stringify(cat.map(e => ({ name: e.name, id: e.id })), null, 2);
-    mgrSetStatus('Exported ' + cat.length + ' effect ID(s) as JSON. Copy the text and save it to a file.');
-  } catch (e) { mgrSetStatus('Error: ' + e.message); }
-});
-
-$('mgrImportIds').addEventListener('click', async () => {
-  if (!state.connected || !state.client) { mgrSetStatus('Connect to the box first.'); return; }
-  let entries;
-  try { entries = parseEffectIdsJson($('mgrEffectIdsImportJson').value); }
-  catch (e) {
-    const msg = 'Could not import effect IDs: ' + e.message + '. Nothing was imported.';
-    mgrSetStatus('Error: ' + e.message + ' — nothing imported.');
-    alert(msg);
-    return;
-  }
-  if (!entries.length) {
-    const msg = 'Could not import effect IDs: the JSON list is empty. Nothing was imported.';
-    mgrSetStatus('Error: the JSON list is empty — nothing imported.');
-    alert(msg);
-    return;
-  }
-  try {
-    const cat = await state.client.getCatalog();
-    const seenIds = new Set(cat.map(e => e.id.toLowerCase()));
-    const seenNames = new Set(cat.map(e => e.name.toLowerCase()));
-    const fresh = [];
-    let skipped = 0;
-    for (const e of entries) {
-      const idKey = e.id.toLowerCase(), nameKey = e.name.toLowerCase();
-      if (seenIds.has(idKey) || seenNames.has(nameKey)) { skipped++; continue; }
-      seenIds.add(idKey); seenNames.add(nameKey); fresh.push(e);
-    }
-    if (cat.length + fresh.length > 20) {
-      mgrSetStatus('Error: importing ' + fresh.length + " new ID(s) would exceed the box's limit of 20 saved IDs (it already has " + cat.length + ') — nothing imported.');
-      return;
-    }
-    for (const e of fresh) await state.client.addCatalog(e.name, e.id);
-    await state.refresh().catch(() => undefined);
-    await refreshManager();
-    mgrSetStatus(fresh.length
-      ? 'Imported ' + fresh.length + ' effect ID(s).' + (skipped ? ' ' + skipped + ' duplicate(s) skipped.' : '')
-      : 'Nothing new to import — ' + skipped + ' duplicate(s) skipped.');
-  } catch (e) { mgrSetStatus('Error: ' + e.message); }
-});
-
-$('mgrImportFile').addEventListener('change', () => {
-  $('mgrImport').disabled = !state.connected || !$('mgrImportFile').files.length;
-});
-
-$('mgrBackup').addEventListener('click', async () => {
-  if (!state.connected || !state.client) { mgrSetStatus('Connect to the box first.'); return; }
-  try {
-    let hex = '', total = 0, off = 0;
-    while (true) {
-      const p = await state.client.getStorePage(off, STORE_PAGE);
-      if (off === 0) total = p.total;
-      else if (p.total !== total) throw new Error('store size changed during backup');
-      hex += bytesToHex(p.bytes);
-      off += p.bytes.length;
-      mgrSetStatus('Backing up… ' + off + '/' + total);
-      if (off >= total) break;
-      if (!p.bytes.length) throw new Error('short read from the box');
-    }
-    if (hex.length / 2 !== total) throw new Error('backup size mismatch');
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    downloadBackup('rbox95-backup-' + stamp + '.json', JSON.stringify({
-      magic: 'rbox95-backup', version: 1, appId: 'org.tonio.rbox95',
-      size: total, exportedAt: new Date().toISOString(), data: hex,
-    }, null, 1));
-    mgrSetStatus('Backup saved (' + total + ' bytes).');
-  } catch (e) { mgrSetStatus('Error: ' + e.message); }
-});
-
-$('mgrImport').addEventListener('click', async () => {
-  const file = $('mgrImportFile').files[0];
-  if (!file) { mgrSetStatus('Choose a backup file first.'); return; }
-  if (!state.connected || !state.client) { mgrSetStatus('Connect to the box first.'); return; }
-  try {
-    let obj;
-    try { obj = JSON.parse(await file.text()); }
-    catch { throw new Error('that file is not an rbox95 backup (bad JSON)'); }
-    if (!obj || !['rbox95-backup', 'box3-backup'].includes(obj.magic) ||
-        !['org.tonio.rbox95', 'org.example.box3'].includes(obj.appId) ||
-        typeof obj.data !== 'string') {
-      throw new Error('that file is not an rbox95 backup');
-    }
-    const bytes = hexToBytes(obj.data);
-    if (obj.size !== bytes.length) throw new Error('backup size mismatch');
-    const probe = await state.client.getStorePage(0, 1);
-    if (probe.total !== bytes.length)
-      throw new Error('backup is ' + bytes.length + ' bytes but the box store is ' +
-        probe.total + ' bytes — refusing a partial import');
-    if (!confirm('Replace ALL presets, settings and saved effect IDs on the box with this backup?'))
-      { mgrSetStatus('Import cancelled.'); return; }
-    for (let off = 0; off < bytes.length; off += STORE_PAGE) {
-      await state.client.setStorePage(off, bytes.subarray(off, off + STORE_PAGE));
-      mgrSetStatus('Importing… ' + Math.min(off + STORE_PAGE, bytes.length) + '/' + bytes.length);
-    }
-    await state.client.reloadStore();
-    await state.refresh();
-    await refreshManager();
-    mgrSetStatus('Import complete. Load a preset slot to hear it.');
-  } catch (e) { mgrSetStatus('Error: ' + e.message); }
 });
 
 /* ----------------------------------------------------------- connection */
