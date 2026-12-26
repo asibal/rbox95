@@ -61,6 +61,8 @@ These paths are specific to this Mac — quote them in shell commands, as they c
 - Keep the **web editor** (`editor/`) in sync automatically: when a Box-side change affects
   behavior or protocol the editor mirrors (including its `?demo=1` fake), update `editor/`
   in the same change without waiting to be asked.
+- Do not automatically edit the **"Open this page in Chrome or Edge..."** help paragraph in
+  the web editor (`editor/index.html`); the user edits that text manually.
 
 ## The loop
 
