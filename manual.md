@@ -37,9 +37,11 @@ number (0 = all presets, 1–12 = that preset only). The first target-parameter 
 effect is **Toggle Effect**: CC value 0 turns the effect off, and 1 or greater turns it on.
 **Direct** uses the CC value as the exact parameter value (for RPK parameters whose range fits
 0–127, e.g. CC 60 sets Mix to 60 %); **Normalized** spreads CC 0–127 across the whole parameter
-range (factory-engine parameters always use Normalized). Targets match the first occurrence of
-that effect type in the active preset's chain; entries are stored on the box, survive reboots,
-and are included in Device Manager backup/restore.
+range (factory-engine parameters always use Normalized). Value translation defaults to
+**Normalized** when choosing a new target. The target effect list only shows effects used in the
+current preset. Targets match the first occurrence of that effect type in the active preset's
+chain; entries are stored on the box, survive reboots, and are included in Device Manager
+backup/restore.
 
 - **Turn the left encoder** to move across the header and pedals.
 - **Click a pedal** to open its editor. There you can turn it on or off, switch models (Resona,
@@ -87,8 +89,9 @@ and are included in Device Manager backup/restore.
   Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
   of the current one) or delete the active scene — the same rules as on the Box, including
   saving unsaved changes first when switching.
-  The Device Manager also holds **Custom Midi Control** entries (add/delete only, up to 20),
-  which map MIDI CCs to effect parameters; see the MIDI paragraph above.
+  The Device Manager also has a **Batch Import/Export Effect IDs** button that opens its
+  bulk JSON import/export section, and holds **Custom Midi Control** entries (add/delete
+  only, up to 20), which map MIDI CCs to effect parameters; see the MIDI paragraph above.
   Add `?demo=1` to the page address to preview it against a simulated Box, no hardware needed.
   For effects the box cannot yet identify, the separate page in `web/` (`web/index.html`,
   also hostable via GitHub Pages — see `web/README.md`) reads an effect's ID from its
@@ -173,6 +176,22 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.140
+
+- Web editor custom MIDI controls: **Value translation** now defaults to **Normalized** for
+  every new target; the add button reads **Add Custom Midi Control**; and a note under
+  **Target effect** explains that only effects used in the current preset are listed.
+
+### 0.2.139
+
+- Web editor: removed the **Refresh** button and hid the Device Manager's
+  **Batch Import/Export Effect IDs** section behind a button of the same name.
+
+### 0.2.138
+
+- Web editor and mobile controller Device Manager: simplified the manual Effect ID field label
+  in the Save Effect ID section to **Effect ID**.
 
 ### 0.2.137
 
