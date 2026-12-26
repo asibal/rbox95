@@ -29,10 +29,13 @@ milestone status: `PROGRESS.md`.
   `?demo=1` runs a simulated box in-page). It speaks the app-owned SysEx
   protocol below; edit the two sides together. Device Settings and Global EQ are currently not
   supported in the web editor (commands `11`–`13` remain in the firmware protocol but are unused
-  by the editor UI) — those stay on the Box's Settings page. Both pages (`editor/` and `web/`)
-  are installable PWAs — each folder carries its own `manifest.webmanifest`, `sw.js` and
-  `icons/` (generated from `images/cover.png`); bump the `CACHE` name in both `sw.js`
-  files when the cached shell changes.
+  by the editor UI) — those stay on the Box's Settings page. The editor is an installable
+  PWA whose canonical URL is https://asibal.github.io/rbox95/editor/ (the manifest
+  `id`/`start_url`/`scope` are absolute there); `editor/` carries its own
+  `manifest.webmanifest`, `sw.js` and `icons/` (generated from `images/cover.png`) —
+  bump the editor `CACHE` name in `editor/sw.js` when the cached shell changes. The
+  legacy standalone `web/` page is no longer updated apart from automatically
+  redirecting to the editor URL.
 - `controller/` — Creator Lab companion interfaces for the same app SysEx protocol:
   `mobile/` is the phone touch controller and `shared/rbox95-protocol.js` is its protocol
   client (mirrors `editor/index.html`). Native Lab Control hosts provide raw MIDI/BLE framing;

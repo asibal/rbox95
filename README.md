@@ -312,6 +312,13 @@ plays the guitar dry around the whole chain.
 - Web editor: the CPU-max detail message now reads "The Box has run out of CPU and disabled an
   effect. Remove the effect with the red dot on the device and try again."
 
+### 0.2.127
+
+- Web editor PWA: the canonical install/start URL is now the official GitHub Pages
+  editor address, https://asibal.github.io/rbox95/editor/ (the manifest `id`,
+  `start_url`, and `scope` point there). The legacy standalone Web Manager address
+  (`/web/`) now automatically redirects to the same editor URL.
+
 ### 0.2.109
 
 - Web editor: the fixed top bar now uses the same 880px maximum width as the page body, so its
