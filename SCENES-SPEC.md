@@ -304,10 +304,10 @@ on; the web-editor SysEx protocol is unchanged.
 
 | Message | Action |
 |---|---|
-| CC20, any value | Preset up — existing `step_preset(+1)` semantics (clamped at the last slot; loads the slot, hence its S1; discards unsaved tweaks). |
-| CC21, any value | Preset down — `step_preset(−1)`, likewise. |
-| CC22, any value | Next present scene — same as the Enc2 SCENE advance (§3.9, decision I): cancels pending browse modes, applies immediately. |
-| CC23, any value | Previous present scene — mirror of CC22, wrapping within the present-scene list (§3.2). |
+| CC20, any value | Preset down — `step_preset(−1)` (clamped at the first slot; loads the slot, hence its S1; discards unsaved tweaks). |
+| CC21, any value | Preset up — existing `step_preset(+1)` semantics, likewise. |
+| CC22, any value | Previous present scene (scene down) — mirror of CC23, wrapping within the present-scene list (§3.2). |
+| CC23, any value | Next present scene (scene up) — same as the Enc2 SCENE advance (§3.9, decision I): cancels pending browse modes, applies immediately. |
 | CC24, value `v` | Select scene `v+1` (0=S1, 1=S2, …, 4=S5) immediately via §3.3. Values > 4 are ignored; an absent scene is ignored. Pending browse modes are cancelled first (decision I). |
 | Program Change `v` | Load preset slot `v+1` directly (`v` 0–11 for slots 1–12) if that slot is used; an empty slot shows `EMPTY SLOT` and changes nothing. Loading resets to that preset’s S1 (§3.1) and discards unsaved tweaks. Values ≥ slot count are ignored. |
 
@@ -496,8 +496,8 @@ Settings state, not scene or preset content.
     including back on S1. With only S1 present, pressing does nothing.
     Existing users’ saved
     Enc2 assignments still select the same actions as before (§3.9).
-12. MIDI (§3.10): CC20/CC21 step presets (clamped, empty slot rejected);
-    CC22/CC23 cycle present scenes in both directions with wrap;
+12. MIDI (§3.10): CC20/CC21 step presets down/up (clamped, empty slot rejected);
+    CC22/CC23 cycle present scenes down/up in both directions with wrap;
     CC24 values 0–4 select S1–S5 directly (absent/>4 ignored); Program
     Change 0–11 loads the corresponding used slot (empty rejected with
     `EMPTY SLOT`). All with any value, filtered by MIDI CHANNEL
