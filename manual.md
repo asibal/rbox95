@@ -155,6 +155,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.129
+
+- No functional changes; documentation moved to `manual.md`.
+
 ### 0.2.128
 
 - Removed the main-screen CPU/memory readout.
