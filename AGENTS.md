@@ -108,7 +108,10 @@ Assets** (`wrangler deploy`) — not a Cloudflare Pages project (Cloudflare
 steers new static sites to Workers). Deploy the current working tree as-is;
 do not commit or push unless asked. **Always update the PWA settings to
 reflect the Cloudflare URL in the staged copy, but do not reflect those changes
-in the repo — this is the dev version of the web editor.**
+in the repo — this is the dev version of the web editor. Also append "(DEV)"
+to the PWA application name in the staged copy so it is installed as
+"RBOX95 Editor (DEV)" (set manifest `name` and `short_name` to
+"RBOX95 Editor (DEV)"); never change this in the repo.**
 
 1. **Stage:** copy `editor/` into a staging `public/editor/` directory (a temp
    dir is fine; recreate it from the repo if it is gone). Add `web/` only if the
@@ -117,10 +120,16 @@ in the repo — this is the dev version of the web editor.**
    production. Use a minimal assets-only `wrangler.jsonc`:
    `"name": "rbox95"`, `"compatibility_date"` = today, and
    `"assets": { "directory": "./public" }` — no `main`, no `binding`.
-   **Staged-manifest override (dev only):** in the staged copy only, rewrite the
-   manifest `id`/`start_url`/`scope` from the production GitHub Pages URL to
-   the workers.dev editor URL (or to relative `"."`), so the dev PWA's scope
-   matches its own origin. Never change the repo manifest for this.
+   **Staged-manifest override (dev only):** in the staged copy only, rewrite
+   `start_url`/`scope` to the workers.dev editor URL and set the manifest `id`
+   to a dev-specific identifier on that origin (e.g.
+   `https://rbox95.<account-subdomain>.workers.dev/editor/dev/`), distinct from
+   the production GitHub Pages `id`, so Chrome treats the GitHub Pages prod PWA
+   and the Cloudflare dev PWA as separate installable apps. Set `name` and
+   `short_name` to `RBOX95 Editor (DEV)` as noted above. If the staged PWA
+   settings change, also change the cache name in the staged `sw.js` (e.g.
+   `v8-dev`) so an already-installed dev PWA updates its cached manifest; never
+   change the repo manifest or repo `sw.js` for this.
 2. **Auth:** run `npx wrangler whoami` first. If not logged in, run
    `npx wrangler login --scopes account:read --scopes user:read --scopes workers_scripts:write`
    (one `--scopes` flag per scope; a quoted space-separated string is invalid)

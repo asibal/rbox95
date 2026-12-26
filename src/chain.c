@@ -231,6 +231,9 @@ static char g_enc2_popup_title[32];
 static char g_enc2_popup_value[16];
 static uint32_t g_enc2_popup_until;
 static uint32_t g_volume_popup_until;
+/* ENC2 CC 127 action alternates between 0 and 127 on each trigger. Starts at
+ * 0 so the first trigger sends 127. */
+static uint8_t g_cc127_value;
 static uint32_t g_led_until;
 static uint32_t g_led_pulse;
 static box_ui_render_state_t g_main_state;
@@ -4445,8 +4448,9 @@ static void perform_action(uint8_t action)
         break;
     case ACTION_CC127:
         /* Trigger the custom MIDI control mapped to CC 127 without sending
-         * an actual MIDI message. Use full value 127 for the trigger. */
-        (void)custom_midi_apply_cc(127U, 127U);
+         * an actual MIDI message, alternating 127 and 0 on each trigger. */
+        g_cc127_value = g_cc127_value ? 0U : 127U;
+        (void)custom_midi_apply_cc(127U, g_cc127_value);
         g_dirty = true;
         break;
     default: break;
