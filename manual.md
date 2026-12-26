@@ -156,6 +156,17 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.132
+
+- Support for the **TOiRE-2A** (`com.livtra.toire-2a`), **Micro Centaur** (`org.rbox95.centaur`),
+  **Harmonizer DSP** (`org.itg.harmonizer-dsp`), **ITG Aurora Delay DSP**
+  (`org.itg.aurora-dsp`), **ITG Chaos Freeze** (`org.itg.freeze-dsp`), **ITG DROP DSP**
+  (`org.itg.drop-dsp`), **ITG FEEDBACKER DSP** (`org.itg.feedbacker-dsp`), **ITG PitchBender
+  DSP** (`org.itg.pitchbender-dsp`), **TOiRE-76** (`com.kianamirayi.toire-76-resona`),
+  **TOiRE-TuneBoost** (`com.livtra.toire-tuneboost`) and **Vibe LX** (`org.vard.vibe-lx`) RPK
+  effects: they can now be added from the ADD EFFECT page and from the web editor once the
+  pack is installed on the box.
+
 ### 0.2.131
 
 - Settings: MUTE MODE is no longer persisted — it resets to OFF when the box restarts.

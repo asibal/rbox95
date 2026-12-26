@@ -35,6 +35,8 @@ These paths are specific to this Mac — quote them in shell commands, as they c
   effect's folder under `/Users/asibal/Documents/Resona Lab/` (match the folder name to the
   effect, e.g. `reverb2`, `JClones_*`; confirm with its `resona.project.json`) and work in
   that project — saying it is the ask to edit that sibling project.
+- **"Add support to these effects":** when I say "add support to these effects", it means add
+  them to RBOX95's compiled fallback catalog (used by firmware without `entry_pack_id`).
 
 ## Read first
 

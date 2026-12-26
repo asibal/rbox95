@@ -2245,10 +2245,10 @@ static void fallback_pack_id(pack_item_t *it)
      * names, so resolve through a compiled catalog of the supported pack IDs
      * (Micro Gain, Micro EQ, Micro Delay, Micro Reverb, Micro Chorus,
      * Micro Flanger and Micro Tremolo from the App-owned algorithms/micro-*
-     * projects, plus the remaining SDK block packs
-     * from the sdk_* projects), then accept a raw entry
-     * name that is itself a reverse-DNS ID. Anything else stays ID ? until
-     * the firmware provides entry_pack_id(). */
+     * projects, the remaining SDK block packs from the sdk_* projects, and
+     * supported community packs), then accept a raw entry name that is itself
+     * a reverse-DNS ID. Anything else stays ID ? until the firmware provides
+     * entry_pack_id(). */
     static const struct {
         const char *name;
         const char *id;
@@ -2258,6 +2258,17 @@ static void fallback_pack_id(pack_item_t *it)
         {"micro delay", "org.tonio.rbox95.fx.delay"}, /* digital delay in algorithms/micro-delay */
         {"micro reverb", "org.tonio.rbox95.fx.reverb"}, /* freeverb in algorithms/micro-reverb */
         {"itg strobo tuner", "org.itg.strobo-tuner-dsp"},
+        {"toire-2a", "com.livtra.toire-2a"},
+        {"micro centaur", "org.rbox95.centaur"}, /* Micro Centaur in the klon project */
+        {"harmonizer dsp", "org.itg.harmonizer-dsp"},
+        {"itg aurora delay dsp", "org.itg.aurora-dsp"},
+        {"itg chaos freeze", "org.itg.freeze-dsp"},
+        {"itg drop dsp", "org.itg.drop-dsp"},
+        {"itg feedbacker dsp", "org.itg.feedbacker-dsp"},
+        {"itg pitchbender dsp", "org.itg.pitchbender-dsp"},
+        {"toire-76", "com.kianamirayi.toire-76-resona"},
+        {"toire-tuneboost", "com.livtra.toire-tuneboost"},
+        {"vibe lx", "org.vard.vibe-lx"},
         {"sdk_allpass", "org.example.sdk-allpass"},
         {"micro chorus", "org.tonio.rbox95.fx.chorus"}, /* detuned copies in algorithms/micro-chorus */
         {"sdk_clip", "org.example.sdk-clip"},
