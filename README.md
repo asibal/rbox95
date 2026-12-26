@@ -35,9 +35,6 @@ RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. 
 - You can use Encoder 2 to switch scenes. Go to Settings > ENC 2 Press > Scene.
 - NOTE: once you create a scene, your effects chain will be fixed (you cannot add, delete, move effects). To edit your chain again, delete S2/S3/S4/S5 first.
 
-## Presets
-- Duplicate Preset: long press save, rotate Encoder 1 to select new location, press Encoder 1
-
 ## Web Editor
 - The [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) can be installed as an offline app (PWA) using Chrome on Android/Mac/Windows/Linux. It connects via USB or Bluetooth Midi.
 - On iOS, use [MIDIWeb Browser](https://midiweb.app/) to load the web editor (Chrome/Safari on iOS currently doesn't support Web Midi)
@@ -58,17 +55,17 @@ RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. 
 - 23 = Scene up
 - 24 = Switch scene based on value (0 = S1, 1 = S2, 2 = S3, 3 = S4, 4 = S5)
 - PC codes = Switch to preset number
-- Use Web Editor → Device Manager → **Custom Midi Control** to map any Midi CC to any effect parameter
+- Map any midi CC to any effect parameter: go to Web Editor → Device Manager → **Custom Midi Control**
 
 ## Solo Effects
-You can play solo effects on its own UI by going to Settings > Solo effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95.
+You can play single effects using its own UI by going to Settings > Solo effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95. You can use this for effects like tuners that require its own custom UI (e.g. ITG STROBO TUNER).
 
-## Tuner
-This box app does not have a built in tuner. You need to install a tuner effect (RPK) into the device. I recommend ITG STROBO TUNER. When a tuner effect is installed, go to Settings > Solo effect > select the tuner effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95.
+## Tips
+- Duplicate Preset: long press save, rotate Encoder 1 to select new location, press Encoder 1
 
 ## CPU/DSP/memory limit
 If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings.
 
 ## Manual
-Read the complete manual here:
+Read the complete manual:
 [https://github.com/asibal/rbox95/blob/main/manual.md](https://github.com/asibal/rbox95/blob/main/manual.md)
