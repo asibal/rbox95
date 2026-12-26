@@ -239,8 +239,9 @@ slot afterwards to hear it.</p>
 <hr>
 <h3>Custom Midi Control</h3>
 <p>Map a MIDI CC to one effect parameter in the current chain. Targets are effect types:
-the first matching effect in the active preset's chain receives the change. Up to 20 entries,
-saved on the box. MIDI CC 20–24 stay reserved for preset/scene control.</p>
+the first matching effect in the active preset's chain receives the change. Target parameter's
+first option **Toggle Effect** turns the effect off with value 0 and on with value 1 or greater.
+Up to 20 entries, saved on the box. MIDI CC 20–24 stay reserved for preset/scene control.</p>
 <label>Midi CC # (0–127)
   <input type="number" id="mgrMidiCc" min="0" max="127" step="1" value="60" disabled>
 </label>
@@ -306,6 +307,7 @@ const MODELS_PAGE = 5;
 const PACKS_PAGE = 6;
 const CATALOG_PAGE = 2;
 const MIDI_MAP_PAGE = 4;
+const MIDI_TOGGLE_EFFECT = 0xff; /* param_index sentinel: toggle effect on/off */
 const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3, NO_MEM: 4, CPU: 5, FULL: 6 };
 const FLAG = { STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 };
 /* Setting ids for SET_SETTING (mirror WX_SET_* in chain.c). */
@@ -755,7 +757,7 @@ class Client {
       else if (total !== total0) throw new Error("custom MIDI list changed while reading");
       let got = 0;
       while (r.at < r.b.length) {
-        rows.push({ cc: r.u8(), mode: r.u8(), preset: r.u8(), paramIndex: r.u8(),
+        rows.push({ cc: r.u8(), mode: r.u8(), preset: r.u8(), paramIndex: r.u32(),
           kind: r.u8(), engine: r.u8(), effectLabel: r.str(), paramName: r.str() });
         got++;
       }
@@ -1344,19 +1346,21 @@ class FakeBox {
           w.u32(start); w.u32(this.customMidi.length);
           for (let i = start; i < Math.min(this.customMidi.length, start + count); i++) {
             const m = this.customMidi[i];
-            w.u8(m.cc); w.u8(m.mode); w.u8(m.preset); w.u8(m.paramIndex);
+            w.u8(m.cc); w.u8(m.mode); w.u8(m.preset); w.u32(m.paramIndex);
             w.u8(m.kind); w.u8(m.engine); w.str(m.effectLabel); w.str(m.paramName);
           }
           return this.reply(cmd, seq, ST.OK, w);
         }
         case CMD.ADD_MIDI_MAP: {
           const cc = r.u32(), mode = r.u32(), preset = r.u32(), fxIdx = r.u32(), paramIdx = r.u32();
-          const x = this.fx[fxIdx], p = x && x.params[paramIdx];
+          const x = this.fx[fxIdx];
+          const toggleTarget = paramIdx === MIDI_TOGGLE_EFFECT;
+          const p = x && (toggleTarget ? { name: "Toggle Effect", min: 0, max: 1 } : x.params[paramIdx]);
           let status = ST.OK;
           if (cc > 127 || (cc >= 20 && cc <= 24) || mode > 1 || preset > 12 ||
               !x || !p || this.customMidi.length >= 20) status = ST.ARG;
-          else if (x.kind === 1 && mode !== 0) status = ST.ARG;
-          else if (mode === 1 && (p.min < 0 || p.max > 127)) status = ST.ARG;
+          else if (x.kind === 1 && !toggleTarget && mode !== 0) status = ST.ARG;
+          else if (mode === 1 && !toggleTarget && (p.min < 0 || p.max > 127)) status = ST.ARG;
           else this.customMidi.push({ cc, mode, preset, paramIndex: paramIdx,
             kind: x.kind, engine: x.kind === 1 ? x.engine : 0,
             effectLabel: String(x.title).slice(0, 23), paramName: String(p.name).slice(0, 15) });
@@ -2603,12 +2607,16 @@ if (typeof document !== "undefined") {
   function mgrSetStatus(msg) { setStatus(msg); }
 
   function mgrMidiDirectAllowed(fx, p) {
-    return !!(fx && p && fx.kind !== 1 && Number.isFinite(p.min) && Number.isFinite(p.max) &&
-      p.min >= 0 && p.max <= 127);
+    if (!fx || !p) return false;
+    if (p.toggleEffect) return true;
+    return fx.kind !== 1 && Number.isFinite(p.min) && Number.isFinite(p.max) &&
+      p.min >= 0 && p.max <= 127;
   }
   function mgrMidiSelectedParam() {
     const v = $("mgrMidiParam").value;
-    return v === "" ? null : (mgrMidiParams[Number(v)] || null);
+    if (v === "") return null;
+    if (v === "toggle") return { name: "Toggle Effect", min: 0, max: 1, unit: "", toggleEffect: true };
+    return mgrMidiParams[Number(v)] || null;
   }
   function mgrMidiSelectedFx() {
     const chain = S.chain && S.chain.fx ? S.chain.fx : [];
@@ -2648,6 +2656,12 @@ if (typeof document !== "undefined") {
       updateMgrMidiAddState();
       return;
     }
+    const toggleOpt = document.createElement("option");
+    toggleOpt.value = "toggle";
+    toggleOpt.textContent = "Toggle Effect";
+    paramSel.appendChild(toggleOpt);
+    paramSel.disabled = false;
+    $("mgrMidiMode").disabled = false;
     try {
       const rows = await S.client.getFxParams(idx);
       if (seq !== mgrMidiParamsSeq) return;
@@ -2660,20 +2674,20 @@ if (typeof document !== "undefined") {
         o.textContent = p.name + rng;
         paramSel.appendChild(o);
       });
-      paramSel.disabled = !rows.length;
-      $("mgrMidiMode").disabled = !rows.length;
-      if (!rows.length) { updateMgrMidiAddState(); return; }
-      if (keepParam !== undefined && keepParam !== null && rows[keepParam]) paramSel.value = String(keepParam);
-      const key = effSel.value + ":" + paramSel.value;
-      if (key !== mgrMidiTargetKey) {
-        mgrMidiTargetKey = key;
-        updateMgrMidiModeDefault();
-      }
     } catch (e) {
       if (seq !== mgrMidiParamsSeq) return;
       mgrMidiParams = [];
-      paramSel.disabled = true;
-      $("mgrMidiMode").disabled = true;
+    }
+    if (keepParam !== undefined && keepParam !== null) {
+      const wanted = String(keepParam);
+      if ([...paramSel.options].some(o => o.value === wanted)) {
+        paramSel.value = wanted;
+      }
+    }
+    const key = effSel.value + ":" + paramSel.value;
+    if (key !== mgrMidiTargetKey) {
+      mgrMidiTargetKey = key;
+      updateMgrMidiModeDefault();
     }
     updateMgrMidiAddState();
   }
@@ -2704,7 +2718,7 @@ if (typeof document !== "undefined") {
         effSel.value = firstOk >= 0 ? String(firstOk) : "";
       }
     }
-    await fillMgrMidiParams(prevParam !== "" ? Number(prevParam) : undefined);
+    await fillMgrMidiParams(prevParam !== "" ? prevParam : undefined);
   }
   async function refreshMgrMidiList() {
     const list = $("mgrMidiList");
@@ -3020,7 +3034,8 @@ if (typeof document !== "undefined") {
     const preset = Number($("mgrMidiPreset").value);
     const mode = Number($("mgrMidiMode").value);
     const fxIdx = Number($("mgrMidiEffect").value);
-    const paramIdx = Number($("mgrMidiParam").value);
+    const paramSelVal = $("mgrMidiParam").value;
+    const paramIdx = paramSelVal === "toggle" ? MIDI_TOGGLE_EFFECT : Number(paramSelVal);
     if (!Number.isInteger(cc) || cc < 0 || cc > 127) {
       mgrSetStatus("Enter a MIDI CC number from 0 to 127."); return;
     }
@@ -3032,7 +3047,9 @@ if (typeof document !== "undefined") {
     }
     const fx = mgrMidiSelectedFx(), p = mgrMidiSelectedParam();
     if (!fx || !p) { mgrSetStatus("Select a target effect and parameter from the current chain."); return; }
-    if (fx.kind === 1 && mode !== 0) { mgrSetStatus("Factory parameters use Normalized translation."); return; }
+    if (fx.kind === 1 && !p.toggleEffect && mode !== 0) {
+      mgrSetStatus("Factory parameters use Normalized translation."); return;
+    }
     if (mode === 1 && !mgrMidiDirectAllowed(fx, p)) {
       mgrSetStatus("Direct translation needs an RPK parameter whose range fits 0–127."); return;
     }

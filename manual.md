@@ -21,7 +21,9 @@ the **+ ADD** tile is also hidden while S2–S5 is active). Trying to edit the c
 the main page; **DELETE SCENE** (shown only while S2–S5 is active) deletes the current scene,
 switches back to S1 and returns to the main page.
 In Settings, **ENC2 PRESS** can be set to **SCENE** so each Encoder 2 press steps straight to
-the next scene. Switching scenes discards unsaved changes (yellow dot) — press **SAVE**
+the next scene. **ENC2 PRESS** and **ENC2 LONG** can also be set to **CC 127**, which triggers
+whatever custom MIDI control is mapped to CC 127 (as if CC 127 arrived with value 127),
+without sending an actual MIDI message. Switching scenes discards unsaved changes (yellow dot) — press **SAVE**
 before switching to store your tweaks in the scene you're leaving; scenes are stored with
 the preset and saved with **SAVE**.
 Over MIDI (honouring the **MIDI CHANNEL** setting, 0 = OMNI): **CC20**/**CC21** step the preset
@@ -31,12 +33,13 @@ value triggering.
 Custom MIDI controls (Web Editor → Device Manager → **Custom Midi Control**) map a free MIDI CC
 (0–127; CC20–24 stay reserved) to one parameter of an effect in the current chain, up to 20
 entries. Each entry picks a target effect and parameter, a translation mode, and a preset
-number (0 = all presets, 1–12 = that preset only). **Direct** uses the CC value as the exact
-parameter value (for RPK parameters whose range fits 0–127, e.g. CC 60 sets Mix to 60 %);
-**Normalized** spreads CC 0–127 across the whole parameter range (factory-engine parameters
-always use Normalized). Targets match the first occurrence of that effect type in the active
-preset's chain; entries are stored on the box, survive reboots, and are included in Device
-Manager backup/restore.
+number (0 = all presets, 1–12 = that preset only). The first target-parameter option on every
+effect is **Toggle Effect**: CC value 0 turns the effect off, and 1 or greater turns it on.
+**Direct** uses the CC value as the exact parameter value (for RPK parameters whose range fits
+0–127, e.g. CC 60 sets Mix to 60 %); **Normalized** spreads CC 0–127 across the whole parameter
+range (factory-engine parameters always use Normalized). Targets match the first occurrence of
+that effect type in the active preset's chain; entries are stored on the box, survive reboots,
+and are included in Device Manager backup/restore.
 
 - **Turn the left encoder** to move across the header and pedals.
 - **Click a pedal** to open its editor. There you can turn it on or off, switch models (Resona,
@@ -150,7 +153,7 @@ no peer identity, and typical BLE MIDI devices do not answer identity inquiries)
 | Encoder 1 double-click | Save the current preset (except on the ADD EFFECT pages) |
 | Encoder 1 long-press | Back / home; on a main-page pedal, start moving it; on **SAVE**, start Save As (turn to pick the preset number, click to save there) |
 | Encoder 2 turn | Adjust the mapped parameter; when nothing is mapped, the master volume. Inside an effect editor, always the master volume |
-| Encoder 2 click / long-press | The actions chosen in Settings (by default: next preset on press-down / none; or step to the next scene if **ENC2 PRESS** is set to **SCENE**) |
+| Encoder 2 click / long-press | The actions chosen in Settings (by default: next preset on press-down / none; or step to the next scene if **ENC2 PRESS** is set to **SCENE**; **CC 127** triggers the custom MIDI control mapped to CC 127) |
 | Encoder 2 long-press on a parameter | Map Encoder 2 to that parameter; long-press again to unmap |
 | Solo effect editor (factory engine): Encoder 1 long-press | Back to Settings; the effect chain reloads as it was |
 | Solo effect screen (RPK): both encoders | Belong to the effect (its own screen) |
@@ -170,6 +173,13 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.136
+
+- Web editor Device Manager custom MIDI controls: target parameter now lists **Toggle Effect**
+  first on every effect (CC value 0 turns the effect off, 1 or greater turns it on).
+- Settings **ENC2 PRESS** and **ENC2 LONG** gained the **CC 127** action, which triggers the
+  custom MIDI control mapped to CC 127 without sending a MIDI message.
 
 ### 0.2.135
 

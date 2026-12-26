@@ -222,15 +222,18 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   `u8` cpu_max flag; reads device state only and never polls the platform — the editor calls
   it once, 1.5 s after its add/remove, to report "Effect Added/Removed (CPU: X%)").
   Commands `14`–`19` are the Web Manager's catalog/store commands; `1F` get custom MIDI
-  controls (paged `u32 start`, `u32 total`, rows `{u8 cc, mode, preset, param_index, kind,
-  engine, str effect_label, str param_name}`), `20` add (args `cc, mode, preset, chain idx,
+  controls (paged `u32 start`, `u32 total`, rows `{u8 cc, mode, preset, u32 param_index,
+  u8 kind, u8 engine, str effect_label, str param_name}`), `20` add (args `cc, mode, preset, chain idx,
   param idx`) and `21` delete (`u32 idx`). Custom MIDI controls are stored in the legacy
   snapshot extension directory entry (index 13) wrapped in `REX1` + feature magic `RCM1`;
   old firmware ignores the opaque entry, and `cs_save_settings()` prunes an extension whose
   feature magic is not registered by the running build. The editor Device Manager lists only
   effects in the current chain and uses Direct only for RPK params whose real range fits
   0–127; factory params are Normalized only. MIDI CC20–24 stay reserved, duplicates are
-  allowed and applied first-match-wins.
+  allowed and applied first-match-wins. `param_index` `0xFF` is the Toggle Effect sentinel
+  (CC value 0 = off, 1+ = on; allowed on all effect kinds, Direct allowed even on factory
+  engines). Settings Enc2 actions include `CC 127` (appended to the action enum so stored
+  indexes stay valid), which calls the custom MIDI apply path for CC 127 with value 127.
 - The handler reuses the UI's own paths (`toggle_effect`, `cg_recreate`, `add_effect_now`,
   `load_slot`, `save_current_preset`, …) in `app_event`, so dirty flags, toasts and rebuild
   rollbacks behave exactly as on the Box. Preview does not simulate MIDI transport, so only the

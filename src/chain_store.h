@@ -33,6 +33,7 @@
 #define CS_SETTINGS_BYTES 128U /* settings region size at offset 0 */
 #define CS_USER_CATALOG_MAX 20U
 #define CS_MIDI_MAP_MAX 20U
+#define CS_MIDI_MAP_PARAM_TOGGLE 0xFFU /* param_index sentinel: toggle the effect on/off */
 
 #define CS_SETTINGS_MAGIC 0x33484352U /* 'RCH3' */
 #define CS_DIR_MAGIC      0x31444352U /* 'RCD1' */

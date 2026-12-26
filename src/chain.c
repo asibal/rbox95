@@ -50,7 +50,8 @@ enum { MAIN_PRESET, MAIN_SCENE, MAIN_VOLUME, MAIN_GLOBAL, MAIN_SAVE, MAIN_EFFECT
 enum { GESTURE_PRESS, GESTURE_LONG, GESTURE_COUNT };
 enum {
     ACTION_PRESET_UP, ACTION_PRESET_DOWN, ACTION_GATE, ACTION_COMP, ACTION_RESONA, ACTION_NAM,
-    ACTION_CAB, ACTION_BYPASS, ACTION_NONE, ACTION_GLOBAL_EQ, ACTION_SCENE, ACTION_COUNT
+    ACTION_CAB, ACTION_BYPASS, ACTION_NONE, ACTION_GLOBAL_EQ, ACTION_SCENE,
+    ACTION_CC127, ACTION_COUNT
 };
 enum {
     SETTING_GLOBAL_EQ, SETTING_LOOPBACK, SETTING_BLUETOOTH, SETTING_BT_VOLUME,
@@ -80,7 +81,7 @@ static const char *const g_setting_names[SETTING_COUNT] = {
 };
 static const char *const g_action_names[ACTION_COUNT] = {
     "PRESET +", "PRESET -", "GATE", "COMP", "RESONA", "NAM", "CAB", "BYPASS", "NONE", "GLOBAL EQ",
-    "SCENE",
+    "SCENE", "CC 127",
 };
 static const uint8_t g_default_actions[GESTURE_COUNT] = {ACTION_PRESET_UP, ACTION_NONE};
 
@@ -2448,6 +2449,14 @@ static bool custom_midi_apply_cc(uint8_t cc, uint8_t midi_value)
                     continue;
                 }
             }
+            if (m->param_index == CS_MIDI_MAP_PARAM_TOGGLE) {
+                bool want_on = midi_value != 0U;
+
+                if ((x->enabled != 0U) != want_on) {
+                    toggle_effect(e);
+                }
+                return true;
+            }
             if (m->param_index < x->param_count &&
                 cg_param_info(x, m->param_index, &q) == RESONA_OK &&
                 same_name(q.name, m->param_name)) {
@@ -2515,22 +2524,35 @@ static int custom_midi_add(uint32_t cc, uint32_t mode, uint32_t preset,
     resona_effect_param q;
     int rc;
 
+    bool toggle_target = param_idx == CS_MIDI_MAP_PARAM_TOGGLE;
+
     if (cc >= 128U || (cc >= 20U && cc <= 24U) || mode > 1U ||
         preset > (uint32_t)CS_MAX_SLOTS || fx_idx >= g_fx_count ||
-        param_idx >= CG_MAX_PARAMS) {
+        (!toggle_target && param_idx >= CG_MAX_PARAMS)) {
         return RESONA_ERR_ARG;
     }
     x = &g_fx[fx_idx];
-    if (x->handle == 0U || param_idx >= x->param_count ||
-        cg_param_info(x, param_idx, &q) != RESONA_OK || g_custom_midi_count >= CS_MIDI_MAP_MAX) {
-        return g_custom_midi_count >= CS_MIDI_MAP_MAX ? RESONA_ERR_FULL : RESONA_ERR_ARG;
+    if (x->handle == 0U) {
+        return RESONA_ERR_ARG;
+    }
+    if (!toggle_target &&
+        (param_idx >= x->param_count ||
+         cg_param_info(x, param_idx, &q) != RESONA_OK)) {
+        return RESONA_ERR_ARG;
+    }
+    if (g_custom_midi_count >= CS_MIDI_MAP_MAX) {
+        return RESONA_ERR_FULL;
     }
     if (x->kind == FX_KIND_FACTORY) {
-        if (mode != 0U || x->engine < 1U || x->engine > 5U) {
+        if (x->engine < 1U || x->engine > 5U) {
+            return RESONA_ERR_ARG;
+        }
+        if (!toggle_target && mode != 0U) {
             return RESONA_ERR_ARG; /* factory params are normalized only */
         }
     } else if (x->kind == FX_KIND_PACK) {
-        if (mode == 1U && !(q.min >= 0.0f && q.max <= 127.0f)) {
+        if (!toggle_target && mode == 1U &&
+            !(q.min >= 0.0f && q.max <= 127.0f)) {
             return RESONA_ERR_ARG; /* Direct only when the real range fits 0..127 */
         }
     } else {
@@ -2547,7 +2569,8 @@ static int custom_midi_add(uint32_t cc, uint32_t mode, uint32_t preset,
     m->engine = x->kind == FX_KIND_FACTORY ? x->engine : 0U;
     m->effect_hash = x->kind == FX_KIND_PACK ? midi_effect_hash(x->pack_id) : 0U;
     copy_printable(m->effect_label, sizeof(m->effect_label), effect_title(fx_idx));
-    copy_printable(m->param_name, sizeof(m->param_name), q.name);
+    copy_printable(m->param_name, sizeof(m->param_name),
+                   toggle_target ? "Toggle Effect" : q.name);
     if (!m->effect_label[0] || !m->param_name[0]) {
         return RESONA_ERR_ARG;
     }
@@ -4420,6 +4443,12 @@ static void perform_action(uint8_t action)
     case ACTION_SCENE:
         advance_scene();
         break;
+    case ACTION_CC127:
+        /* Trigger the custom MIDI control mapped to CC 127 without sending
+         * an actual MIDI message. Use full value 127 for the trigger. */
+        (void)custom_midi_apply_cc(127U, 127U);
+        g_dirty = true;
+        break;
     default: break;
     }
 }
@@ -6014,7 +6043,7 @@ static void wx_handle(const resona_app_event *ev)
             wx_put_u8(&out, m->cc);
             wx_put_u8(&out, m->mode);
             wx_put_u8(&out, m->preset);
-            wx_put_u8(&out, m->param_index);
+            wx_put_u32(&out, m->param_index);
             wx_put_u8(&out, m->kind);
             wx_put_u8(&out, m->engine);
             wx_put_str(&out, m->effect_label, sizeof(m->effect_label));

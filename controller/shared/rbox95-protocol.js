@@ -389,7 +389,7 @@ export class Rbox95Client {
       else if (total !== total0) throw new Error("custom MIDI list changed while reading");
       let got = 0;
       while (r.at < r.b.length) {
-        rows.push({ cc: r.u8(), mode: r.u8(), preset: r.u8(), paramIndex: r.u8(),
+        rows.push({ cc: r.u8(), mode: r.u8(), preset: r.u8(), paramIndex: r.u32(),
           kind: r.u8(), engine: r.u8(), effectLabel: r.str(), paramName: r.str() });
         got++;
       }
