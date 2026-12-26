@@ -4295,8 +4295,8 @@ static void status_poll(void)
     }
 }
 
-/* Nine characters, scale 1, zero padded: "C:99 M:99". Values of 100 or more
- * show as 99; a value the platform does not report shows as "--". */
+/* Up to eleven characters, scale 1, zero padded: "C:99% M:99%". Values of
+ * 100 or more show as 99; a value the platform does not report shows as "--". */
 static void status_text(char out[12])
 {
     unsigned cpu = g_status_cpu_valid ? (unsigned)g_status_cpu_pct : 0U;
@@ -4309,11 +4309,11 @@ static void status_text(char out[12])
         mem = 99U;
     }
     if (g_status_cpu_valid && g_status_mem_valid) {
-        snprintf(out, 12, "C:%02u M:%02u", cpu, mem);
+        snprintf(out, 12, "C:%02u%% M:%02u%%", cpu, mem);
     } else if (g_status_cpu_valid) {
-        snprintf(out, 12, "C:%02u M:--", cpu);
+        snprintf(out, 12, "C:%02u%% M:--", cpu);
     } else if (g_status_mem_valid) {
-        snprintf(out, 12, "C:-- M:%02u", mem);
+        snprintf(out, 12, "C:-- M:%02u%%", mem);
     } else {
         snprintf(out, 12, "C:-- M:--");
     }

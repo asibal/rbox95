@@ -224,6 +224,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.125
+
+- The main-screen CPU/memory readout now includes percent signs: `C:99% M:99%`.
+
 ### 0.2.124
 
 - The main-screen CPU/memory readout turns red when either shown value reaches

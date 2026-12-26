@@ -92,7 +92,7 @@ typedef struct {
     uint8_t master_volume;
     uint8_t input_level;
     uint8_t output_level;
-    char resource_text[12]; /* main-screen "C:99 M:99" readout, "" hides it */
+    char resource_text[12]; /* main-screen "C:99% M:99%" readout, "" hides it */
     bool resource_alert;    /* a shown value is >= 95: draw the readout red */
 
     uint8_t preset_index;
