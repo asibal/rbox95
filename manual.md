@@ -178,6 +178,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.144
+
+- Web editor: over Bluetooth LE, adding an effect, toggling an effect on/off, or moving an
+  effect in the chain fades the page and blocks pointer events until the action finishes.
+
 ### 0.2.143
 
 - Web editor: clicking the top bar scrolls back to the top of the page, except when

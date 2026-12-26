@@ -1743,6 +1743,25 @@ if (typeof document !== "undefined") {
     }
   }
 
+  /* BLE actions are slow enough that taps can land on stale controls while
+   * the Box is working. Fade the page and block pointer events until the
+   * action and its refresh finish; USB/demo connections keep the normal UI. */
+  let bleActionDepth = 0;
+  async function runBleAction(fn) {
+    if (!(S.transport instanceof BleMidiTransport)) return fn();
+    bleActionDepth++;
+    document.body.style.opacity = "0.4";
+    document.body.style.pointerEvents = "none";
+    try {
+      return await fn();
+    } finally {
+      if (--bleActionDepth === 0) {
+        document.body.style.opacity = "";
+        document.body.style.pointerEvents = "";
+      }
+    }
+  }
+
   async function act(fn, refresh = true) {
     try {
       await fn();
@@ -2445,7 +2464,7 @@ if (typeof document !== "undefined") {
     } else if (act === "bypass") {
       act2(() => S.client.setBypass(el.checked));
     } else if (act === "enabled") {
-      act2(() => S.client.setEnabled(fx, el.checked));
+      act2(() => S.client.setEnabled(fx, el.checked), true);
     } else if (act === "model") {
       if (chainLockedByScenes()) {
         sceneLockAlert();
@@ -2486,7 +2505,10 @@ if (typeof document !== "undefined") {
     }
   });
 
-  function act2(fn) { act(fn); }
+  function act2(fn, bleBusy = false) {
+    if (bleBusy) void runBleAction(() => act(fn));
+    else void act(fn);
+  }
 
   /* Add-effect flow: a successful add is assumed good and reported at once
    * as plain "Effect Added". 1.5s later the editor reads the CPU result the
@@ -2551,14 +2573,14 @@ if (typeof document !== "undefined") {
     if (act === "left" || act === "right") {
       if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const to = act === "left" ? fx - 1 : fx + 1;
-      if (to >= 0 && to < S.chain.fx.length) act2(() => S.client.moveFx(fx, to));
+      if (to >= 0 && to < S.chain.fx.length) act2(() => S.client.moveFx(fx, to), true);
     } else if (act === "remove") {
       if (chainLockedByScenes()) { sceneLockAlert(); return; }
       if (confirm("Remove this effect from the chain?")) void removeEffectViaUi(fx);
     } else if (act === "addfx") {
       if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const pack = Number($("addPack").value), pos = S.chain ? S.chain.fx.length : 0; // always append at end
-      void addEffectViaUi(pack, pos);
+      void runBleAction(() => addEffectViaUi(pack, pos));
     } else if (act === "renamepreset") {
       renameActivePreset();
     } else if (act === "saveaspreset") {
