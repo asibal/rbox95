@@ -159,6 +159,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.134
+
+- Support for the **Vibe Mini** (`org.vard.vibe-mini`) RPK effect: it can now be added from
+  the ADD EFFECT page and from the web editor once the pack is installed on the box.
+
 ### 0.2.133
 
 - Web editor: Bluetooth LE connection support is back: choose **Bluetooth LE** under

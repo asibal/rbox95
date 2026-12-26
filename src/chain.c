@@ -2269,6 +2269,7 @@ static void fallback_pack_id(pack_item_t *it)
         {"toire-76", "com.kianamirayi.toire-76-resona"},
         {"toire-tuneboost", "com.livtra.toire-tuneboost"},
         {"vibe lx", "org.vard.vibe-lx"},
+        {"vibe mini", "org.vard.vibe-mini"},
         {"sdk_allpass", "org.example.sdk-allpass"},
         {"micro chorus", "org.tonio.rbox95.fx.chorus"}, /* detuned copies in algorithms/micro-chorus */
         {"sdk_clip", "org.example.sdk-clip"},
