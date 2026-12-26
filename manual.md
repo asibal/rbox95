@@ -180,6 +180,14 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.152
+
+- Web editor: changing a preset now uses the Bluetooth loading state.
+
+### 0.2.151
+
+- Web editor: saving a preset now uses the Bluetooth loading state.
+
 ### 0.2.150
 
 - ADD EFFECT / SOLO EFFECT list: installed effects now show **RPK** instead of
