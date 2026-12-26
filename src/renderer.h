@@ -11,18 +11,6 @@
 #define BOX_UI_VISIBLE_EFFECTS 5U
 #define BOX_UI_MAX_ROWS    20U
 
-/* Meter strip geometry, shared with the partial present in chain.c.
- * Each meter is 10 segments of 8 px separated by 3 px gaps (107 px).
- * One margin size is used on the left, between the meters and on the right
- * (after the CPU/MEM readout). */
-#define BOX_UI_METER_Y       8U
-#define BOX_UI_METER_H       11U
-#define BOX_UI_METER_W       107U
-#define BOX_UI_METER_GAP     8U
-#define BOX_UI_METER_X0      BOX_UI_METER_GAP
-#define BOX_UI_METER_X1      (BOX_UI_METER_X0 + BOX_UI_METER_W + BOX_UI_METER_GAP)
-#define BOX_UI_METER_STRIP_W (BOX_UI_METER_X1 + BOX_UI_METER_W - BOX_UI_METER_X0)
-
 #define BOX_UI_GLOBAL_EQ_BANDS 5U
 #define BOX_PRESET_COUNT 12U
 #define BOX_PRESET_NAME_LEN 16U
@@ -92,8 +80,6 @@ typedef struct {
     uint8_t master_volume;
     uint8_t input_level;
     uint8_t output_level;
-    char resource_text[12]; /* main-screen "C:99% M:99%" readout, "" hides it */
-    bool resource_alert;    /* a shown value is >= 95: draw the readout red */
 
     uint8_t preset_index;
     bool preset_valid;
@@ -139,7 +125,7 @@ void box_ui_render_saved_overlay(uint16_t *framebuffer);
 void box_ui_render_meters(uint16_t *framebuffer,
                               uint8_t input_level,
                               uint8_t output_level);
-/* Reserve y=8..18 for the live meter strip. */
+/* Reserve y=8..18 for the common IN/OUT labels and live meter strip. */
 void box_ui_render_meter_header(uint16_t *framebuffer,
                                     uint8_t input_level,
                                     uint8_t output_level);

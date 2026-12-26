@@ -325,12 +325,11 @@ void box_ui_render_meters(uint16_t *framebuffer,
     }
 
     /* These are the only changing pixels on the performance page. Keeping
-     * both meters in one shallow top-row strip prevents a full-frame flush.
-     * No labels and no outer margins: the whole strip is the two meters. */
-    fill(framebuffer, (int)BOX_UI_METER_X0, (int)BOX_UI_METER_Y,
-         (int)BOX_UI_METER_STRIP_W, (int)BOX_UI_METER_H, UI_BG);
-    meter(framebuffer, (int)BOX_UI_METER_X0, 11, input_level);
-    meter(framebuffer, (int)BOX_UI_METER_X1, 11, output_level);
+     * both meters in one shallow top-row strip prevents a full-frame flush. */
+    fill(framebuffer, 38, 8, 110, 11, UI_BG);
+    fill(framebuffer, 198, 8, 110, 11, UI_BG);
+    meter(framebuffer, 38, 11, input_level);
+    meter(framebuffer, 198, 11, output_level);
 }
 
 void box_ui_render_meter_header(uint16_t *fb,
@@ -338,6 +337,8 @@ void box_ui_render_meter_header(uint16_t *fb,
                                     uint8_t output_level)
 {
     if (!fb) return;
+    text_center(fb, 22, 12, "IN", UI_INK, 1, 1);
+    text_center(fb, 182, 12, "OUT", UI_INK, 1, 1);
     box_ui_render_meters(fb, input_level, output_level);
 }
 
@@ -645,10 +646,6 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
     first_x = shown ? ((int)BOX_UI_WIDTH - ((int)(shown - 1U) * 63 + 56)) / 2 - 1 : 0;
 
     box_ui_render_meter_header(fb, state->input_level, state->output_level);
-    if (state->resource_text[0]) {
-        text_right(fb, (int)BOX_UI_WIDTH - (int)BOX_UI_METER_GAP, 12,
-                   state->resource_text, state->resource_alert ? UI_RED : UI_INK, 1, 1);
-    }
     dotted_rule_color(fb, 27,
                       state->global_eq_enabled ? UI_CYAN : UI_GRID);
     render_main_controls(fb, state);

@@ -224,28 +224,9 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
-### 0.2.125
+### 0.2.128
 
-- The main-screen CPU/memory readout now includes percent signs: `C:99% M:99%`.
-
-### 0.2.124
-
-- The main-screen CPU/memory readout turns red when either shown value reaches
-  95% (white otherwise), and the meter row now uses the same 8 px margin on the
-  left, between the meters and on the right after the readout.
-
-### 0.2.123
-
-- The main-screen CPU/memory readout now reads `C:99 M:99`, and the meter row
-  keeps its original left margin: the gap between the meters is reduced so the
-  text fits after the output meter.
-
-### 0.2.122
-
-- The main screen's top row now shows CPU and memory percentages (`99 99`) at
-  the top right, refreshed about every 10 seconds. The IN/OUT labels were
-  removed and the two meters sit at the screen edges; the meter boxes
-  themselves are unchanged.
+- Removed the main-screen CPU/memory readout.
 
 ### 0.2.121
 
