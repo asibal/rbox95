@@ -62,7 +62,9 @@ the App falls back to a compiled catalog of the supported workspace and communit
 `org.tonio.rbox95.fx.delay`, Micro Reverb `org.tonio.rbox95.fx.reverb`, Micro Chorus
 `org.tonio.rbox95.fx.chorus`, Micro Flanger `org.tonio.rbox95.fx.flanger` and Micro
 Tremolo `org.tonio.rbox95.fx.tremolo`, from the App-owned `algorithms/micro-*` projects)
-matched by entry name, and marks anything else `ID ?`.
+matched by entry name, and marks anything else `ID ?`. The standalone SDK example
+`sdk_*` block packs are not in the compiled catalog: they resolve only through
+`entry_pack_id()` on newer firmware or a user-saved catalog entry.
 
 The 1.1.0 SDK is installed in the shared cache from a working copy
 (`…/T/opencode/resona-sdk-1.1.0`, hash in `resona.sdk.lock`). **Do not run bare

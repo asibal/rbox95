@@ -184,6 +184,29 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.156
+
+- Support for the **Multiverb** (`org.vard.multiverb`), **ITG BOMBDROP DSP**
+  (`org.itg.bombdrop-dsp`), **Error** (`org.example.error`), **Capture AMP GAIN**
+  (`com.captureampgain.resona`), **Capture Tone EQ** (`org.example.capture-tone-eq`),
+  **Microtubes X Ultra** (`org.example.darkglass`), **Psychedelic Bass** (`org.example.my-effect`),
+  **Sitar** (`com.gr55.sitar`), **Grand Organ** (`org.example.grand-organ`), **Guitar Synth**
+  (`org.local.guitar-synth`), **Rockman** (`org.example.rockman`), **My Effect**
+  (`org.example.my-effect`), **cali76** (`org.example.cali76`), **BASS EQ（PARA）**
+  (`org.example.bass-eq-para`), **Reflections** (`org.example.reflections`), **BASS EQ(NORMAL)**
+  (`org.example.bass-eq-normal`), **BASS EQ(HEAVY)** (`org.example.bass-eq-heavy`), **Proeq4**
+  (`org.example.proeq4`), **BASS COMP** (`org.example.bass-comp`), **BASS MICRO SYNTH**
+  (`org.example.bass-micro-synth`), **X BASS DRIVE** (`org.example.x-bass-drive`), **Vowel Choir**
+  (`org.resona.sound.vowel-choir`), **Tuned Ring** (`org.resona.sound.tuned-ring`), **Spiral Echo**
+  (`org.resona.sound.spiral-echo`), **Shard Echo** (`org.resona.sound.shard-echo`), **Grain Cloud**
+  (`org.resona.sound.grain-cloud`), **Dust Memory** (`org.resona.sound.dust-memory`), **Bounce Echo**
+  (`org.resona.sound.bounce-echo`) and **Glitch Grid** (`org.resona.sound.glitch-grid`) RPK
+  effects: they can now be added from the ADD EFFECT page and from the web editor once the
+  pack is installed on the box.
+- The standalone SDK example block packs (`sdk_*`) are no longer in the compiled fallback
+  catalog: on firmware without `entry_pack_id()` they show as `ID ?` unless their ID is saved
+  in the web editor's user catalog; newer firmware still resolves them by their pack ID.
+
 ### 0.2.155
 
 - Web editor preset export/import: presets now include **scenes** (only changed effect blocks
