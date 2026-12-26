@@ -153,7 +153,6 @@
   </label>
   <button id="connectBtn">Connect</button>
   <button id="installBtn" hidden>Install app</button>
-  <button id="refreshBtn" hidden>Refresh</button>
   <button id="managerBtn" hidden>Device Manager</button>
   <span class="spacer"></span>
 </header>
@@ -177,24 +176,22 @@ Changes are live on the Box as you move controls; Device Settings and Global EQ 
 supported in this web editor — use the Box's own Settings page for those.</p>
 
 <section id="managerSection" hidden>
-<h2>Device Manager</h2>
-<p>RBOX95 will only recognize an installed effect on your device once you save the effect ID here.
-This section uses the editor connection above; its messages appear in the top-bar status.</p>
+<br>
+  <h2>Device Manager</h2>
 
-<hr>
 <h3>Save an Effect ID</h3>
-<p><b>Reminder: install the effect on your device before saving the Effect ID here.</b> <br>If the installed effect is not showing on Step 1, restart your device (Settings &gt; Restart Device) then refresh this page.</p>
+<p><b>Reminder:</b> if the installed effect is not showing on Step 1, restart your device (Settings &gt; Restart Device) then refresh this page.</p>
 
 <label for="mgrPack"><b>STEP 1:</b> Select the installed effect on your device:
   <select id="mgrPack" disabled></select>
 </label>
 
-<label><b>STEP 2:</b> Upload the effect rpk file to determine the effect ID
+<label><b>STEP 2:</b> Upload the effect rpk file to determine the effect ID:
   <input type="file" id="mgrRpkFile" accept=".rpk">
 </label>
 <p id="mgrRpkInfo"></p>
 
-<label for="mgrEffectId">or enter the Effect ID manually:
+<label for="mgrEffectId">Effect ID:
   <input type="text" id="mgrEffectId" placeholder="org.example.delay">
 </label>
 
@@ -205,8 +202,8 @@ This section uses the editor connection above; its messages appear in the top-ba
 <ul id="mgrSaved"></ul>
 
 <hr>
-<h3>Batch Import/Export Effect IDs</h3>
-
+<p><button id="mgrBatchIdsToggle" type="button" aria-expanded="false" aria-controls="mgrBatchIdsBody">Batch Import/Export Effect IDs...</button></p>
+<div id="mgrBatchIdsBody" hidden>
 <h4>Import effect IDs</h4>
 <p><label for="mgrEffectIdsImportJson">Effect IDs (JSON)</label>
 <textarea id="mgrEffectIdsImportJson" rows="10" cols="60" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea></p>
@@ -222,6 +219,7 @@ This section uses the editor connection above; its messages appear in the top-ba
 Import reads that list back and saves any entries that are not already saved (duplicates are skipped);
 a plain ID string is also accepted and saved with the ID itself as its name.
 If the JSON is invalid, nothing is imported.</p>
+</div>
 
 <hr>
 <h3>Backup your data</h3>
@@ -234,6 +232,7 @@ saved effect IDs, and custom MIDI controls.</p>
 <p>Importing replaces all of it on the box; load a preset
 slot afterwards to hear it.</p>
 <p><label>Import file <input type="file" id="mgrImportFile" accept=".json,application/json"></label>
+<br>
 <button id="mgrImport" disabled>Import</button></p>
 
 <hr>
@@ -248,6 +247,7 @@ Up to 20 entries, saved on the box. MIDI CC 20–24 stay reserved for preset/sce
 <label>Target effect
   <select id="mgrMidiEffect" disabled></select>
 </label>
+<p class="hint">Target effect only shows effects that are used on the current preset.</p>
 <label>Target parameter
   <select id="mgrMidiParam" disabled></select>
 </label>
@@ -260,7 +260,7 @@ Up to 20 entries, saved on the box. MIDI CC 20–24 stay reserved for preset/sce
 <label>Preset Number (0 = all presets)
   <input type="number" id="mgrMidiPreset" min="0" max="12" step="1" value="0" disabled>
 </label>
-<p><button id="mgrMidiAdd" disabled>Add Control</button></p>
+<p><button id="mgrMidiAdd" disabled>Add Custom Midi Control</button></p>
 
 <h4>Saved Custom Midi Controls</h4>
 <ul id="mgrMidiList"></ul>
@@ -2632,8 +2632,7 @@ if (typeof document !== "undefined") {
     for (const opt of mode.options) {
       if (opt.value === "1") opt.disabled = !allow;
     }
-    if (!allow) mode.value = "0";
-    else mode.value = "1";
+    mode.value = "0"; /* Always default to Normalized. */
   }
   function updateMgrMidiAddState() {
     const btn = $("mgrMidiAdd");
@@ -2933,7 +2932,7 @@ if (typeof document !== "undefined") {
     let name = $("mgrPack").value;
     if (!name && mgrDetectedRpk) name = mgrDetectedRpk.name;
     if (!name || !id) { mgrSetStatus("Pick an effect or choose its .rpk file, and make sure the ID is filled in."); return; }
-    if (name.length > 23) { mgrSetStatus("'" + name + "' is too long for the box's saved-ID list (23 characters max). Install the pack on the box, Refresh, and pick it from Unresolved effect instead."); return; }
+    if (name.length > 23) { mgrSetStatus("'" + name + "' is too long for the box's saved-ID list (23 characters max). Install the pack on the box, refresh this page, and pick it from Unresolved effect instead."); return; }
     if (!S.client) { mgrSetStatus("Connect to the box first (editor connection above)."); return; }
     try {
       await S.client.addCatalog(name, id);
@@ -2962,7 +2961,7 @@ if (typeof document !== "undefined") {
       $("mgrRpkInfo").textContent = "Read from file: " + meta.name +
         (meta.version ? " v" + meta.version : "") + " — " + meta.id +
         (matched ? ". It matches the unresolved effect selected above."
-                 : ". No matching unresolved effect yet — if this pack is not installed on the box yet, install it first, Refresh, then Save.");
+                 : ". No matching unresolved effect yet — if this pack is not installed on the box yet, install it first, refresh this page, then Save.");
       $("mgrAdd").disabled = !S.client;
     } catch (e) {
       $("mgrRpkInfo").textContent = "Could not read that file: " + e.message + ".";
@@ -3155,7 +3154,6 @@ if (typeof document !== "undefined") {
     const ms = document.getElementById("managerSection");
     if (ms) ms.hidden = true;
     disarmTopSave();
-    $("refreshBtn").hidden = true;
     $("portRow").hidden = true;
     render();
     refreshManager();
@@ -3201,7 +3199,6 @@ if (typeof document !== "undefined") {
     if ($("transportSel")) $("transportSel").disabled = true;
     $("managerBtn").hidden = false;
     $("topSaveBtn").disabled = false;
-    $("refreshBtn").hidden = false;
     $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · ${label}`;
     await refreshAll();
     setStatus("Connected · RBOX95");
@@ -3296,7 +3293,6 @@ if (typeof document !== "undefined") {
         $("connectBtn").textContent = "Disconnect";
         $("managerBtn").hidden = false;
         $("topSaveBtn").disabled = false;
-        $("refreshBtn").hidden = false;
         $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · demo (simulated Box)`;
         await refreshAll();
         setStatus("Demo connected.");
@@ -3383,7 +3379,12 @@ if (typeof document !== "undefined") {
     try { await S.client.savePreset(slot, true); await refreshAll(); setStatus("Saved."); }
     catch (e) { toast(e.message); }
   });
-  $("refreshBtn").addEventListener("click", () => act(async () => undefined));
+  $("mgrBatchIdsToggle").addEventListener("click", () => {
+    const body = document.getElementById("mgrBatchIdsBody");
+    if (!body) return;
+    body.hidden = !body.hidden;
+    $("mgrBatchIdsToggle").setAttribute("aria-expanded", String(!body.hidden));
+  });
   $("usePortsBtn").addEventListener("click", async () => {
     const input = S.access.inputs.get($("inSel").value);
     const output = S.access.outputs.get($("outSel").value);
