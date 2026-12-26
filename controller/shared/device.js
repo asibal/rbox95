@@ -1,7 +1,7 @@
 import './creator.js';
 import './identity.js';
 // Host-independent raw MIDI. Native host owns BT/USB framing. Browsers use Web MIDI.
-export async function openDevice(target,onMessage,onDisconnect,{inputId,outputId,demo}={}) {
+export async function openDevice(target,onMessage,onDisconnect,{inputId,outputId,demo,exactVersion=true}={}) {
   if(new URLSearchParams(location.search).get('demo')==='1') {
     if(demo)return demo(onMessage); // interface-specific simulator
     let value=0;
@@ -18,7 +18,8 @@ export async function openDevice(target,onMessage,onDisconnect,{inputId,outputId
   input.onmidimessage=event=>{client.handleMessage(event.data);onMessage(event.data);};
   try {
     const identity=await client.identify();
-    if(identity.mode!=='app'||identity.appId!==target.appId||identity.appVersion!==target.appVersion)throw Error(`Requires ${target.appName||target.appId} v${target.appVersion}; the running App does not match.`);
+    const versionOk=!exactVersion||identity.appVersion===target.appVersion;
+    if(identity.mode!=='app'||identity.appId!==target.appId||!versionOk)throw Error(exactVersion?`Requires ${target.appName||target.appId} v${target.appVersion}; the running App does not match.`:`Requires ${target.appName||target.appId}; the running App does not match.`);
   }catch(e){input.onmidimessage=null;client.close();throw e;}
   client.close();
   access.onstatechange=event=>{if(event.port.state==='disconnected')onDisconnect();};

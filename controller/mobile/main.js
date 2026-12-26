@@ -844,11 +844,17 @@ async function connect() {
       target,
       bytes => state.receive(bytes),
       onDisconnect,
-      { demo: onMessage => new DemoBox(onMessage) },
+      { demo: onMessage => new DemoBox(onMessage), exactVersion: false },
     );
     state.setTransport(device);
     connectBtn.textContent = 'Connected';
     await state.refresh();
+    // The Box app reports its own protocol version in HELLO. Any app
+    // version is accepted (the exact build is not pinned); the protocol
+    // this controller speaks must match the one the Box app speaks.
+    if (state.hello && state.hello.protocol !== target.protocolVersion) {
+      throw new Error(`Protocol mismatch: this controller speaks v${target.protocolVersion}, the Box app speaks v${state.hello.protocol}. Update the controller or the Box app.`);
+    }
     $('appInfo').textContent = state.hello
       ? `${state.hello.name} ${state.hello.version} · protocol ${state.hello.protocol}${device.transport === 'demo' ? ' · demo (simulated Box)' : ''}`
       : '';
