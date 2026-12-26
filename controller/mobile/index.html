@@ -3,26 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>App Controller</title>
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#121212">
+  <title>RBOX95 Mobile Controller</title>
   <link rel="stylesheet" href="../shared/control.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div id="topbar">
+    <span class="brand">RBOX95</span>
+    <span id="status" class="status">Not connected.</span>
+    <span class="spacer"></span>
+    <button id="connectBtn" type="button">Connect</button>
+    <button id="topSaveBtn" type="button" disabled>Save Preset</button>
+  </div>
   <main>
-    <section class="control" aria-label="App control">
-      <div class="control-heading">
-        <label for="value">App value</label>
-        <output id="readout" for="value">0%</output>
-      </div>
-      <div class="fader">
-        <input id="value" type="range" min="0" max="127" value="0" disabled>
-        <div class="scale" aria-hidden="true"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
-      </div>
-    </section>
-    <div class="connection">
-      <p id="status" role="status">Connect your Box App</p>
-      <button id="connect" type="button">Connect MIDI</button>
-    </div>
+    <p id="errorBox" class="error" role="alert"></p>
+    <div id="appInfo" class="hint"></div>
+    <section id="content"></section>
+    <p class="hint footer-hint">Connect over USB MIDI (or the companion app), or add
+      <code>?demo=1</code> to preview against a simulated Box.</p>
   </main>
   <script type="module" src="main.js"></script>
 </body>

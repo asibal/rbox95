@@ -1,8 +1,9 @@
 import './creator.js';
 import './identity.js';
 // Host-independent raw MIDI. Native host owns BT/USB framing. Browsers use Web MIDI.
-export async function openDevice(target,onMessage,onDisconnect,{inputId,outputId}={}) {
+export async function openDevice(target,onMessage,onDisconnect,{inputId,outputId,demo}={}) {
   if(new URLSearchParams(location.search).get('demo')==='1') {
+    if(demo)return demo(onMessage); // interface-specific simulator
     let value=0;
     return {transport:'demo',send:async bytes=>{if(bytes[1]===20)value=bytes[2];queueMicrotask(()=>onMessage(new Uint8Array([0xb0,20,value])));},close(){}};
   }
