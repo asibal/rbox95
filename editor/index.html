@@ -2244,6 +2244,7 @@ if (typeof document !== "undefined") {
   /* Presets dropdown, like Scenes below: choosing a slot loads it on the
    * Box straight away (empty slots become the active, unsaved slot). Save
    * stores the playing chain in the selected slot. */
+  let presetIoVisible = false;
   function presetsHtml() {
     if (!S.presets) return "";
     const dirty = S.presets.dirty;
@@ -2260,7 +2261,13 @@ if (typeof document !== "undefined") {
       <div class="row">
         <button data-act="renamepreset" ${activeInfo && activeInfo.used ? "" : "disabled"}>Rename</button>
         <button data-act="saveaspreset">Save As</button>
-      </div>`;
+        <button data-act="presetio" aria-expanded="${presetIoVisible}">...</button>
+      </div>
+      ${presetIoVisible ? `<div class="row">
+        <button data-act="exportpreset">Export Preset</button>
+        <button data-act="importpreset">Import Preset</button>
+        <input type="file" id="presetImportFile" accept=".json,application/json" hidden>
+      </div>` : ""}`;
   }
 
   /* Rename/Save As prompt flows. A cancelled prompt (null) just does
@@ -2316,6 +2323,276 @@ if (typeof document !== "undefined") {
       }
       catch (e) { toast(e.message); }
     })();
+  }
+
+  function normEffectName(s) {
+    return String(s == null ? "" : s)
+      .replace(/^\d+[ _-]?/, "")
+      .replace(/\.rpk$/i, "")
+      .replace(/_/g, " ")
+      .trim().toLowerCase();
+  }
+
+  function displayToWire(row, value) {
+    if (!row.wxNorm) return value;
+    return isLog(row)
+      ? Math.log(Math.max(value, row.min) / row.min) / Math.log(row.max / row.min)
+      : (value - row.min) / (row.max - row.min);
+  }
+
+  function effectExportId(fx, packLabel, catalog) {
+    if (fx.kind === 1) {
+      return "factory:" + String(ENGINE_TITLES[fx.engine] || fx.title || "effect").toLowerCase();
+    }
+    for (const name of [packLabel, fx.title].filter(Boolean)) {
+      const hit = catalog.find(e => String(e.name).toLowerCase() === String(name).toLowerCase());
+      if (hit && hit.id) return hit.id;
+    }
+    const raw = String(fx.title || packLabel || "");
+    if (/^[A-Za-z0-9._-]{3,60}$/.test(raw) && raw.includes(".") && !raw.startsWith(".") &&
+        !raw.endsWith(".") && !raw.includes("..")) return raw;
+    return packLabel || raw || null;
+  }
+
+  async function exportPreset() {
+    if (!S.client) return;
+    try {
+      await runBleAction(async () => {
+        const chain = await S.client.getChain();
+        const packs = await S.client.getPacks();
+        let catalog = [];
+        try { catalog = await S.client.getCatalog(); } catch (_) { catalog = []; }
+        const effects = [];
+        for (let i = 0; i < chain.fx.length; i++) {
+          const fx = chain.fx[i];
+          const rows = toDisplayParams(fx, await S.client.getFxParams(i));
+          const bank = fx.kind === 1 && fx.engine in ENGINE_BANK ? ENGINE_BANK[fx.engine] : -1;
+          let models = [];
+          if (bank >= 0) {
+            try {
+              models = await S.client.getModels(bank);
+              S.models.set(bank, models);
+            } catch (_) { models = S.models.get(bank) || []; }
+          }
+          const modelName = bank >= 0
+            ? (fx.modelPos >= 0 && models[fx.modelPos] ? (models[fx.modelPos].name || `Slot ${fx.modelPos + 1}`) : "Auto")
+            : null;
+          const packHit = fx.kind === 1 ? null :
+            (packs.find(p => p.label.toLowerCase() === String(fx.title || "").toLowerCase())
+              || packs.find(p => normEffectName(p.label) === normEffectName(fx.title)));
+          const packLabel = packHit ? packHit.label : null;
+          const id = effectExportId(fx, packLabel, catalog);
+          const parameters = rows.map((row, pi) => {
+            const value = Number(row.value);
+            return {
+              name: row.name || `Parameter ${pi + 1}`,
+              value: Number.isFinite(value) ? Number(value.toFixed(6)) : value,
+            };
+          });
+          const eff = {
+            title: fx.title,
+            kind: fx.kind === 1 ? "FACTORY" : "RPK",
+            id,
+            enabled: !!fx.enabled,
+          };
+          if (fx.kind === 1) {
+            eff.engine = ENGINE_TITLES[fx.engine] || String(fx.engine);
+            if (fx.engine === 1) eff.variant = fx.variant === 1 ? "Auto Gate" : "Gate";
+            if (modelName !== null) eff.model = modelName;
+          }
+          eff.parameters = parameters;
+          effects.push(eff);
+        }
+        const slot = S.presets ? S.presets.slot : 0;
+        const info = S.presets && S.presets.slots ? S.presets.slots[slot] : null;
+        const presetName = info ? presetDisplayName(slot, info) : "";
+        const doc = {
+          format: "RBOX95 Preset",
+          version: 2,
+          exportedAt: new Date().toISOString(),
+          preset: { slot: slot + 1, name: presetName },
+          bypass: !!chain.bypass,
+          effects,
+        };
+        const namePart = String(presetName || "PRESET").trim()
+          .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "PRESET";
+        const datePart = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        download(`rbox95-preset-${slot + 1}-${namePart}-${datePart}.json`, JSON.stringify(doc, null, 2));
+        setStatus(`Exported preset ${slot + 1} as JSON.`);
+      });
+    } catch (e) {
+      alert("Could not export preset: " + (e.message || e));
+    }
+  }
+
+  const IMPORT_ENGINE_BY_NAME = { GATE: 1, COMP: 2, RESONA: 3, NAM: 4, CAB: 5 };
+
+  function parseImportedEffect(raw) {
+    if (!raw || typeof raw !== "object") throw new Error("invalid effect entry");
+    const m = raw.machine && typeof raw.machine === "object" ? raw.machine : {};
+    let kind = m.kind === 1 || m.kind === 2 ? m.kind : null;
+    if (kind === null) {
+      const k = String(raw.kind || raw.type || "").toUpperCase();
+      if (k === "FACTORY") kind = 1;
+      else if (k === "RPK" || k === "PACK") kind = 2;
+      else if (Number.isInteger(raw.engine) && raw.engine >= 1 && raw.engine <= 5) kind = 1;
+      else kind = 2;
+    }
+    let engine = Number.isInteger(m.engine) ? m.engine : (Number.isInteger(raw.engine) ? raw.engine : 0);
+    const title = String(m.title || raw.title || raw.name || "").trim();
+    if (kind === 1) {
+      if (engine < 1 || engine > 5) {
+        const key = String(raw.engine || title || "").toUpperCase();
+        engine = IMPORT_ENGINE_BY_NAME[key] || 0;
+      }
+      if (engine < 1 || engine > 5) throw new Error(`unknown factory effect "${title || raw.engine || ""}"`);
+    }
+    let variant = Number.isInteger(m.variant) ? m.variant : null;
+    if (variant === null && raw.variant !== undefined && raw.variant !== null) {
+      if (typeof raw.variant === "number" && Number.isInteger(raw.variant)) variant = raw.variant;
+      else variant = String(raw.variant).toLowerCase().includes("auto") ? 1 : 0;
+    }
+    if (variant === null) variant = 0;
+    const enabled = typeof m.enabled === "boolean" ? m.enabled
+      : typeof raw.enabled === "boolean" ? raw.enabled : true;
+    const packLabel = m.packLabel || raw.packLabel || raw.catalogLabel || raw.pack || null;
+    const id = raw.id || null;
+    const modelName = m.modelName !== undefined ? m.modelName : (raw.model !== undefined ? raw.model : null);
+    const modelPos = Number.isInteger(m.modelPos) ? m.modelPos : null;
+    const paramsRaw = Array.isArray(m.parameters) ? m.parameters
+      : (Array.isArray(raw.parameters) ? raw.parameters : []);
+    const params = paramsRaw.map((p, idx) => {
+      if (!p || typeof p !== "object") return null;
+      const out = {
+        index: Number.isInteger(p.index) ? p.index : idx,
+        name: typeof p.name === "string" ? p.name : "",
+        value: typeof p.value === "number" && Number.isFinite(p.value) ? p.value : null,
+        wireValue: typeof p.wireValue === "number" && Number.isFinite(p.wireValue) ? p.wireValue : null,
+      };
+      return (out.name || out.value !== null || out.wireValue !== null) ? out : null;
+    }).filter(Boolean);
+    return { kind, engine, title, variant, enabled, packLabel, id, modelName, modelPos, params };
+  }
+
+  async function importPresetFile(file) {
+    if (!S.client) return;
+    if (chainLockedByScenes()) { sceneLockAlert(); return; }
+    let doc;
+    try { doc = JSON.parse(await file.text()); }
+    catch (_) { alert("Could not import preset: the file is not valid JSON."); return; }
+    if (Array.isArray(doc)) doc = { effects: doc };
+    if (!doc || typeof doc !== "object" || !Array.isArray(doc.effects)) {
+      alert("Could not import preset: the file has no effects array.");
+      return;
+    }
+    if (doc.effects.length > 8) {
+      alert("Could not import preset: the chain can hold at most 8 effects.");
+      return;
+    }
+    try {
+      await runBleAction(async () => {
+        const packs = await S.client.getPacks();
+        let catalog = [];
+        try { catalog = await S.client.getCatalog(); } catch (_) { catalog = []; }
+        const modelCache = new Map();
+        async function bankModels(bank) {
+          if (!modelCache.has(bank)) modelCache.set(bank, await S.client.getModels(bank));
+          return modelCache.get(bank);
+        }
+        const plan = [];
+        for (const raw of doc.effects) {
+          const item = parseImportedEffect(raw);
+          if (item.kind === 1 && item.engine in ENGINE_BANK) {
+            const models = await bankModels(ENGINE_BANK[item.engine]);
+            let target = item.modelPos;
+            const name = item.modelName;
+            if (typeof name === "string" && name && name.toLowerCase() !== "auto") {
+              const hit = models.findIndex(m => String(m.name || "").toLowerCase() === name.toLowerCase());
+              if (hit >= 0) target = hit;
+              else throw new Error(`model "${name}" for ${item.title || ENGINE_TITLES[item.engine]} is not installed on this Box`);
+            } else if (typeof name === "string" && name.toLowerCase() === "auto") {
+              target = -1;
+            }
+            if (target === null) target = -1;
+            if (target >= 0 && target >= models.length) {
+              throw new Error(`model slot ${target + 1} for ${item.title || "effect"} is not available on this Box`);
+            }
+            item.resolvedModel = target;
+          }
+          if (item.kind === 1) {
+            item.matchLabel = ENGINE_TITLES[item.engine] || item.title || "";
+          } else {
+            const candidates = [item.packLabel, item.title, item.id].filter(Boolean).map(String);
+            if (item.id) {
+              const byId = catalog.find(c => String(c.id).toLowerCase() === String(item.id).toLowerCase());
+              if (byId) candidates.unshift(byId.name);
+            }
+            for (const cand of candidates) {
+              let idx = packs.findIndex(p => p.label.toLowerCase() === cand.toLowerCase());
+              if (idx < 0) idx = packs.findIndex(p => normEffectName(p.label) === normEffectName(cand));
+              if (idx >= 0) { item.matchLabel = packs[idx].label; break; }
+            }
+            if (!item.matchLabel) {
+              throw new Error(`effect "${item.title || item.id || item.packLabel || "RPK"}" is not installed on this Box`);
+            }
+          }
+          plan.push(item);
+        }
+        if (S.chain && S.chain.fx && S.chain.fx.length &&
+            !confirm("Replace the current effect chain with the imported preset?")) return;
+        const current = await S.client.getChain();
+        for (let i = current.fx.length - 1; i >= 0; i--) await S.client.removeFx(i);
+        const freshPacks = await S.client.getPacks();
+        for (let i = 0; i < plan.length; i++) {
+          const item = plan[i];
+          let packIdx = -1;
+          if (item.matchLabel) {
+            packIdx = freshPacks.findIndex(p => p.label.toLowerCase() === item.matchLabel.toLowerCase());
+            if (packIdx < 0) packIdx = freshPacks.findIndex(p => normEffectName(p.label) === normEffectName(item.matchLabel));
+          }
+          if (packIdx < 0) throw new Error(`effect "${item.title || item.matchLabel || "RPK"}" is no longer available`);
+          if (freshPacks[packIdx].state !== 0) {
+            throw new Error(`effect "${freshPacks[packIdx].label}" is not addable (save its Effect ID in Device Manager first)`);
+          }
+          await S.client.addPack(packIdx, i);
+          if (item.kind === 1 && item.engine in ENGINE_BANK) {
+            await S.client.setModel(i, item.resolvedModel === undefined ? -1 : item.resolvedModel);
+          }
+          if (item.kind === 1 && item.engine === 1 && item.variant === 1) {
+            await S.client.setVariant(i, 1);
+          }
+          if (item.enabled === false) await S.client.setEnabled(i, false);
+          if (item.params.length) {
+            const rows = toDisplayParams({ kind: item.kind, engine: item.engine, variant: item.variant },
+              await S.client.getFxParams(i));
+            for (const p of item.params) {
+              let pidx = -1;
+              if (p.name) pidx = rows.findIndex(r => String(r.name || "").toLowerCase() === p.name.toLowerCase());
+              if (pidx < 0 && Number.isInteger(p.index) && p.index >= 0 && p.index < rows.length) pidx = p.index;
+              if (pidx < 0) {
+                if (p.name) throw new Error(`parameter "${p.name}" was not found on ${item.title || "effect"}`);
+                continue;
+              }
+              const row = rows[pidx];
+              let wire = p.wireValue;
+              if (wire === null) {
+                if (p.value === null) continue;
+                wire = displayToWire(row, p.value);
+              }
+              if (p.value !== null && Number.isFinite(Number(row.value)) &&
+                  Math.abs(Number(row.value) - Number(p.value)) < 1e-6) continue;
+              await S.client.setParam(i, pidx, wire);
+            }
+          }
+        }
+        if (typeof doc.bypass === "boolean") await S.client.setBypass(doc.bypass);
+        await refreshAll();
+        setStatus("Preset imported — press Save Preset to store it.");
+      });
+    } catch (e) {
+      alert("Could not import preset: " + (e.message || e));
+      await refreshAll().catch(() => undefined);
+    }
   }
 
   /* Scenes live directly below Presets. The dropdown shows the active
@@ -2508,6 +2785,12 @@ if (typeof document !== "undefined") {
 
   document.addEventListener("change", e => {
     const el = e.target;
+    if (el.id === "presetImportFile") {
+      const file = el.files && el.files[0];
+      el.value = "";
+      if (file) void importPresetFile(file);
+      return;
+    }
     const act = el.dataset && el.dataset.act;
     if (!act || !S.client) return;
     const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
@@ -2656,6 +2939,14 @@ if (typeof document !== "undefined") {
       renameActivePreset();
     } else if (act === "saveaspreset") {
       saveAsPreset();
+    } else if (act === "presetio") {
+      presetIoVisible = !presetIoVisible;
+      render();
+    } else if (act === "exportpreset") {
+      void exportPreset();
+    } else if (act === "importpreset") {
+      const f = document.getElementById("presetImportFile");
+      if (f) f.click();
     } else if (act === "addscene") {
       act2(() => S.client.addScene());
     } else if (act === "deletescene") {

@@ -84,7 +84,10 @@ backup/restore.
   a phone use Chrome on Android over HTTPS). Changes are
   live as you move them; use a slot's **Save** to store them. The **Rename** button next to the
   preset dropdown renames the selected preset on the Box (web only, up to 5 characters), and
-  **Save As** asks for a preset number and stores the playing chain in that slot. Device Settings and Global EQ are
+  **Save As** asks for a preset number and stores the playing chain in that slot. The **...**
+  button after **Save As** reveals **Export Preset** and **Import Preset**: Export downloads the
+  current chain as readable JSON, and Import recreates the chain from such a file step by step
+  (installed effects and models must be present on the Box). Device Settings and Global EQ are
   currently not supported in the web editor — use the Box's own Settings page for those.
   Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
   of the current one) or delete the active scene — the same rules as on the Box, including
@@ -179,6 +182,21 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.154
+
+- Web editor preset export: filename now includes the preset name
+  (`rbox95-preset-<slot>-<name>-<date>.json`), and the JSON was simplified to one readable
+  effect object per chain slot with only the data needed to recreate it (no duplicate
+  `machine` block, ranges, steps, defaults, or units). Import always applies to the current
+  preset and ignores the exported slot number.
+
+### 0.2.153
+
+- Web editor: added a **...** button after **Save As** that reveals **Export Preset** (downloads
+  the current chain as readable JSON, including effect IDs, models and named parameters) and
+  **Import Preset** (recreates the chain from an exported JSON file step by step through the
+  existing editor protocol).
 
 ### 0.2.152
 
