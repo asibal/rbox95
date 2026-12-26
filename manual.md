@@ -92,6 +92,7 @@ backup/restore.
   The Device Manager also has a **Batch Import/Export Effect IDs** button that opens its
   bulk JSON import/export section, and holds **Custom Midi Control** entries (add/delete
   only, up to 20), which map MIDI CCs to effect parameters; see the MIDI paragraph above.
+  **Touch Control Settings** is the last section of the Device Manager.
   Add `?demo=1` to the page address to preview it against a simulated Box, no hardware needed.
   For effects the box cannot yet identify, the separate page in `web/` (`web/index.html`,
   also hostable via GitHub Pages — see `web/README.md`) reads an effect's ID from its
@@ -176,6 +177,21 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.143
+
+- Web editor: clicking the top bar scrolls back to the top of the page, except when
+  **Save Preset** is clicked.
+
+### 0.2.142
+
+- Web editor: while connected, hide the connection-type selector and the "Open this page in
+  Chrome or Edge..." help text; while disconnected, hide **Save Preset**.
+
+### 0.2.141
+
+- Web editor Device Manager: saved effect IDs are shown as a numbered list, **Custom Midi
+  Control** is above **Backup your data**, and **Touch Control Settings** is the last section.
 
 ### 0.2.140
 

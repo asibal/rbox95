@@ -141,17 +141,15 @@
 <div id="topbar">
   <span id="status" class="status">Not connected.</span>
   <span class="spacer"></span>
-  <button id="topSaveBtn" disabled>Save Preset  </button>
+  <button id="topSaveBtn" disabled hidden>Save Preset  </button>
 </div>
 <header>
   <h1>RBOX95 Editor 💾</h1>
-  <label>Connection
-    <select id="transportSel" aria-label="Connection type">
+  <button id="connectBtn">Connect</button>
+  <select id="transportSel" aria-label="Connection type">
       <option value="usb">USB MIDI</option>
       <option value="ble">Bluetooth LE</option>
     </select>
-  </label>
-  <button id="connectBtn">Connect</button>
   <button id="installBtn" hidden>Install app</button>
   <button id="managerBtn" hidden>Device Manager</button>
   <span class="spacer"></span>
@@ -164,19 +162,11 @@
 </div>
 <div id="appInfo" class="hint"></div>
 <main id="content"></main>
-<p class="hint">Open this page in Chrome or Edge, plug the Box in over USB-C (USB MIDI), or choose
+<p id="connectHint" class="hint">Open this page in Chrome or Edge, plug the Box in over USB-C (USB MIDI), or choose
 <b>Bluetooth LE</b>, make sure Bluetooth is enabled on the Box (Settings), press Connect and pick
-the Box's MIDI device (not its Audio device). Browsers only allow MIDI/Bluetooth on secure pages:
-serve this folder with any static server (for example <code>python3 -m http.server</code> in this
-folder, on localhost) or open it over https — on a phone, a plain <code>http://</code> LAN address
-does not expose Bluetooth, so use an https page. Bluetooth LE is slower than USB and only one
-Bluetooth MIDI host can be connected at a time.
-Add <code>?demo=1</code> to preview the page against a simulated box, no hardware needed.
-Changes are live on the Box as you move controls; Device Settings and Global EQ are currently not
-supported in this web editor — use the Box's own Settings page for those.</p>
+the Box's MIDI device (not its Audio device). Add <code>?demo=1</code> to preview the page against a simulated box, no hardware needed.</p>
 
 <section id="managerSection" hidden>
-<br>
   <h2>Device Manager</h2>
 
 <h3>Save an Effect ID</h3>
@@ -199,7 +189,7 @@ supported in this web editor — use the Box's own Settings page for those.</p>
 
 <hr>
 <h3>Saved Effect IDs</h3>
-<ul id="mgrSaved"></ul>
+<ol id="mgrSaved"></ol>
 
 <hr>
 <p><button id="mgrBatchIdsToggle" type="button" aria-expanded="false" aria-controls="mgrBatchIdsBody">Batch Import/Export Effect IDs...</button></p>
@@ -220,20 +210,6 @@ Import reads that list back and saves any entries that are not already saved (du
 a plain ID string is also accepted and saved with the ID itself as its name.
 If the JSON is invalid, nothing is imported.</p>
 </div>
-
-<hr>
-<h3>Backup your data</h3>
-<p>Backup includes everything in the box's app storage: all 12 presets, settings,
-saved effect IDs, and custom MIDI controls.</p>
-<p><button id="mgrBackup" disabled>Backup to file</button></p>
-
-<hr>
-<h3>Restore your data</h3>
-<p>Importing replaces all of it on the box; load a preset
-slot afterwards to hear it.</p>
-<p><label>Import file <input type="file" id="mgrImportFile" accept=".json,application/json"></label>
-<br>
-<button id="mgrImport" disabled>Import</button></p>
 
 <hr>
 <h3>Custom Midi Control</h3>
@@ -264,6 +240,23 @@ Up to 20 entries, saved on the box. MIDI CC 20–24 stay reserved for preset/sce
 
 <h4>Saved Custom Midi Controls</h4>
 <ul id="mgrMidiList"></ul>
+
+<hr>
+<h3>Backup your data</h3>
+<p>Backup includes everything in the box's app storage: all 12 presets, settings,
+saved effect IDs, and custom MIDI controls.</p>
+<p><button id="mgrBackup" disabled>Backup to file</button></p>
+
+<hr>
+<h3>Restore your data</h3>
+<p>Importing replaces all of it on the box; load a preset
+slot afterwards to hear it.</p>
+<p><label>Import file <input type="file" id="mgrImportFile" accept=".json,application/json"></label>
+<br>
+<button id="mgrImport" disabled>Import</button></p>
+
+<hr>
+<div id="touchCfgManager"></div>
 </section>
 
 <script>
@@ -2297,7 +2290,7 @@ if (typeof document !== "undefined") {
 
   let touchCfgVisible = false;
   function touchCfgHtml() {
-    return `<h2>Touch Control Settings</h2>
+    return `<h3>Touch Control Settings</h3>
       <button id="showTouchBtn" ${touchCfgVisible ? "hidden" : ""}>Show Touch Control Settings</button>
       <div id="touchCfgBody" ${touchCfgVisible ? "" : "hidden"}>
       <div class="row">
@@ -2359,7 +2352,9 @@ if (typeof document !== "undefined") {
     if (!S.client || !S.chain) { c.innerHTML = ""; return; }
     c.innerHTML = presetsHtml() + scenesHtml()
       + `<h2>Effects Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
-      + addHtml() + touchCfgHtml();
+      + addHtml();
+    const touchHost = document.getElementById("touchCfgManager");
+    if (touchHost) touchHost.innerHTML = touchCfgHtml();
     setTopSaveLabel();
   }
 
@@ -3148,8 +3143,10 @@ if (typeof document !== "undefined") {
     pendingParams.clear();
     $("connectBtn").textContent = "Connect";
     $("connectBtn").disabled = false;
-    if ($("transportSel")) $("transportSel").disabled = false;
+    if ($("transportSel")) { $("transportSel").disabled = false; $("transportSel").hidden = false; }
+    if ($("connectHint")) $("connectHint").hidden = false;
     $("topSaveBtn").disabled = true;
+    $("topSaveBtn").hidden = true;
     $("managerBtn").hidden = true;
     const ms = document.getElementById("managerSection");
     if (ms) ms.hidden = true;
@@ -3196,9 +3193,11 @@ if (typeof document !== "undefined") {
     Object.assign(S, { client, transport, input: extra.input || null, output: extra.output || null, hello });
     $("connectBtn").textContent = "Disconnect";
     $("connectBtn").disabled = false;
-    if ($("transportSel")) $("transportSel").disabled = true;
+    if ($("transportSel")) { $("transportSel").disabled = true; $("transportSel").hidden = true; }
+    if ($("connectHint")) $("connectHint").hidden = true;
     $("managerBtn").hidden = false;
     $("topSaveBtn").disabled = false;
+    $("topSaveBtn").hidden = false;
     $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · ${label}`;
     await refreshAll();
     setStatus("Connected · RBOX95");
@@ -3291,8 +3290,11 @@ if (typeof document !== "undefined") {
         const hello = await client.hello();
         Object.assign(S, { client, transport: null, hello, input: null, output: null });
         $("connectBtn").textContent = "Disconnect";
+        if ($("transportSel")) { $("transportSel").disabled = true; $("transportSel").hidden = true; }
+        if ($("connectHint")) $("connectHint").hidden = true;
         $("managerBtn").hidden = false;
         $("topSaveBtn").disabled = false;
+        $("topSaveBtn").hidden = false;
         $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · demo (simulated Box)`;
         await refreshAll();
         setStatus("Demo connected.");
@@ -3342,6 +3344,10 @@ if (typeof document !== "undefined") {
   }
 
   $("connectBtn").addEventListener("click", connect);
+  $("topbar").addEventListener("click", e => {
+    if (e.target.closest && e.target.closest("#topSaveBtn")) return;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
   $("managerBtn").addEventListener("click", () => {
     const s = document.getElementById("managerSection");
     if (!s) return;
