@@ -47,8 +47,8 @@ RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. 
 - Install a new RPK effect to your device from the Livtra Creator Lab website.
 - After installing, download the package file (RPK file).
 - Restart the device (Settings > Restart Device)
+- Try to add the newly installed effect in the chain. If the new effect shows "RPK", it means it's already supported and you can start using the effect (skip the next steps). If the effect shows "ID ?", you have to add the Effect ID on the next step.
 - Go to [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) > Device Manager > Save an Effect ID > select the installed effect, upload the effect RPK file, click Save.
-- Some effects are already supported by default so you may not need to add the Effect ID.
 - You can now add the new effect to your chain.
 
 ## Midi CC (Bluetooth & USB)
@@ -64,7 +64,7 @@ RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. 
 You can play solo effects on its own UI by going to Settings > Solo effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95.
 
 ## Tuner
-This box app does not have a built in tuner. You need to install a tuner effect (RPK) into the device. I recommend ITG STROBO TUNER. When a tuner effect is installed, go to Settings > Solo effect > select the tuner effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95. ITG STROBO TUNER is already supported by default, you don't have to add it to the Web Editor > Device Manager. If you installed other effects, make sure to add the RPK file using the Device Manager.
+This box app does not have a built in tuner. You need to install a tuner effect (RPK) into the device. I recommend ITG STROBO TUNER. When a tuner effect is installed, go to Settings > Solo effect > select the tuner effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95.
 
 ## CPU/DSP/memory limit
 If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings.
