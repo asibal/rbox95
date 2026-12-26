@@ -2358,30 +2358,47 @@ if (typeof document !== "undefined") {
     if (!S.client) return;
     try {
       await runBleAction(async () => {
-        const chain = await S.client.getChain();
         const packs = await S.client.getPacks();
         let catalog = [];
         try { catalog = await S.client.getCatalog(); } catch (_) { catalog = []; }
-        const effects = [];
-        for (let i = 0; i < chain.fx.length; i++) {
-          const fx = chain.fx[i];
-          const rows = toDisplayParams(fx, await S.client.getFxParams(i));
-          const bank = fx.kind === 1 && fx.engine in ENGINE_BANK ? ENGINE_BANK[fx.engine] : -1;
-          let models = [];
-          if (bank >= 0) {
+        const modelCache = new Map();
+        async function modelsFor(bank) {
+          if (!modelCache.has(bank)) {
             try {
-              models = await S.client.getModels(bank);
+              const models = await S.client.getModels(bank);
+              modelCache.set(bank, models);
               S.models.set(bank, models);
-            } catch (_) { models = S.models.get(bank) || []; }
+            } catch (_) {
+              modelCache.set(bank, S.models.get(bank) || []);
+            }
           }
-          const modelName = bank >= 0
-            ? (fx.modelPos >= 0 && models[fx.modelPos] ? (models[fx.modelPos].name || `Slot ${fx.modelPos + 1}`) : "Auto")
-            : null;
-          const packHit = fx.kind === 1 ? null :
-            (packs.find(p => p.label.toLowerCase() === String(fx.title || "").toLowerCase())
-              || packs.find(p => normEffectName(p.label) === normEffectName(fx.title)));
-          const packLabel = packHit ? packHit.label : null;
-          const id = effectExportId(fx, packLabel, catalog);
+          return modelCache.get(bank);
+        }
+        async function snapshot() {
+          const chain = await S.client.getChain();
+          const fxStates = [];
+          for (let i = 0; i < chain.fx.length; i++) {
+            const fx = chain.fx[i];
+            const rows = toDisplayParams(fx, await S.client.getFxParams(i));
+            const bank = fx.kind === 1 && fx.engine in ENGINE_BANK ? ENGINE_BANK[fx.engine] : -1;
+            let modelName = null;
+            if (bank >= 0) {
+              const models = await modelsFor(bank);
+              modelName = fx.modelPos >= 0 && models[fx.modelPos]
+                ? (models[fx.modelPos].name || `Slot ${fx.modelPos + 1}`) : "Auto";
+            }
+            const packHit = fx.kind === 1 ? null :
+              (packs.find(p => p.label.toLowerCase() === String(fx.title || "").toLowerCase())
+                || packs.find(p => normEffectName(p.label) === normEffectName(fx.title)));
+            fxStates.push({
+              fx, rows, modelName,
+              packLabel: packHit ? packHit.label : null,
+            });
+          }
+          return { chain, fxStates };
+        }
+        function buildEffectObject(state) {
+          const { fx, rows, modelName, packLabel } = state;
           const parameters = rows.map((row, pi) => {
             const value = Number(row.value);
             return {
@@ -2392,7 +2409,7 @@ if (typeof document !== "undefined") {
           const eff = {
             title: fx.title,
             kind: fx.kind === 1 ? "FACTORY" : "RPK",
-            id,
+            id: effectExportId(fx, packLabel, catalog),
             enabled: !!fx.enabled,
           };
           if (fx.kind === 1) {
@@ -2401,8 +2418,73 @@ if (typeof document !== "undefined") {
             if (modelName !== null) eff.model = modelName;
           }
           eff.parameters = parameters;
-          effects.push(eff);
+          return eff;
         }
+        const firstChain = await S.client.getChain();
+        const originalScene = firstChain.scene || 1;
+        const mask = firstChain.presentMask || 0;
+        if (mask && S.presets && S.presets.dirty &&
+            !confirm("Exporting scenes switches scenes on the Box and discards unsaved changes to the active scene. Continue?")) return;
+        let baseSnap;
+        const scenes = [];
+        try {
+          if (mask) await S.client.setScene(1);
+          baseSnap = await snapshot();
+          if (mask) {
+            for (let s = 0; s < 4; s++) {
+              if (!(mask & (1 << s))) continue;
+              const no = s + 2;
+              await S.client.setScene(no);
+              const scSnap = await snapshot();
+              const sceneEffects = [];
+              for (let i = 0; i < baseSnap.fxStates.length; i++) {
+                const base = baseSnap.fxStates[i];
+                const sc = scSnap.fxStates[i];
+                if (!sc) continue;
+                const change = { effect: i + 1, title: base.fx.title };
+                let changed = false;
+                if (!!sc.fx.enabled !== !!base.fx.enabled) {
+                  change.enabled = !!sc.fx.enabled;
+                  changed = true;
+                }
+                const changedParams = [];
+                const n = Math.max(base.rows.length, sc.rows.length);
+                for (let p = 0; p < n; p++) {
+                  const br = base.rows[p], sr = sc.rows[p];
+                  if (!br || !sr) {
+                    if (br !== sr) {
+                      const src = sr || br;
+                      const val = Number(src.value);
+                      changedParams.push({
+                        name: src.name || `Parameter ${p + 1}`,
+                        value: Number.isFinite(val) ? Number(val.toFixed(6)) : src.value,
+                      });
+                    }
+                    continue;
+                  }
+                  const bv = Number(br.value), sv = Number(sr.value);
+                  const same = Number.isFinite(bv) && Number.isFinite(sv)
+                    ? Math.abs(bv - sv) < 1e-6 : String(br.value) === String(sr.value);
+                  if (!same) {
+                    changedParams.push({
+                      name: sr.name || br.name || `Parameter ${p + 1}`,
+                      value: Number.isFinite(sv) ? Number(sv.toFixed(6)) : sr.value,
+                    });
+                  }
+                }
+                if (changedParams.length) {
+                  change.parameters = changedParams;
+                  changed = true;
+                }
+                if (changed) sceneEffects.push(change);
+              }
+              scenes.push({ scene: no, effects: sceneEffects });
+            }
+          }
+        } finally {
+          if (mask) { try { await S.client.setScene(originalScene); } catch (_) { /* best effort */ } }
+        }
+        const effects = baseSnap.fxStates.map(buildEffectObject);
         const slot = S.presets ? S.presets.slot : 0;
         const info = S.presets && S.presets.slots ? S.presets.slots[slot] : null;
         const presetName = info ? presetDisplayName(slot, info) : "";
@@ -2411,8 +2493,9 @@ if (typeof document !== "undefined") {
           version: 2,
           exportedAt: new Date().toISOString(),
           preset: { slot: slot + 1, name: presetName },
-          bypass: !!chain.bypass,
+          bypass: !!baseSnap.chain.bypass,
           effects,
+          scenes,
         };
         const namePart = String(presetName || "PRESET").trim()
           .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "PRESET";
@@ -2474,9 +2557,48 @@ if (typeof document !== "undefined") {
     return { kind, engine, title, variant, enabled, packLabel, id, modelName, modelPos, params };
   }
 
+  function parseImportedScene(rawScene, plan) {
+    if (!rawScene || typeof rawScene !== "object") throw new Error("invalid scene entry");
+    const scene = Number(rawScene.scene !== undefined ? rawScene.scene
+      : (rawScene.number !== undefined ? rawScene.number : rawScene.index));
+    if (!Number.isInteger(scene) || scene < 2 || scene > 5) {
+      throw new Error(`invalid scene number "${rawScene.scene}"`);
+    }
+    const rawEffects = Array.isArray(rawScene.effects) ? rawScene.effects : [];
+    const changes = [];
+    for (const rawEff of rawEffects) {
+      if (!rawEff || typeof rawEff !== "object") throw new Error(`invalid effect entry in scene S${scene}`);
+      let idx = Number.isInteger(rawEff.effect) ? rawEff.effect - 1
+        : (Number.isInteger(rawEff.position) ? rawEff.position - 1 : -1);
+      const title = String(rawEff.title || rawEff.name || "").trim();
+      if ((idx < 0 || idx >= plan.length) && (title || rawEff.id)) {
+        idx = plan.findIndex(item =>
+          (title && String(item.title || "").toLowerCase() === title.toLowerCase()) ||
+          (rawEff.id && String(item.id || "").toLowerCase() === String(rawEff.id).toLowerCase()));
+      }
+      if (idx < 0 || idx >= plan.length) {
+        throw new Error(`scene S${scene} references an effect that is not in the preset`);
+      }
+      const enabled = typeof rawEff.enabled === "boolean" ? rawEff.enabled : null;
+      const paramsRaw = Array.isArray(rawEff.parameters) ? rawEff.parameters : [];
+      const params = paramsRaw.map((p, pi) => {
+        if (!p || typeof p !== "object") return null;
+        const out = {
+          index: Number.isInteger(p.index) ? p.index : pi,
+          name: typeof p.name === "string" ? p.name : "",
+          value: typeof p.value === "number" && Number.isFinite(p.value) ? p.value : null,
+          wireValue: typeof p.wireValue === "number" && Number.isFinite(p.wireValue) ? p.wireValue : null,
+        };
+        return (out.name || out.value !== null || out.wireValue !== null) ? out : null;
+      }).filter(Boolean);
+      if (enabled === null && !params.length) continue;
+      changes.push({ idx, enabled, params });
+    }
+    return { scene, changes };
+  }
+
   async function importPresetFile(file) {
     if (!S.client) return;
-    if (chainLockedByScenes()) { sceneLockAlert(); return; }
     let doc;
     try { doc = JSON.parse(await file.text()); }
     catch (_) { alert("Could not import preset: the file is not valid JSON."); return; }
@@ -2538,9 +2660,52 @@ if (typeof document !== "undefined") {
           }
           plan.push(item);
         }
-        if (S.chain && S.chain.fx && S.chain.fx.length &&
-            !confirm("Replace the current effect chain with the imported preset?")) return;
-        const current = await S.client.getChain();
+        const scenePlans = [];
+        if (Array.isArray(doc.scenes)) {
+          const seenScenes = new Set();
+          for (const rawScene of doc.scenes) {
+            const sp = parseImportedScene(rawScene, plan);
+            if (seenScenes.has(sp.scene)) throw new Error(`duplicate scene S${sp.scene}`);
+            seenScenes.add(sp.scene);
+            scenePlans.push(sp);
+          }
+          scenePlans.sort((a, b) => a.scene - b.scene);
+        }
+        async function applyParamList(idx, item, params) {
+          if (!params.length) return;
+          const rows = toDisplayParams({ kind: item.kind, engine: item.engine, variant: item.variant },
+            await S.client.getFxParams(idx));
+          for (const p of params) {
+            let pidx = -1;
+            if (p.name) pidx = rows.findIndex(r => String(r.name || "").toLowerCase() === p.name.toLowerCase());
+            if (pidx < 0 && Number.isInteger(p.index) && p.index >= 0 && p.index < rows.length) pidx = p.index;
+            if (pidx < 0) {
+              if (p.name) throw new Error(`parameter "${p.name}" was not found on ${item.title || "effect"}`);
+              continue;
+            }
+            const row = rows[pidx];
+            let wire = p.wireValue;
+            if (wire === null) {
+              if (p.value === null) continue;
+              wire = displayToWire(row, p.value);
+            }
+            if (p.value !== null && Number.isFinite(Number(row.value)) &&
+                Math.abs(Number(row.value) - Number(p.value)) < 1e-6) continue;
+            await S.client.setParam(idx, pidx, wire);
+          }
+        }
+        if (!confirm("Replace the current preset with the imported preset and save it?")) return;
+        let current = await S.client.getChain();
+        const slot = current.slot;
+        let mask = current.presentMask || 0;
+        while (mask) {
+          let no = 2;
+          for (let s = 0; s < 4; s++) if (mask & (1 << s)) no = s + 2;
+          await S.client.setScene(no);
+          const res = await S.client.deleteScene();
+          mask = res.presentMask || 0;
+        }
+        current = await S.client.getChain();
         for (let i = current.fx.length - 1; i >= 0; i--) await S.client.removeFx(i);
         const freshPacks = await S.client.getPacks();
         for (let i = 0; i < plan.length; i++) {
@@ -2562,32 +2727,36 @@ if (typeof document !== "undefined") {
             await S.client.setVariant(i, 1);
           }
           if (item.enabled === false) await S.client.setEnabled(i, false);
-          if (item.params.length) {
-            const rows = toDisplayParams({ kind: item.kind, engine: item.engine, variant: item.variant },
-              await S.client.getFxParams(i));
-            for (const p of item.params) {
-              let pidx = -1;
-              if (p.name) pidx = rows.findIndex(r => String(r.name || "").toLowerCase() === p.name.toLowerCase());
-              if (pidx < 0 && Number.isInteger(p.index) && p.index >= 0 && p.index < rows.length) pidx = p.index;
-              if (pidx < 0) {
-                if (p.name) throw new Error(`parameter "${p.name}" was not found on ${item.title || "effect"}`);
-                continue;
-              }
-              const row = rows[pidx];
-              let wire = p.wireValue;
-              if (wire === null) {
-                if (p.value === null) continue;
-                wire = displayToWire(row, p.value);
-              }
-              if (p.value !== null && Number.isFinite(Number(row.value)) &&
-                  Math.abs(Number(row.value) - Number(p.value)) < 1e-6) continue;
-              await S.client.setParam(i, pidx, wire);
-            }
-          }
+          await applyParamList(i, item, item.params);
         }
         if (typeof doc.bypass === "boolean") await S.client.setBypass(doc.bypass);
+        await S.client.savePreset(slot, true);
+        const sceneByNo = new Map(scenePlans.map(sp => [sp.scene, sp]));
+        const maxScene = scenePlans.length ? scenePlans[scenePlans.length - 1].scene : 0;
+        const holeScenes = [];
+        for (let no = 2; no <= maxScene; no++) {
+          await S.client.setScene(1);
+          const added = await S.client.addScene();
+          if (added.scene !== no) throw new Error(`could not create scene S${no} (the Box created S${added.scene})`);
+          const sp = sceneByNo.get(no);
+          if (sp) {
+            for (const ch of sp.changes) {
+              if (ch.enabled !== null) await S.client.setEnabled(ch.idx, ch.enabled);
+              await applyParamList(ch.idx, plan[ch.idx], ch.params);
+            }
+          } else {
+            holeScenes.push(no);
+          }
+          await S.client.savePreset(slot, true);
+        }
+        for (const hole of holeScenes.reverse()) {
+          await S.client.setScene(hole);
+          await S.client.deleteScene();
+        }
+        if (holeScenes.length) await S.client.savePreset(slot, true);
+        if (maxScene) await S.client.setScene(1);
         await refreshAll();
-        setStatus("Preset imported — press Save Preset to store it.");
+        setStatus("Preset imported and saved.");
       });
     } catch (e) {
       alert("Could not import preset: " + (e.message || e));

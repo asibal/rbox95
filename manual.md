@@ -86,7 +86,8 @@ backup/restore.
   preset dropdown renames the selected preset on the Box (web only, up to 5 characters), and
   **Save As** asks for a preset number and stores the playing chain in that slot. The **...**
   button after **Save As** reveals **Export Preset** and **Import Preset**: Export downloads the
-  current chain as readable JSON, and Import recreates the chain from such a file step by step
+  current preset as readable JSON (base chain plus changed effect blocks for each scene), and
+  Import recreates the chain and scenes step by step and saves the current preset automatically
   (installed effects and models must be present on the Box). Device Settings and Global EQ are
   currently not supported in the web editor — use the Box's own Settings page for those.
   Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
@@ -182,6 +183,14 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.155
+
+- Web editor preset export/import: presets now include **scenes** (only changed effect blocks
+  per scene, relative to S1). Import automatically saves the current preset, then creates and
+  saves each imported scene in turn; importing replaces any scenes already in the current
+  preset. Exporting a preset with scenes temporarily switches scenes on the Box (it asks first
+  if there are unsaved changes).
 
 ### 0.2.154
 
