@@ -14,6 +14,12 @@
   html { overflow-x: hidden; }
   body { font-family: system-ui, sans-serif; margin: 1rem auto; max-width: 880px; padding: 0 1rem 3rem; line-height: 1.35; overflow-x: hidden;
     background: #121212; color: #e8e8e8; }
+  @keyframes loadingEmojiFade { from { opacity: var(--loading-emoji-opacity, 0.3); } to { opacity: 1; } }
+  #loadingEmojiOverlay { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; font-size: var(--loading-emoji-size, 72px); line-height: 1; user-select: none;
+    -webkit-user-select: none; animation: loadingEmojiFade var(--loading-emoji-fade, 400ms) ease-in-out infinite alternate; }
+  #loadingEmojiOverlay[hidden] { display: none; }
+  #loadingEmojiOverlay.preview { pointer-events: auto; cursor: pointer; }
   h1 { font-size: 1.3rem; margin: 0; }
   h2 { font-size: 1.05rem; margin: 1.6rem 0 .5rem; border-bottom: 1px solid #8886; padding-bottom: .2rem; }
   header { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: 52px; }
@@ -1576,7 +1582,8 @@ if (typeof document !== "undefined") {
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
   const TOUCH_DEFAULTS = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 10,
     popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9, pctOffset: 12, initSwipe: 10,
-    holdDelay: 100, holdRate: 17 };
+    holdDelay: 100, holdRate: 17, loadSize: 72, loadFade: 400, loadChar: "🌏",
+    loadOpacity: 0.3 };
   const touchCfg = Object.assign({}, TOUCH_DEFAULTS);
   const TOUCH_CFG_VERSION = 22;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -1608,6 +1615,10 @@ if (typeof document !== "undefined") {
     if (Number.isFinite(raw.initSwipe)) touchCfg.initSwipe = Math.max(0, Math.min(100, Math.round(raw.initSwipe)));
     if (Number.isFinite(raw.holdDelay)) touchCfg.holdDelay = Math.max(0, Math.min(3000, Math.round(raw.holdDelay)));
     if (Number.isFinite(raw.holdRate)) touchCfg.holdRate = Math.max(1, Math.min(60, Math.round(raw.holdRate)));
+    if (Number.isFinite(raw.loadSize) && raw.loadSize > 0) touchCfg.loadSize = Math.max(16, Math.min(240, Math.round(raw.loadSize)));
+    if (Number.isFinite(raw.loadFade) && raw.loadFade > 0) touchCfg.loadFade = Math.max(50, Math.min(5000, Math.round(raw.loadFade)));
+    if (typeof raw.loadChar === "string" && raw.loadChar.trim()) touchCfg.loadChar = raw.loadChar.trim();
+    if (Number.isFinite(raw.loadOpacity)) touchCfg.loadOpacity = Math.max(0, Math.min(1, raw.loadOpacity));
   }
   (function loadTouchCfg() {
     let raw = null;
@@ -1655,6 +1666,11 @@ if (typeof document !== "undefined") {
     root.setProperty("--ctl-pct-height", touchCfg.pctHeight + "px");
     root.setProperty("--ctl-top-save-pad", touchCfg.topSavePad + "px");
     root.setProperty("--ctl-pct-offset", touchCfg.pctOffset + "px");
+    root.setProperty("--loading-emoji-size", touchCfg.loadSize + "px");
+    root.setProperty("--loading-emoji-fade", touchCfg.loadFade + "ms");
+    root.setProperty("--loading-emoji-opacity", String(touchCfg.loadOpacity));
+    const loadingEmojiEl = document.getElementById("loadingEmojiOverlay");
+    if (loadingEmojiEl) loadingEmojiEl.textContent = touchCfg.loadChar;
   }
   applyTouchCfg();
 
@@ -1745,20 +1761,45 @@ if (typeof document !== "undefined") {
 
   /* BLE actions are slow enough that taps can land on stale controls while
    * the Box is working. Fade the page and block pointer events until the
-   * action and its refresh finish; USB/demo connections keep the normal UI. */
+   * action and its refresh finish; USB/demo connections keep the normal UI.
+   * The loading emoji lives directly under <html> so the faded <body> does
+   * not dim its own fade animation. */
   let bleActionDepth = 0;
+  let loadingPreview = false;
+  const loadingEmoji = document.createElement("div");
+  loadingEmoji.id = "loadingEmojiOverlay";
+  loadingEmoji.setAttribute("aria-hidden", "true");
+  loadingEmoji.textContent = touchCfg.loadChar;
+  loadingEmoji.hidden = true;
+  document.documentElement.appendChild(loadingEmoji);
+  function syncLoadingState() {
+    const on = bleActionDepth > 0 || loadingPreview;
+    document.body.style.opacity = on ? "0.4" : "";
+    document.body.style.pointerEvents = on ? "none" : "";
+    loadingEmoji.textContent = touchCfg.loadChar;
+    loadingEmoji.hidden = !on;
+    loadingEmoji.classList.toggle("preview", loadingPreview && bleActionDepth === 0);
+  }
+  function startLoadingPreview() {
+    loadingPreview = true;
+    syncLoadingState();
+  }
+  function stopLoadingPreview() {
+    if (!loadingPreview) return;
+    loadingPreview = false;
+    syncLoadingState();
+  }
+  loadingEmoji.addEventListener("click", () => {
+    if (loadingPreview) stopLoadingPreview();
+  });
   async function runBleAction(fn) {
     if (!(S.transport instanceof BleMidiTransport)) return fn();
     bleActionDepth++;
-    document.body.style.opacity = "0.4";
-    document.body.style.pointerEvents = "none";
+    syncLoadingState();
     try {
       return await fn();
     } finally {
-      if (--bleActionDepth === 0) {
-        document.body.style.opacity = "";
-        document.body.style.pointerEvents = "";
-      }
+      if (--bleActionDepth === 0) syncLoadingState();
     }
   }
 
@@ -2353,6 +2394,18 @@ if (typeof document !== "undefined") {
         <label>Long-press rate
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlHoldRate"
             value="${touchCfg.holdRate}" data-act="touchcfg" data-key="holdRate" aria-label="Long-press adjustment speed in steps per second"> steps/s</label>
+        <label>Loading emoji character
+          <input class="cfgInput" type="text" id="ctlLoadChar"
+            value="${esc(touchCfg.loadChar)}" data-act="touchcfg" data-key="loadChar" aria-label="Loading emoji character" maxlength="32"></label>
+        <label>Loading emoji font size
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlLoadSize"
+            value="${touchCfg.loadSize}" data-act="touchcfg" data-key="loadSize" aria-label="Loading emoji font size in pixels"> px</label>
+        <label>Loading emoji fade speed
+          <input class="cfgInput" type="text" inputmode="numeric" id="ctlLoadFade"
+            value="${touchCfg.loadFade}" data-act="touchcfg" data-key="loadFade" aria-label="Loading emoji fade speed in milliseconds per fade"> ms</label>
+        <label>Loading emoji fade starting opacity
+          <input class="cfgInput" type="text" inputmode="decimal" id="ctlLoadOpacity"
+            value="${touchCfg.loadOpacity}" data-act="touchcfg" data-key="loadOpacity" aria-label="Loading emoji fade starting opacity from 0 to 1"></label>
       </div>
       <p class="hint">Drag a coloured parameter bar left or right to change it: swipe right to raise
       the value, swipe left to lower it, one step per the distance above, with the value shown in
@@ -2362,6 +2415,7 @@ if (typeof document !== "undefined") {
       long-press delay, at the long-press rate. Taps elsewhere on the bar do nothing. A vertical drag still
       scrolls the page. Double-tap a bar to reset it to its default. Settings are stored in a
       cookie.</p>
+      <p><button id="previewLoadingBtn" type="button">Preview loading emoji</button></p>
       <p><button id="resetTouchBtn">Reset Default</button></p>
       </div>`;
   }
@@ -2418,6 +2472,9 @@ if (typeof document !== "undefined") {
         const hex = normHex(el.value);
         if (!hex) return; /* keep the last valid colour while typing */
         touchCfg.popColor = hex;
+      } else if (key === "loadChar") {
+        const s = el.value.trim();
+        if (s) touchCfg.loadChar = s;
       } else {
         const v = parseFloat(el.value);
         if (!Number.isFinite(v) || v < 0) return;
@@ -2433,6 +2490,9 @@ if (typeof document !== "undefined") {
         else if (key === "initSwipe") touchCfg.initSwipe = Math.max(0, Math.min(100, Math.round(v)));
         else if (key === "holdDelay") touchCfg.holdDelay = Math.max(0, Math.min(3000, Math.round(v)));
         else if (key === "holdRate") touchCfg.holdRate = Math.max(1, Math.min(60, Math.round(v)));
+        else if (key === "loadSize") { if (v > 0) touchCfg.loadSize = Math.max(16, Math.min(240, Math.round(v))); }
+        else if (key === "loadFade") { if (v > 0) touchCfg.loadFade = Math.max(50, Math.min(5000, Math.round(v))); }
+        else if (key === "loadOpacity") touchCfg.loadOpacity = Math.max(0, Math.min(1, v));
       }
       saveTouchCfg();
       applyTouchCfg();
@@ -2496,10 +2556,14 @@ if (typeof document !== "undefined") {
       if (key === "popColor") {
         if (!normHex(el.value)) { toast("Popup colour must be a hex colour, e.g. #3000e0."); }
         el.value = touchCfg.popColor;
+      } else if (key === "loadChar") {
+        if (!el.value.trim()) toast("Enter a loading emoji character.");
+        el.value = touchCfg.loadChar;
       } else {
         if (String(el.value).trim() === "") toast("Enter a number.");
         const keys = { speed: "speed", height: "height", popSize: "popSize", popGap: "popGap",
-          popHold: "popHold", popFade: "popFade", pctHeight: "pctHeight", topSavePad: "topSavePad", pctOffset: "pctOffset", initSwipe: "initSwipe", holdDelay: "holdDelay", holdRate: "holdRate" };
+          popHold: "popHold", popFade: "popFade", pctHeight: "pctHeight", topSavePad: "topSavePad", pctOffset: "pctOffset", initSwipe: "initSwipe", holdDelay: "holdDelay", holdRate: "holdRate",
+          loadSize: "loadSize", loadFade: "loadFade", loadOpacity: "loadOpacity" };
         el.value = String(touchCfg[keys[key]]);
       }
     }
@@ -2576,7 +2640,7 @@ if (typeof document !== "undefined") {
       if (to >= 0 && to < S.chain.fx.length) act2(() => S.client.moveFx(fx, to), true);
     } else if (act === "remove") {
       if (chainLockedByScenes()) { sceneLockAlert(); return; }
-      if (confirm("Remove this effect from the chain?")) void removeEffectViaUi(fx);
+      if (confirm("Remove this effect from the chain?")) void runBleAction(() => removeEffectViaUi(fx));
     } else if (act === "addfx") {
       if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const pack = Number($("addPack").value), pos = S.chain ? S.chain.fx.length : 0; // always append at end
@@ -3173,6 +3237,7 @@ if (typeof document !== "undefined") {
     const ms = document.getElementById("managerSection");
     if (ms) ms.hidden = true;
     disarmTopSave();
+    stopLoadingPreview();
     $("portRow").hidden = true;
     render();
     refreshManager();
@@ -3386,6 +3451,9 @@ if (typeof document !== "undefined") {
       const b = document.getElementById("touchCfgBody");
       if (b) b.hidden = false;
       e.target.hidden = true;
+    }
+    if (e.target && e.target.id === "previewLoadingBtn") {
+      startLoadingPreview();
     }
     if (e.target && e.target.id === "resetTouchBtn") {
       resetTouchDefaults();
