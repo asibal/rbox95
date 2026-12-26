@@ -32,11 +32,14 @@
 #define CS_MAX_SLOTS 12U
 #define CS_SETTINGS_BYTES 128U /* settings region size at offset 0 */
 #define CS_USER_CATALOG_MAX 20U
+#define CS_MIDI_MAP_MAX 20U
 
 #define CS_SETTINGS_MAGIC 0x33484352U /* 'RCH3' */
 #define CS_DIR_MAGIC      0x31444352U /* 'RCD1' */
 #define CS_SLOT_MAGIC     0x31534352U /* 'RCS1' */
 #define CS_CATALOG_MAGIC  0x31434352U /* 'RCC1' */
+#define CS_EXT_MAGIC      0x31584552U /* 'REX1': generic extension wrapper */
+#define CS_MIDI_MAP_MAGIC 0x314D4352U /* 'RCM1': custom MIDI control map feature */
 #define CS_SCENE_MAGIC    0x31435352U /* 'RSC1': optional scenes section in a slot record */
 #define CS_SCENE_COUNT    4U /* optional scenes S2..S5 (index 0 = S2) */
 #define CS_FORMAT_VERSION 2U
@@ -100,6 +103,22 @@ typedef struct {
     char id[61];
 } cs_catalog_entry_t;
 
+/* One user-supplied custom MIDI CC binding. The target effect is identified
+ * by kind/engine (factory) or by effect_hash of pack_id (pack), so it follows
+ * the effect across presets and chain reordering. effect_label and param_name
+ * are stored for display and for parameter lookup when pack metadata moves. */
+typedef struct {
+    uint8_t cc;            /* 0..127 */
+    uint8_t mode;          /* 0 = normalized, 1 = direct */
+    uint8_t preset;        /* 0 = all presets, 1..CS_MAX_SLOTS */
+    uint8_t param_index;   /* 0..CG_MAX_PARAMS-1 */
+    uint8_t kind;          /* FX_KIND_FACTORY / FX_KIND_PACK */
+    uint8_t engine;        /* factory engine, 0 for packs */
+    uint32_t effect_hash;  /* FNV-1a of pack_id, 0 for factory */
+    char effect_label[24];
+    char param_name[16];
+} cs_midi_map_entry_t;
+
 void cs_init(const resona_platform *platform);
 int cs_slot_count(void);
 /* Stepped flash writes: one app_store_write takes ~100 ms on the device
@@ -125,5 +144,14 @@ int cs_save_snapshot(const cs_slot_t *in);
 int cs_load_user_catalog(cs_catalog_entry_t *out, int max_out);
 /* Replaces the whole user catalog. RESONA_OK / ERR_ARG / ERR_FULL / storage rc. */
 int cs_save_user_catalog(const cs_catalog_entry_t *entries, int count);
+
+/* Custom MIDI controls live in the legacy snapshot extension directory entry
+ * (index CS_SNAPSHOT_IDX), wrapped in CS_EXT_MAGIC + a feature magic so old
+ * firmware ignores the unknown record. Register the feature magic during app
+ * init; a future build that removes the feature stops registering it and
+ * cs_save_settings() prunes the orphaned extension on the next Settings save. */
+void cs_register_extension(uint32_t feature_magic);
+int cs_load_midi_map(cs_midi_map_entry_t *out, int max_out);
+int cs_save_midi_map(const cs_midi_map_entry_t *entries, int count);
 
 #endif /* CHAIN_STORE_H */

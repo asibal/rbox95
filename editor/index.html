@@ -226,7 +226,7 @@ If the JSON is invalid, nothing is imported.</p>
 <hr>
 <h3>Backup your data</h3>
 <p>Backup includes everything in the box's app storage: all 12 presets, settings,
-and saved effect IDs.</p>
+saved effect IDs, and custom MIDI controls.</p>
 <p><button id="mgrBackup" disabled>Backup to file</button></p>
 
 <hr>
@@ -235,6 +235,34 @@ and saved effect IDs.</p>
 slot afterwards to hear it.</p>
 <p><label>Import file <input type="file" id="mgrImportFile" accept=".json,application/json"></label>
 <button id="mgrImport" disabled>Import</button></p>
+
+<hr>
+<h3>Custom Midi Control</h3>
+<p>Map a MIDI CC to one effect parameter in the current chain. Targets are effect types:
+the first matching effect in the active preset's chain receives the change. Up to 20 entries,
+saved on the box. MIDI CC 20–24 stay reserved for preset/scene control.</p>
+<label>Midi CC # (0–127)
+  <input type="number" id="mgrMidiCc" min="0" max="127" step="1" value="60" disabled>
+</label>
+<label>Target effect
+  <select id="mgrMidiEffect" disabled></select>
+</label>
+<label>Target parameter
+  <select id="mgrMidiParam" disabled></select>
+</label>
+<label>Value translation
+  <select id="mgrMidiMode" disabled>
+    <option value="0">Normalized (CC 0–127 spans the full range)</option>
+    <option value="1">Direct (CC value = parameter value)</option>
+  </select>
+</label>
+<label>Preset Number (0 = all presets)
+  <input type="number" id="mgrMidiPreset" min="0" max="12" step="1" value="0" disabled>
+</label>
+<p><button id="mgrMidiAdd" disabled>Add Control</button></p>
+
+<h4>Saved Custom Midi Controls</h4>
+<ul id="mgrMidiList"></ul>
 </section>
 
 <script>
@@ -268,7 +296,7 @@ const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04
   GET_USER_CATALOG: 0x14, ADD_USER_CATALOG: 0x15, DEL_USER_CATALOG: 0x16,
   GET_STORE_PAGE: 0x17, SET_STORE_PAGE: 0x18, RELOAD_STORE: 0x19,
   SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c, RENAME_PRESET: 0x1d,
-  GET_CPU: 0x1e };
+  GET_CPU: 0x1e, GET_MIDI_MAP: 0x1f, ADD_MIDI_MAP: 0x20, DEL_MIDI_MAP: 0x21 };
 const STORE_PAGE = 64; /* store transfer page size for SET/GET_STORE_PAGE */
 /* BLE MIDI hosts cap a single SysEx reply below 256 bytes. Keep every paged
  * reply comfortably under that (worst-case rows: params 54 B, models 29 B,
@@ -277,6 +305,7 @@ const PARAMS_PAGE = 3;
 const MODELS_PAGE = 5;
 const PACKS_PAGE = 6;
 const CATALOG_PAGE = 2;
+const MIDI_MAP_PAGE = 4;
 const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3, NO_MEM: 4, CPU: 5, FULL: 6 };
 const FLAG = { STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 };
 /* Setting ids for SET_SETTING (mirror WX_SET_* in chain.c). */
@@ -713,6 +742,37 @@ class Client {
     const w = new Writer(); w.u32(idx);
     return (await this.call(CMD.DEL_USER_CATALOG, w.bytes())).u8();
   }
+  /* Custom MIDI controls (Device Manager): list pages and add/delete. */
+  async getCustomMidi() {
+    const rows = [];
+    let total0 = -1;
+    for (let start = 0; ; ) {
+      const w = new Writer(); w.u32(start); w.u32(MIDI_MAP_PAGE);
+      const r = await this.call(CMD.GET_MIDI_MAP, w.bytes());
+      const st = r.u32(), total = r.u32();
+      if (st !== start) throw new Error("custom MIDI page mismatch");
+      if (total0 < 0) total0 = total;
+      else if (total !== total0) throw new Error("custom MIDI list changed while reading");
+      let got = 0;
+      while (r.at < r.b.length) {
+        rows.push({ cc: r.u8(), mode: r.u8(), preset: r.u8(), paramIndex: r.u8(),
+          kind: r.u8(), engine: r.u8(), effectLabel: r.str(), paramName: r.str() });
+        got++;
+      }
+      start += got;
+      if (start >= total0) return rows;
+      if (!got) throw new Error("short custom MIDI page from the box");
+    }
+  }
+  async addCustomMidi(cc, mode, preset, fxIdx, paramIdx) {
+    const w = new Writer();
+    w.u32(cc); w.u32(mode); w.u32(preset); w.u32(fxIdx); w.u32(paramIdx);
+    return (await this.call(CMD.ADD_MIDI_MAP, w.bytes())).u8();
+  }
+  async delCustomMidi(idx) {
+    const w = new Writer(); w.u32(idx);
+    return (await this.call(CMD.DEL_MIDI_MAP, w.bytes())).u8();
+  }
   async getStorePage(off, count) {
     const w = new Writer(); w.u32(off); w.u32(count);
     const r = await this.call(CMD.GET_STORE_PAGE, w.bytes());
@@ -874,6 +934,7 @@ class FakeBox {
     this.baseData = null; /* S1's logical values, captured on save/load */
     this.tablesDirty = false; /* scene tables diverge from the stored preset */
     this.userCatalog = []; /* saved effect IDs (Manager section) */
+    this.customMidi = []; /* custom MIDI controls (Manager section) */
     this.resolvedPacks = new Set(); /* lower-case labels taught an ID via the Manager */
     this.demoStore = new Uint8Array(4096);
     for (let i = 0; i < this.demoStore.length; i++) this.demoStore[i] = i & 0xff;
@@ -1276,6 +1337,37 @@ class FakeBox {
           if (idx < this.userCatalog.length) this.userCatalog.splice(idx, 1);
           else return this.reply(cmd, seq, ST.ARG, null);
           w.u8(this.userCatalog.length);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.GET_MIDI_MAP: {
+          const start = r.u32(), count = Math.min(r.u32(), MIDI_MAP_PAGE);
+          w.u32(start); w.u32(this.customMidi.length);
+          for (let i = start; i < Math.min(this.customMidi.length, start + count); i++) {
+            const m = this.customMidi[i];
+            w.u8(m.cc); w.u8(m.mode); w.u8(m.preset); w.u8(m.paramIndex);
+            w.u8(m.kind); w.u8(m.engine); w.str(m.effectLabel); w.str(m.paramName);
+          }
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.ADD_MIDI_MAP: {
+          const cc = r.u32(), mode = r.u32(), preset = r.u32(), fxIdx = r.u32(), paramIdx = r.u32();
+          const x = this.fx[fxIdx], p = x && x.params[paramIdx];
+          let status = ST.OK;
+          if (cc > 127 || (cc >= 20 && cc <= 24) || mode > 1 || preset > 12 ||
+              !x || !p || this.customMidi.length >= 20) status = ST.ARG;
+          else if (x.kind === 1 && mode !== 0) status = ST.ARG;
+          else if (mode === 1 && (p.min < 0 || p.max > 127)) status = ST.ARG;
+          else this.customMidi.push({ cc, mode, preset, paramIndex: paramIdx,
+            kind: x.kind, engine: x.kind === 1 ? x.engine : 0,
+            effectLabel: String(x.title).slice(0, 23), paramName: String(p.name).slice(0, 15) });
+          w.u8(this.customMidi.length);
+          return this.reply(cmd, seq, status, w);
+        }
+        case CMD.DEL_MIDI_MAP: {
+          const idx = r.u32();
+          if (idx < this.customMidi.length) this.customMidi.splice(idx, 1);
+          else return this.reply(cmd, seq, ST.ARG, null);
+          w.u8(this.customMidi.length);
           return this.reply(cmd, seq, ST.OK, w);
         }
         case CMD.GET_STORE_PAGE: {
@@ -2504,7 +2596,151 @@ if (typeof document !== "undefined") {
    * Ported from web/index.html (the legacy standalone page); shares this
    * editor's connection (S.client) instead of its own Connect button. */
   let mgrDetectedRpk = null; /* {id, name, version} read from the chosen .rpk file, if any */
+  let mgrMidiParams = []; /* raw parameter metadata for the selected target effect */
+  let mgrMidiParamsSeq = 0;
+  let mgrMidiTargetKey = "";
+  let mgrMidiCount = 0;
   function mgrSetStatus(msg) { setStatus(msg); }
+
+  function mgrMidiDirectAllowed(fx, p) {
+    return !!(fx && p && fx.kind !== 1 && Number.isFinite(p.min) && Number.isFinite(p.max) &&
+      p.min >= 0 && p.max <= 127);
+  }
+  function mgrMidiSelectedParam() {
+    const v = $("mgrMidiParam").value;
+    return v === "" ? null : (mgrMidiParams[Number(v)] || null);
+  }
+  function mgrMidiSelectedFx() {
+    const chain = S.chain && S.chain.fx ? S.chain.fx : [];
+    const v = $("mgrMidiEffect").value;
+    return v === "" ? null : (chain[Number(v)] || null);
+  }
+  function updateMgrMidiModeDefault() {
+    const fx = mgrMidiSelectedFx();
+    const p = mgrMidiSelectedParam();
+    const allow = mgrMidiDirectAllowed(fx, p);
+    const mode = $("mgrMidiMode");
+    if (!mode) return;
+    for (const opt of mode.options) {
+      if (opt.value === "1") opt.disabled = !allow;
+    }
+    if (!allow) mode.value = "0";
+    else mode.value = "1";
+  }
+  function updateMgrMidiAddState() {
+    const btn = $("mgrMidiAdd");
+    if (!btn) return;
+    const hasFx = !!mgrMidiSelectedFx();
+    const hasParam = !!mgrMidiSelectedParam();
+    btn.disabled = !S.client || !hasFx || !hasParam || mgrMidiCount >= 20;
+  }
+  async function fillMgrMidiParams(keepParam) {
+    const effSel = $("mgrMidiEffect");
+    const paramSel = $("mgrMidiParam");
+    const idx = Number(effSel.value);
+    const fx = mgrMidiSelectedFx();
+    const seq = ++mgrMidiParamsSeq;
+    mgrMidiParams = [];
+    paramSel.textContent = "";
+    if (!S.client || !fx || effSel.value === "") {
+      paramSel.disabled = true;
+      $("mgrMidiMode").disabled = true;
+      updateMgrMidiAddState();
+      return;
+    }
+    try {
+      const rows = await S.client.getFxParams(idx);
+      if (seq !== mgrMidiParamsSeq) return;
+      mgrMidiParams = rows;
+      rows.forEach((p, i) => {
+        const o = document.createElement("option");
+        const rng = Number.isFinite(p.min) && Number.isFinite(p.max)
+          ? ` [${p.min}–${p.max}${p.unit ? " " + p.unit : ""}]` : "";
+        o.value = String(i);
+        o.textContent = p.name + rng;
+        paramSel.appendChild(o);
+      });
+      paramSel.disabled = !rows.length;
+      $("mgrMidiMode").disabled = !rows.length;
+      if (!rows.length) { updateMgrMidiAddState(); return; }
+      if (keepParam !== undefined && keepParam !== null && rows[keepParam]) paramSel.value = String(keepParam);
+      const key = effSel.value + ":" + paramSel.value;
+      if (key !== mgrMidiTargetKey) {
+        mgrMidiTargetKey = key;
+        updateMgrMidiModeDefault();
+      }
+    } catch (e) {
+      if (seq !== mgrMidiParamsSeq) return;
+      mgrMidiParams = [];
+      paramSel.disabled = true;
+      $("mgrMidiMode").disabled = true;
+    }
+    updateMgrMidiAddState();
+  }
+  async function fillMgrMidiForm() {
+    const effSel = $("mgrMidiEffect");
+    const prevFx = effSel.value;
+    const prevParam = $("mgrMidiParam").value;
+    const chain = (S.chain && S.chain.fx) ? S.chain.fx : [];
+    effSel.textContent = "";
+    if (!chain.length) {
+      const o = document.createElement("option");
+      o.value = ""; o.textContent = "No effects in the current chain";
+      effSel.appendChild(o);
+      effSel.disabled = true;
+    } else {
+      chain.forEach((fx, i) => {
+        const o = document.createElement("option");
+        o.value = String(i);
+        o.textContent = fx.title + (fx.kind === 1 ? " (factory)" : "") + (fx.missing ? " (missing)" : "");
+        o.disabled = !!fx.missing;
+        effSel.appendChild(o);
+      });
+      effSel.disabled = false;
+      const prevOk = prevFx !== "" && chain[Number(prevFx)] && !chain[Number(prevFx)].missing;
+      if (prevOk) effSel.value = prevFx;
+      else {
+        const firstOk = chain.findIndex(fx => !fx.missing);
+        effSel.value = firstOk >= 0 ? String(firstOk) : "";
+      }
+    }
+    await fillMgrMidiParams(prevParam !== "" ? Number(prevParam) : undefined);
+  }
+  async function refreshMgrMidiList() {
+    const list = $("mgrMidiList");
+    if (!list) return;
+    if (!S.client) {
+      list.textContent = "(not connected)";
+      mgrMidiCount = 0;
+      return;
+    }
+    try {
+      const entries = await S.client.getCustomMidi();
+      mgrMidiCount = entries.length;
+      list.textContent = "";
+      entries.forEach((e, i) => {
+        const li = document.createElement("li");
+        const mode = e.mode ? "Direct" : "Normalized";
+        const preset = e.preset ? "Preset " + e.preset : "All presets";
+        li.textContent = `CC ${e.cc} → ${e.effectLabel} / ${e.paramName} — ${mode} — ${preset}`;
+        const del = document.createElement("button");
+        del.textContent = "Delete";
+        del.onclick = async () => {
+          try {
+            await S.client.delCustomMidi(i);
+            mgrSetStatus("Deleted. " + (entries.length - 1) + " custom MIDI control(s).");
+            await refreshManager();
+          } catch (err) { mgrSetStatus(err.message); }
+        };
+        li.appendChild(del);
+        list.appendChild(li);
+      });
+      if (!entries.length) list.textContent = "(none yet)";
+    } catch (e) {
+      list.textContent = "(unavailable: " + e.message + ")";
+    }
+    updateMgrMidiAddState();
+  }
   /* .rpk META parsing (pure: file bytes -> {id, name, version}). Container
    * (SDK include/resona/pack.h, format 1): 32-byte "RPAK" header, then
    * sections of {4-byte tag, u32le length, payload}. An ABI2 effect pack's
@@ -2572,6 +2808,18 @@ if (typeof document !== "undefined") {
       $("mgrImport").disabled = true;
       $("mgrExportIds").disabled = true;
       $("mgrImportIds").disabled = true;
+      $("mgrMidiEffect").textContent = "";
+      $("mgrMidiParam").textContent = "";
+      $("mgrMidiCc").disabled = true;
+      $("mgrMidiPreset").disabled = true;
+      $("mgrMidiEffect").disabled = true;
+      $("mgrMidiParam").disabled = true;
+      $("mgrMidiMode").disabled = true;
+      $("mgrMidiAdd").disabled = true;
+      $("mgrMidiList").textContent = "(not connected)";
+      mgrMidiCount = 0;
+      mgrMidiParams = [];
+      mgrMidiTargetKey = "";
       mgrSetStatus("Connect in the editor above to use the Manager.");
       return;
     }
@@ -2614,6 +2862,10 @@ if (typeof document !== "undefined") {
       $("mgrExportIds").disabled = false;
       $("mgrImportIds").disabled = false;
       $("mgrImport").disabled = !$("mgrImportFile").files.length;
+      $("mgrMidiCc").disabled = false;
+      $("mgrMidiPreset").disabled = false;
+      await refreshMgrMidiList();
+      await fillMgrMidiForm();
     } catch (e) {
       mgrSetStatus("Error: " + e.message);
     }
@@ -2748,6 +3000,49 @@ if (typeof document !== "undefined") {
         : "Nothing new to import — " + skipped + " duplicate(s) skipped.");
     } catch (e) { mgrSetStatus("Error: " + e.message); }
   });
+  $("mgrMidiEffect").addEventListener("change", async () => {
+    mgrMidiTargetKey = "";
+    await fillMgrMidiParams(undefined);
+  });
+  $("mgrMidiParam").addEventListener("change", () => {
+    const key = $("mgrMidiEffect").value + ":" + $("mgrMidiParam").value;
+    if (key !== mgrMidiTargetKey) {
+      mgrMidiTargetKey = key;
+      updateMgrMidiModeDefault();
+    }
+    updateMgrMidiAddState();
+  });
+  $("mgrMidiCc").addEventListener("input", updateMgrMidiAddState);
+  $("mgrMidiPreset").addEventListener("input", updateMgrMidiAddState);
+  $("mgrMidiAdd").addEventListener("click", async () => {
+    if (!S.client) { mgrSetStatus("Connect to the box first."); return; }
+    const cc = Number($("mgrMidiCc").value);
+    const preset = Number($("mgrMidiPreset").value);
+    const mode = Number($("mgrMidiMode").value);
+    const fxIdx = Number($("mgrMidiEffect").value);
+    const paramIdx = Number($("mgrMidiParam").value);
+    if (!Number.isInteger(cc) || cc < 0 || cc > 127) {
+      mgrSetStatus("Enter a MIDI CC number from 0 to 127."); return;
+    }
+    if (cc >= 20 && cc <= 24) {
+      mgrSetStatus("MIDI CC 20–24 are reserved for preset/scene controls."); return;
+    }
+    if (!Number.isInteger(preset) || preset < 0 || preset > 12) {
+      mgrSetStatus("Preset Number must be 0 (all presets) or 1–12."); return;
+    }
+    const fx = mgrMidiSelectedFx(), p = mgrMidiSelectedParam();
+    if (!fx || !p) { mgrSetStatus("Select a target effect and parameter from the current chain."); return; }
+    if (fx.kind === 1 && mode !== 0) { mgrSetStatus("Factory parameters use Normalized translation."); return; }
+    if (mode === 1 && !mgrMidiDirectAllowed(fx, p)) {
+      mgrSetStatus("Direct translation needs an RPK parameter whose range fits 0–127."); return;
+    }
+    try {
+      await S.client.addCustomMidi(cc, mode, preset, fxIdx, paramIdx);
+      mgrSetStatus(`Added custom MIDI control: CC ${cc} → ${fx.title} / ${p.name}.`);
+      $("mgrMidiCc").value = "";
+      await refreshManager();
+    } catch (e) { mgrSetStatus("Error: " + e.message); }
+  });
   $("mgrImportFile").addEventListener("change", () => {
     $("mgrImport").disabled = !S.client || !$("mgrImportFile").files.length;
   });
@@ -2793,7 +3088,7 @@ if (typeof document !== "undefined") {
       if (probe.total !== bytes.length)
         throw new Error("backup is " + bytes.length + " bytes but the box store is " +
           probe.total + " bytes — refusing a partial import");
-      if (!confirm("Replace ALL presets, settings and saved effect IDs on the box with this backup?"))
+      if (!confirm("Replace ALL presets, settings, saved effect IDs and custom MIDI controls on the box with this backup?"))
         { mgrSetStatus("Import cancelled."); return; }
       for (let off = 0; off < bytes.length; off += STORE_PAGE) {
         await S.client.setStorePage(off, bytes.subarray(off, off + STORE_PAGE));

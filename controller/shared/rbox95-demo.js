@@ -85,6 +85,7 @@ export class DemoBox {
     this.baseData = null; // S1's logical values, captured on save/load
     this.tablesDirty = false; // scene tables diverge from the stored preset
     this.userCatalog = []; // saved effect IDs (Manager section)
+    this.customMidi = []; // custom MIDI controls (Manager section)
     this.resolvedPacks = new Set(); // lower-case labels taught an ID via the Manager
     this.demoStore = new Uint8Array(4096);
     for (let i = 0; i < this.demoStore.length; i++) this.demoStore[i] = i & 0xff;
@@ -480,6 +481,37 @@ export class DemoBox {
           if (idx < this.userCatalog.length) this.userCatalog.splice(idx, 1);
           else return this.reply(cmd, seq, ST.ARG, null);
           w.u8(this.userCatalog.length);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.GET_MIDI_MAP: {
+          const start = r.u32(), count = Math.min(r.u32(), 4);
+          w.u32(start); w.u32(this.customMidi.length);
+          for (let i = start; i < Math.min(this.customMidi.length, start + count); i++) {
+            const m = this.customMidi[i];
+            w.u8(m.cc); w.u8(m.mode); w.u8(m.preset); w.u8(m.paramIndex);
+            w.u8(m.kind); w.u8(m.engine); w.str(m.effectLabel); w.str(m.paramName);
+          }
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.ADD_MIDI_MAP: {
+          const cc = r.u32(), mode = r.u32(), preset = r.u32(), fxIdx = r.u32(), paramIdx = r.u32();
+          const x = this.fx[fxIdx], p = x && x.params[paramIdx];
+          let status = ST.OK;
+          if (cc > 127 || (cc >= 20 && cc <= 24) || mode > 1 || preset > 12 ||
+              !x || !p || this.customMidi.length >= 20) status = ST.ARG;
+          else if (x.kind === 1 && mode !== 0) status = ST.ARG;
+          else if (mode === 1 && (p.min < 0 || p.max > 127)) status = ST.ARG;
+          else this.customMidi.push({ cc, mode, preset, paramIndex: paramIdx,
+            kind: x.kind, engine: x.kind === 1 ? x.engine : 0,
+            effectLabel: String(x.title).slice(0, 23), paramName: String(p.name).slice(0, 15) });
+          w.u8(this.customMidi.length);
+          return this.reply(cmd, seq, status, w);
+        }
+        case CMD.DEL_MIDI_MAP: {
+          const idx = r.u32();
+          if (idx < this.customMidi.length) this.customMidi.splice(idx, 1);
+          else return this.reply(cmd, seq, ST.ARG, null);
+          w.u8(this.customMidi.length);
           return this.reply(cmd, seq, ST.OK, w);
         }
         case CMD.GET_STORE_PAGE: {

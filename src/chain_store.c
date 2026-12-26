@@ -20,6 +20,7 @@
 #define CS_DIR_ENTRIES_MAX (CS_MAX_SLOTS + 2U)
 #define CS_CATALOG_IDX  CS_MAX_SLOTS
 #define CS_SNAPSHOT_IDX (CS_MAX_SLOTS + 1U)
+#define CS_EXT_IDX      CS_SNAPSHOT_IDX
 #define CS_RECORD_BUF   2048U /* worst slot < 900; worst catalog blob < 1800 */
 #define CS_COMPACT_BUF  (4096U - (CS_DIR_OFFSET + CS_DIR_HDR + CS_MAX_SLOTS * CS_ENTRY_BYTES))
 #define CS_WRITE_CHUNK  256U
@@ -46,6 +47,34 @@ static uint16_t g_ent_off[CS_DIR_ENTRIES_MAX];
 static uint16_t g_ent_len[CS_DIR_ENTRIES_MAX];
 static uint32_t g_ent_crc[CS_DIR_ENTRIES_MAX];
 static uint8_t g_ent_state[CS_DIR_ENTRIES_MAX]; /* 0 empty, 1 used */
+
+/* Feature extensions currently compiled in (see cs_register_extension). The
+ * list survives cs_init: it describes this build, not the store contents. */
+#define CS_EXT_SUPPORTED_MAX 4U
+static uint32_t g_ext_supported[CS_EXT_SUPPORTED_MAX];
+static int g_ext_supported_count;
+
+void cs_register_extension(uint32_t feature_magic)
+{
+    for (int i = 0; i < g_ext_supported_count; ++i) {
+        if (g_ext_supported[i] == feature_magic) {
+            return;
+        }
+    }
+    if (g_ext_supported_count < (int)CS_EXT_SUPPORTED_MAX) {
+        g_ext_supported[g_ext_supported_count++] = feature_magic;
+    }
+}
+
+static bool extension_supported(uint32_t feature_magic)
+{
+    for (int i = 0; i < g_ext_supported_count; ++i) {
+        if (g_ext_supported[i] == feature_magic) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /* ---- stepped store writes ------------------------------------------------------
  *
@@ -109,6 +138,7 @@ static void cs_log_fail(const char *what, int rc)
 
 static cs_txn_t *txn_enqueue_slot(int idx);
 static bool txn_enqueue_settings(const uint8_t *image);
+static void txn_prune_unsupported_extensions(void);
 
 /* ---- little-endian helpers ----------------------------------------------------- */
 
@@ -446,6 +476,7 @@ int cs_save_settings(const cs_settings_t *in)
         if (rc == RESONA_OK) {
             memcpy(g_settings_image, buf, sizeof(buf));
             g_settings_image_valid = true;
+            txn_prune_unsupported_extensions();
         }
         return rc;
     }
@@ -588,10 +619,59 @@ static bool txn_prep_compact(cs_txn_t *t, int entries_total,
     return true;
 }
 
+/* Drop an extension record in CS_EXT_IDX whose feature magic is not compiled
+ * into this build. Called when settings are saved so a firmware without the
+ * feature reclaims the stale space instead of carrying it forever. Old
+ * firmware has no such hook and simply ignores the opaque entry. */
+static void txn_prune_unsupported_extensions(void)
+{
+    uint8_t hdr[8];
+    uint32_t len;
+    cs_txn_t *t;
+
+    if (g_entries <= (int)CS_EXT_IDX || g_ent_state[CS_EXT_IDX] != 1U) {
+        return;
+    }
+    len = g_ent_len[CS_EXT_IDX];
+    if (len < 12U || len > CS_RECORD_BUF ||
+        P->app_store_read(g_ent_off[CS_EXT_IDX], hdr, sizeof(hdr)) != RESONA_OK) {
+        return;
+    }
+    if (get32(hdr, 0U) != CS_EXT_MAGIC || extension_supported(get32(hdr, 4U))) {
+        return;
+    }
+    t = txn_enqueue_slot((int)CS_EXT_IDX);
+    if (t) {
+        memset(t->rec, 0, sizeof(t->rec));
+        t->len = 0U;
+    }
+}
+
 static bool txn_prep(cs_txn_t *t)
 {
     int idx = t->idx;
 
+    if (t->len == 0U) {
+        /* Clear a directory entry (used to prune an unsupported extension):
+         * no payload write, only the directory update commits the removal. */
+        if (idx >= g_entries || idx < 0) {
+            return false;
+        }
+        memcpy(t->p_off, g_ent_off, sizeof(t->p_off));
+        memcpy(t->p_len, g_ent_len, sizeof(t->p_len));
+        memcpy(t->p_crc, g_ent_crc, sizeof(t->p_crc));
+        memcpy(t->p_state, g_ent_state, sizeof(t->p_state));
+        t->p_off[idx] = 0U;
+        t->p_len[idx] = 0U;
+        t->p_crc[idx] = 0U;
+        t->p_state[idx] = 0U;
+        t->p_entries = g_entries;
+        t->p_payload = g_payload;
+        t->dest = 0U;
+        t->img_len = 0U;
+        t->phase = PH_DIR;
+        return true;
+    }
     if (idx >= g_entries) {
         /* First save at a new directory entry (the catalog on a 12-entry
          * store, the solo snapshot afterwards): expand the directory to
@@ -1329,3 +1409,186 @@ int cs_save_user_catalog(const cs_catalog_entry_t *entries, int count)
     }
     return RESONA_OK;
 }
+/* ---- custom MIDI controls (generic extension record) --------------------------- */
+
+static bool printable_str(const char *s, uint32_t len)
+{
+    if (len == 0U) {
+        return false;
+    }
+    for (uint32_t i = 0U; i < len; ++i) {
+        uint8_t c = (uint8_t)s[i];
+
+        if (c < 0x20U || c >= 0x7FU) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool midi_entry_valid(const cs_midi_map_entry_t *e)
+{
+    uint32_t ll = strn_len(e->effect_label, sizeof(e->effect_label));
+    uint32_t pl = strn_len(e->param_name, sizeof(e->param_name));
+
+    if (e->cc >= 128U || e->mode > 1U || e->preset > CS_MAX_SLOTS ||
+        e->param_index >= CG_MAX_PARAMS || ll == 0U ||
+        ll >= sizeof(e->effect_label) || pl == 0U ||
+        pl >= sizeof(e->param_name) || !printable_str(e->effect_label, ll) ||
+        !printable_str(e->param_name, pl)) {
+        return false;
+    }
+    if (e->kind == FX_KIND_FACTORY) {
+        return e->engine >= 1U && e->engine <= 5U && e->mode == 0U;
+    }
+    if (e->kind == FX_KIND_PACK) {
+        return e->engine == 0U;
+    }
+    return false;
+}
+
+int cs_load_midi_map(cs_midi_map_entry_t *out, int max_out)
+{
+    uint32_t len;
+    uint32_t pos;
+    uint32_t end;
+    uint32_t count;
+    int n = 0;
+
+    if (!out || max_out <= 0 || g_entries <= (int)CS_EXT_IDX ||
+        g_ent_state[CS_EXT_IDX] != 1U) {
+        return 0;
+    }
+    len = g_ent_len[CS_EXT_IDX];
+    if (len < 16U || len > CS_RECORD_BUF ||
+        P->app_store_read(g_ent_off[CS_EXT_IDX], g_tx, len) != RESONA_OK ||
+        get32(g_tx, 0U) != CS_EXT_MAGIC ||
+        get32(g_tx, 4U) != CS_MIDI_MAP_MAGIC || g_tx[8] != 1U ||
+        get32(g_tx, len - 4U) != crc32_bytes(g_tx, len - 4U) ||
+        get32(g_tx, len - 4U) != g_ent_crc[CS_EXT_IDX]) {
+        return 0;
+    }
+    memset(out, 0, (size_t)max_out * sizeof(out[0]));
+    count = g_tx[9];
+    pos = 12U;
+    end = len - 4U;
+    if (count > (uint32_t)max_out || count > CS_MIDI_MAP_MAX) {
+        return 0;
+    }
+    while (n < (int)count && pos < end) {
+        cs_midi_map_entry_t *e = &out[n];
+        uint32_t ll;
+        uint32_t pl;
+
+        if (pos + 10U > end) {
+            return 0;
+        }
+        e->cc = g_tx[pos++];
+        e->mode = g_tx[pos++];
+        e->preset = g_tx[pos++];
+        e->param_index = g_tx[pos++];
+        e->kind = g_tx[pos++];
+        e->engine = g_tx[pos++];
+        e->effect_hash = get32(g_tx, pos);
+        pos += 4U;
+        ll = g_tx[pos++];
+        if (ll == 0U || ll >= sizeof(e->effect_label) || pos + ll > end) {
+            return 0;
+        }
+        memcpy(e->effect_label, g_tx + pos, ll);
+        e->effect_label[ll] = '\0';
+        pos += ll;
+        if (pos >= end) {
+            return 0;
+        }
+        pl = g_tx[pos++];
+        if (pl == 0U || pl >= sizeof(e->param_name) || pos + pl > end) {
+            return 0;
+        }
+        memcpy(e->param_name, g_tx + pos, pl);
+        e->param_name[pl] = '\0';
+        pos += pl;
+        if (!midi_entry_valid(e)) {
+            return 0;
+        }
+        ++n;
+    }
+    if (pos != end || n != (int)count) {
+        return 0;
+    }
+    return n;
+}
+
+int cs_save_midi_map(const cs_midi_map_entry_t *entries, int count)
+{
+    uint32_t pos;
+
+    if (count < 0 || count > (int)CS_MIDI_MAP_MAX ||
+        (count > 0 && !entries)) {
+        return RESONA_ERR_ARG;
+    }
+    if (!g_slots) {
+        return RESONA_ERR_FULL;
+    }
+    for (int i = 0; i < count; ++i) {
+        if (!midi_entry_valid(&entries[i])) {
+            return RESONA_ERR_ARG;
+        }
+    }
+    if (count == 0) {
+        /* Removing the last control clears the extension directory entry
+         * completely instead of leaving an empty header blob behind. */
+        if (g_entries <= (int)CS_EXT_IDX || g_ent_state[CS_EXT_IDX] != 1U) {
+            return RESONA_OK;
+        }
+        cs_txn_t *ct = txn_enqueue_slot((int)CS_EXT_IDX);
+
+        if (!ct) {
+            return RESONA_ERR_BUSY;
+        }
+        memset(ct->rec, 0, sizeof(ct->rec));
+        ct->len = 0U;
+        return RESONA_OK;
+    }
+    memset(g_tx, 0, 12U);
+    put32(g_tx, 0U, CS_EXT_MAGIC);
+    put32(g_tx, 4U, CS_MIDI_MAP_MAGIC);
+    g_tx[8] = 1U;
+    g_tx[9] = (uint8_t)count;
+    pos = 12U;
+    for (int i = 0; i < count; ++i) {
+        const cs_midi_map_entry_t *e = &entries[i];
+        uint32_t ll = strn_len(e->effect_label, sizeof(e->effect_label));
+        uint32_t pl = strn_len(e->param_name, sizeof(e->param_name));
+
+        if (pos + 10U + 1U + ll + 1U + pl + 4U > sizeof(g_tx)) {
+            return RESONA_ERR_FULL;
+        }
+        g_tx[pos++] = e->cc;
+        g_tx[pos++] = e->mode;
+        g_tx[pos++] = e->preset;
+        g_tx[pos++] = e->param_index;
+        g_tx[pos++] = e->kind;
+        g_tx[pos++] = e->engine;
+        put32(g_tx, pos, e->effect_hash);
+        pos += 4U;
+        g_tx[pos++] = (uint8_t)ll;
+        memcpy(g_tx + pos, e->effect_label, ll);
+        pos += ll;
+        g_tx[pos++] = (uint8_t)pl;
+        memcpy(g_tx + pos, e->param_name, pl);
+        pos += pl;
+    }
+    put32(g_tx, pos, crc32_bytes(g_tx, pos));
+    {
+        cs_txn_t *t = txn_enqueue_slot((int)CS_EXT_IDX);
+
+        if (!t) {
+            return RESONA_ERR_BUSY;
+        }
+        memcpy(t->rec, g_tx, pos + 4U);
+        t->len = pos + 4U;
+    }
+    return RESONA_OK;
+}
+

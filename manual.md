@@ -28,6 +28,15 @@ Over MIDI (honouring the **MIDI CHANNEL** setting, 0 = OMNI): **CC20**/**CC21** 
 up/down, **CC22**/**CC23** step to the next/previous scene, **CC24** with value 0–4 selects
 S1–S5 directly, and **Program Change** 0–11 jumps straight to preset slots 1–12 — all with any
 value triggering.
+Custom MIDI controls (Web Editor → Device Manager → **Custom Midi Control**) map a free MIDI CC
+(0–127; CC20–24 stay reserved) to one parameter of an effect in the current chain, up to 20
+entries. Each entry picks a target effect and parameter, a translation mode, and a preset
+number (0 = all presets, 1–12 = that preset only). **Direct** uses the CC value as the exact
+parameter value (for RPK parameters whose range fits 0–127, e.g. CC 60 sets Mix to 60 %);
+**Normalized** spreads CC 0–127 across the whole parameter range (factory-engine parameters
+always use Normalized). Targets match the first occurrence of that effect type in the active
+preset's chain; entries are stored on the box, survive reboots, and are included in Device
+Manager backup/restore.
 
 - **Turn the left encoder** to move across the header and pedals.
 - **Click a pedal** to open its editor. There you can turn it on or off, switch models (Resona,
@@ -75,6 +84,8 @@ value triggering.
   Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
   of the current one) or delete the active scene — the same rules as on the Box, including
   saving unsaved changes first when switching.
+  The Device Manager also holds **Custom Midi Control** entries (add/delete only, up to 20),
+  which map MIDI CCs to effect parameters; see the MIDI paragraph above.
   Add `?demo=1` to the page address to preview it against a simulated Box, no hardware needed.
   For effects the box cannot yet identify, the separate page in `web/` (`web/index.html`,
   also hostable via GitHub Pages — see `web/README.md`) reads an effect's ID from its
@@ -144,6 +155,7 @@ no peer identity, and typical BLE MIDI devices do not answer identity inquiries)
 | Solo effect editor (factory engine): Encoder 1 long-press | Back to Settings; the effect chain reloads as it was |
 | Solo effect screen (RPK): both encoders | Belong to the effect (its own screen) |
 | Solo effect screen (RPK): Encoder 1 long-press | Reboot back to RBOX95; the saved preset reloads (unsaved changes are discarded) |
+| Custom MIDI CC | Set the mapped parameter from the Web Editor Device Manager (CC20–24 stay reserved for preset/scene control) |
 
 To free up the chain, turn effects off from their editor (**STATE**). Bypass (Encoder 2 action)
 plays the guitar dry around the whole chain.
@@ -158,6 +170,14 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.135
+
+- Web editor Device Manager: added **Custom Midi Control** (up to 20 entries) mapping a MIDI CC
+  to a parameter of an effect type in the current chain, with Direct or Normalized value
+  translation, an optional preset filter (0 = all presets), and Delete (no edit). Targets are
+  limited to effects in the current active chain; the box applies the first matching entry in
+  list order. Stored in app_store (preserved with old firmware and included in backup/restore).
 
 ### 0.2.134
 
