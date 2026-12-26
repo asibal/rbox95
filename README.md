@@ -71,4 +71,4 @@ If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled
 
 ## Manual
 Read the complete manual here:
-[https://github.com/asibal/rbox95/blob/main/manual.md](https://asibal.github.io/rbox95/editor/)
+[https://github.com/asibal/rbox95/blob/main/manual.md](https://github.com/asibal/rbox95/blob/main/manual.md)
