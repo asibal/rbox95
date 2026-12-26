@@ -173,3 +173,37 @@ input[type="checkbox"] { accent-color: #3000e0; width: 18px; height: 18px; }
 .row label { display: inline-flex; gap: .35rem; align-items: center; flex: 1; }
 .row button { flex: 0 0 auto; }
 .dot { color: #e8a800; }
+
+/* ---- Device Manager ---- */
+.manager-toggle { margin-top: .5rem; }
+#managerSection { padding-bottom: 1rem; }
+#managerSection p { font-size: .9rem; }
+#managerSection label { display: block; margin-top: .8rem; font-size: .9rem; }
+#managerSection h3 {
+  font-size: .9rem;
+  margin: 1rem 0 .35rem;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+#managerSection h4 { font-size: .88rem; margin: .9rem 0 .25rem; }
+#managerSection hr { border: none; border-top: 1px solid #555; margin: 1.2em 0; }
+#managerSection textarea {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .85rem;
+  background: #2b2b2b;
+  color: #e8e8e8;
+  border: 1px solid #555;
+  border-radius: 6px;
+  padding: .5rem;
+  resize: vertical;
+}
+#managerSection input[type="text"] { width: 100%; padding: .5rem; margin: 4px 0; }
+#managerSection input[type="file"] { display: block; max-width: 100%; margin: 4px 0; font-size: .85rem; }
+#mgrPack { margin-top: 4px; }
+#mgrRpkInfo { color: #a8a8a8; overflow-wrap: anywhere; }
+#mgrSaved { padding-left: 1.2rem; }
+#mgrSaved li { margin: .45rem 0; overflow-wrap: anywhere; }
+#mgrSaved li button { margin-left: .5rem; min-height: 34px; padding: .2rem .6rem; font-size: .85rem; }

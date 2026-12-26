@@ -5,7 +5,7 @@
 // only, exactly as in the editor.
 import { DemoBox } from '../shared/rbox95-demo.js';
 import { openDevice } from '../shared/device.js';
-import { FLAG } from '../shared/rbox95-protocol.js';
+import { FLAG, STORE_PAGE, bytesToHex, hexToBytes } from '../shared/rbox95-protocol.js';
 import {
   ENGINE_BANK, Rbox95State, factoryFromNorm, fmtVal, isLog,
   presetDisplayName, snapVal, toPos,
@@ -491,6 +491,345 @@ state.addEventListener('confirm-save', e => {
 state.addEventListener('param', e => paintParam(e.detail.idx, e.detail.pidx));
 state.addEventListener('change', render);
 
+/* -------------------------------------------------------- Device Manager */
+/* Saved effect IDs and whole-store backup/restore, ported from the web
+ * editor's Manager section (same protocol commands and messages). Shares
+ * this controller's connection in state.client. */
+let mgrDetectedRpk = null; /* {id, name, version} read from the chosen .rpk file */
+function mgrSetStatus(msg) { setStatus(msg); }
+
+/* .rpk META parsing (pure: file bytes -> {id, name, version}). Container
+ * (SDK include/resona/pack.h, format 1): 32-byte "RPAK" header, then
+ * sections of {4-byte tag, u32le length, payload}. An ABI2 effect pack's
+ * META payload is a 16-byte header followed by three u8-length-prefixed
+ * strings: reverse-DNS ID, display name, version. Box App packs (META
+ * byte 0 = 1) are rejected here. */
+function parseRpkMeta(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const fail = msg => { throw new Error(msg); };
+  if (b.length < 40) fail('that file is too small to be an .rpk pack');
+  const tagAt = o => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+  if (tagAt(0) !== 'RPAK') fail('that is not an .rpk pack (missing RPAK header)');
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const format = dv.getUint16(4, true), headerBytes = dv.getUint16(6, true);
+  if (format !== 1 || headerBytes !== 32) fail('unsupported .rpk header (format ' + format + ')');
+  let metaOff = -1, metaLen = 0, off = headerBytes;
+  for (let i = 0; i < 16 && off + 8 <= b.length; i++) {
+    const tag = tagAt(off), len = dv.getUint32(off + 4, true);
+    if (tag === 'APP1') fail('that .rpk is a Box App, not an effect pack');
+    if (off + 8 + len > b.length) fail('that .rpk is truncated (bad section length)');
+    if (tag === 'META') { metaOff = off + 8; metaLen = len; break; }
+    off += 8 + len;
+  }
+  if (metaOff < 0) fail('that .rpk has no META section');
+  if (metaLen < 16) fail('that .rpk has a truncated META section');
+  const end = metaOff + metaLen;
+  if (end > b.length) fail('that .rpk is truncated (META overruns the file)');
+  if (b[metaOff] === 1) fail('that .rpk is a Box App, not an effect pack');
+  if (b[metaOff] !== 2) fail('unsupported effect pack format (META v' + b[metaOff] + '); type its ID by hand instead');
+  let o = metaOff + 16;
+  const rdStr = () => {
+    if (o >= end) fail('truncated META strings in that .rpk');
+    const n = b[o++];
+    if (o + n > end) fail('truncated META strings in that .rpk');
+    const s = new TextDecoder().decode(b.subarray(o, o + n));
+    o += n;
+    return s;
+  };
+  const id = rdStr(), name = rdStr(), version = rdStr();
+  /* Same validity rule the box applies to saved IDs (catalog_id_valid). */
+  if (!/^[A-Za-z0-9._-]{1,60}$/.test(id) || !id.includes('.'))
+    fail("the ID inside that pack ('" + id + "') is not a valid reverse-DNS ID");
+  const printable = s => [...s].every(c => c >= ' ' && c <= '~');
+  if (!name || name.length > 60 || !printable(name)) fail('the name inside that pack is not usable');
+  if (version.length > 20 || !printable(version)) fail('the version inside that pack is not usable');
+  return { id, name, version };
+}
+
+function selectMatchingUnresolved(meta) {
+  const sel = $('mgrPack');
+  for (const opt of sel.options) {
+    if (opt.value && opt.value.toLowerCase() === meta.name.toLowerCase()) { sel.value = opt.value; return true; }
+  }
+  return false;
+}
+
+async function refreshManager() {
+  const sel = $('mgrPack');
+  if (!sel) return;
+  const saved = $('mgrSaved');
+  if (!state.connected || !state.client) {
+    sel.textContent = '';
+    saved.textContent = '(not connected)';
+    $('mgrAdd').disabled = true;
+    $('mgrPack').disabled = true;
+    $('mgrBackup').disabled = true;
+    $('mgrImport').disabled = true;
+    $('mgrExportIds').disabled = true;
+    $('mgrImportIds').disabled = true;
+    return;
+  }
+  try {
+    const packs = await state.client.getPacks();
+    sel.textContent = '';
+    let any = false;
+    packs.forEach(p => {
+      if (p.state === 1) { /* PACK_NO_ID: the ones this section can fix */
+        const o = document.createElement('option');
+        o.value = p.label; o.textContent = p.label;
+        sel.appendChild(o); any = true;
+      }
+    });
+    if (!any) {
+      const o = document.createElement('option');
+      o.value = ''; /* empty: the Save handler falls back to the .rpk name */
+      o.textContent = 'All installed effects resolved';
+      sel.appendChild(o);
+    }
+    if (mgrDetectedRpk) selectMatchingUnresolved(mgrDetectedRpk);
+    const cat = await state.client.getCatalog();
+    saved.textContent = '';
+    cat.forEach((e, i) => {
+      const li = document.createElement('li');
+      li.textContent = e.name + ' → ' + e.id;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.textContent = 'Delete';
+      del.onclick = async () => {
+        try {
+          await state.client.delCatalog(i);
+          mgrSetStatus('Deleted. ' + (cat.length - 1) + ' saved.');
+          await state.refresh().catch(() => undefined);
+          await refreshManager();
+        } catch (err) { mgrSetStatus('Error: ' + err.message); }
+      };
+      li.appendChild(del);
+      saved.appendChild(li);
+    });
+    if (!cat.length) saved.textContent = '(none yet)';
+    $('mgrAdd').disabled = !(any || mgrDetectedRpk);
+    $('mgrPack').disabled = !any;
+    $('mgrBackup').disabled = false;
+    $('mgrExportIds').disabled = false;
+    $('mgrImportIds').disabled = false;
+    $('mgrImport').disabled = !$('mgrImportFile').files.length;
+  } catch (e) {
+    mgrSetStatus('Error: ' + e.message);
+  }
+}
+
+/* Exported format: a JSON list of {"name": "...", "id": "..."} objects. The
+ * box stores name -> ID pairs and resolves an installed effect by matching
+ * the stored name to its display name, so the name travels with the ID.
+ * Import also accepts plain ID strings (saved under the ID itself as its
+ * name). The whole list is validated before anything is saved; duplicates
+ * are skipped. */
+function parseEffectIdsJson(text) {
+  let parsed;
+  try { parsed = JSON.parse(text); }
+  catch { throw new Error('that is not valid JSON'); }
+  if (!Array.isArray(parsed)) throw new Error('expected a JSON list of effect IDs');
+  return parsed.map((entry, i) => {
+    const where = 'entry ' + (i + 1);
+    let name = null, id = null;
+    if (typeof entry === 'string') {
+      id = entry.trim();
+    } else if (entry && typeof entry === 'object' && !Array.isArray(entry) &&
+               typeof entry.id === 'string') {
+      id = entry.id.trim();
+      if (entry.name !== undefined) {
+        if (typeof entry.name !== 'string') throw new Error(where + ' has a name that is not a string');
+        name = entry.name.trim();
+      }
+    } else {
+      throw new Error(where + ' is not an effect ID or a {"name", "id"} object');
+    }
+    if (id.length < 3 || id.length > 60 || !id.includes('.') || id.startsWith('.') ||
+        id.endsWith('.') || id.includes('..') || !/^[A-Za-z0-9._-]+$/.test(id)) {
+      throw new Error(where + " ('" + id + "') is not a valid effect ID");
+    }
+    if (!name) name = id.slice(0, 23);
+    if (!name || name.length > 23 || !/^[\x20-\x7e]+$/.test(name)) {
+      throw new Error(where + ' has a name the box cannot save (23 printable characters max)');
+    }
+    return { name, id };
+  });
+}
+
+function downloadBackup(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+$('managerBtn').addEventListener('click', () => {
+  const s = $('managerSection');
+  if (!s) return;
+  if (s.hidden) {
+    s.hidden = false;
+    refreshManager();
+    s.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else {
+    s.hidden = true;
+  }
+});
+
+$('mgrAdd').addEventListener('click', async () => {
+  const id = $('mgrEffectId').value.trim();
+  let name = $('mgrPack').value;
+  if (!name && mgrDetectedRpk) name = mgrDetectedRpk.name;
+  if (!name || !id) { mgrSetStatus('Pick an effect or choose its .rpk file, and make sure the ID is filled in.'); return; }
+  if (name.length > 23) { mgrSetStatus("'" + name + "' is too long for the box's saved-ID list (23 characters max). Install the pack on the box, Refresh, and pick it from Unresolved effect instead."); return; }
+  if (!state.connected || !state.client) { mgrSetStatus('Connect to the box first.'); return; }
+  try {
+    await state.client.addCatalog(name, id);
+    $('mgrEffectId').value = '';
+    mgrDetectedRpk = null;
+    $('mgrRpkFile').value = '';
+    $('mgrRpkInfo').textContent = '';
+    await state.refresh().catch(() => undefined);
+    await refreshManager();
+    mgrSetStatus('Saved Effect ID for ' + name + '. It is stored on the box now.');
+  } catch (e) { mgrSetStatus('Error: ' + e.message); }
+});
+
+$('mgrRpkFile').addEventListener('change', async () => {
+  const f = $('mgrRpkFile').files[0];
+  mgrDetectedRpk = null;
+  $('mgrRpkInfo').textContent = '';
+  if (!f) return;
+  if (f.size > 0x810000) {
+    $('mgrRpkInfo').textContent = 'Could not read that file: file is larger than any effect pack (8 MiB max).';
+    return;
+  }
+  try {
+    const meta = parseRpkMeta(await f.arrayBuffer());
+    mgrDetectedRpk = meta;
+    $('mgrEffectId').value = meta.id;
+    const matched = selectMatchingUnresolved(meta);
+    $('mgrRpkInfo').textContent = 'Read from file: ' + meta.name +
+      (meta.version ? ' v' + meta.version : '') + ' — ' + meta.id +
+      (matched ? '. It matches the unresolved effect selected above.'
+               : '. No matching unresolved effect yet — if this pack is not installed on the box yet, install it first, Refresh, then Save.');
+    $('mgrAdd').disabled = !state.connected;
+  } catch (e) {
+    $('mgrRpkInfo').textContent = 'Could not read that file: ' + e.message + '.';
+  }
+});
+
+$('mgrExportIds').addEventListener('click', async () => {
+  if (!state.connected || !state.client) { mgrSetStatus('Connect to the box first.'); return; }
+  try {
+    const cat = await state.client.getCatalog();
+    $('mgrEffectIdsExportJson').value = JSON.stringify(cat.map(e => ({ name: e.name, id: e.id })), null, 2);
+    mgrSetStatus('Exported ' + cat.length + ' effect ID(s) as JSON. Copy the text and save it to a file.');
+  } catch (e) { mgrSetStatus('Error: ' + e.message); }
+});
+
+$('mgrImportIds').addEventListener('click', async () => {
+  if (!state.connected || !state.client) { mgrSetStatus('Connect to the box first.'); return; }
+  let entries;
+  try { entries = parseEffectIdsJson($('mgrEffectIdsImportJson').value); }
+  catch (e) {
+    const msg = 'Could not import effect IDs: ' + e.message + '. Nothing was imported.';
+    mgrSetStatus('Error: ' + e.message + ' — nothing imported.');
+    alert(msg);
+    return;
+  }
+  if (!entries.length) {
+    const msg = 'Could not import effect IDs: the JSON list is empty. Nothing was imported.';
+    mgrSetStatus('Error: the JSON list is empty — nothing imported.');
+    alert(msg);
+    return;
+  }
+  try {
+    const cat = await state.client.getCatalog();
+    const seenIds = new Set(cat.map(e => e.id.toLowerCase()));
+    const seenNames = new Set(cat.map(e => e.name.toLowerCase()));
+    const fresh = [];
+    let skipped = 0;
+    for (const e of entries) {
+      const idKey = e.id.toLowerCase(), nameKey = e.name.toLowerCase();
+      if (seenIds.has(idKey) || seenNames.has(nameKey)) { skipped++; continue; }
+      seenIds.add(idKey); seenNames.add(nameKey); fresh.push(e);
+    }
+    if (cat.length + fresh.length > 20) {
+      mgrSetStatus('Error: importing ' + fresh.length + " new ID(s) would exceed the box's limit of 20 saved IDs (it already has " + cat.length + ') — nothing imported.');
+      return;
+    }
+    for (const e of fresh) await state.client.addCatalog(e.name, e.id);
+    await state.refresh().catch(() => undefined);
+    await refreshManager();
+    mgrSetStatus(fresh.length
+      ? 'Imported ' + fresh.length + ' effect ID(s).' + (skipped ? ' ' + skipped + ' duplicate(s) skipped.' : '')
+      : 'Nothing new to import — ' + skipped + ' duplicate(s) skipped.');
+  } catch (e) { mgrSetStatus('Error: ' + e.message); }
+});
+
+$('mgrImportFile').addEventListener('change', () => {
+  $('mgrImport').disabled = !state.connected || !$('mgrImportFile').files.length;
+});
+
+$('mgrBackup').addEventListener('click', async () => {
+  if (!state.connected || !state.client) { mgrSetStatus('Connect to the box first.'); return; }
+  try {
+    let hex = '', total = 0, off = 0;
+    while (true) {
+      const p = await state.client.getStorePage(off, STORE_PAGE);
+      if (off === 0) total = p.total;
+      else if (p.total !== total) throw new Error('store size changed during backup');
+      hex += bytesToHex(p.bytes);
+      off += p.bytes.length;
+      mgrSetStatus('Backing up… ' + off + '/' + total);
+      if (off >= total) break;
+      if (!p.bytes.length) throw new Error('short read from the box');
+    }
+    if (hex.length / 2 !== total) throw new Error('backup size mismatch');
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    downloadBackup('rbox95-backup-' + stamp + '.json', JSON.stringify({
+      magic: 'rbox95-backup', version: 1, appId: 'org.tonio.rbox95',
+      size: total, exportedAt: new Date().toISOString(), data: hex,
+    }, null, 1));
+    mgrSetStatus('Backup saved (' + total + ' bytes).');
+  } catch (e) { mgrSetStatus('Error: ' + e.message); }
+});
+
+$('mgrImport').addEventListener('click', async () => {
+  const file = $('mgrImportFile').files[0];
+  if (!file) { mgrSetStatus('Choose a backup file first.'); return; }
+  if (!state.connected || !state.client) { mgrSetStatus('Connect to the box first.'); return; }
+  try {
+    let obj;
+    try { obj = JSON.parse(await file.text()); }
+    catch { throw new Error('that file is not an rbox95 backup (bad JSON)'); }
+    if (!obj || !['rbox95-backup', 'box3-backup'].includes(obj.magic) ||
+        !['org.tonio.rbox95', 'org.example.box3'].includes(obj.appId) ||
+        typeof obj.data !== 'string') {
+      throw new Error('that file is not an rbox95 backup');
+    }
+    const bytes = hexToBytes(obj.data);
+    if (obj.size !== bytes.length) throw new Error('backup size mismatch');
+    const probe = await state.client.getStorePage(0, 1);
+    if (probe.total !== bytes.length)
+      throw new Error('backup is ' + bytes.length + ' bytes but the box store is ' +
+        probe.total + ' bytes — refusing a partial import');
+    if (!confirm('Replace ALL presets, settings and saved effect IDs on the box with this backup?'))
+      { mgrSetStatus('Import cancelled.'); return; }
+    for (let off = 0; off < bytes.length; off += STORE_PAGE) {
+      await state.client.setStorePage(off, bytes.subarray(off, off + STORE_PAGE));
+      mgrSetStatus('Importing… ' + Math.min(off + STORE_PAGE, bytes.length) + '/' + bytes.length);
+    }
+    await state.client.reloadStore();
+    await state.refresh();
+    await refreshManager();
+    mgrSetStatus('Import complete. Load a preset slot to hear it.');
+  } catch (e) { mgrSetStatus('Error: ' + e.message); }
+});
+
 /* ----------------------------------------------------------- connection */
 
 const connectBtn = $('connectBtn');
@@ -515,11 +854,16 @@ async function connect() {
       : '';
     setStatus(device.transport === 'demo' ? 'Demo.' : 'Connected.');
     $('topSaveBtn').disabled = false;
+    $('managerBtn').hidden = false;
+    await refreshManager();
     await state.readCpu().catch(() => undefined);
   } catch (e) {
     device = null;
     state.disconnect();
     connectBtn.textContent = 'Connect';
+    $('managerBtn').hidden = true;
+    $('managerSection').hidden = true;
+    refreshManager();
     setStatus(e.message || String(e), true);
   } finally {
     opening = false;
@@ -533,8 +877,11 @@ function onDisconnect() {
   connectBtn.textContent = 'Connect';
   connectBtn.disabled = false;
   $('topSaveBtn').disabled = true;
+  $('managerBtn').hidden = true;
+  $('managerSection').hidden = true;
   $('appInfo').textContent = '';
   disarmTopSave();
+  refreshManager();
   setStatus('Disconnected.', true);
   render();
 }
@@ -555,7 +902,11 @@ if (new URLSearchParams(location.search).get('demo') === '1') {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && state.connected) state.refresh().catch(() => undefined);
+  if (!document.hidden && state.connected) {
+    state.refresh().then(() => {
+      if (!$('managerSection').hidden) refreshManager();
+    }).catch(() => undefined);
+  }
 });
 
 render();

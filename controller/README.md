@@ -2,8 +2,8 @@
 
 Creator Lab companion interfaces for RBOX95. `mobile/` is the touch controller:
 the web editor's page sized for a phone (presets, scenes, every effect with its
-parameters inline, add effect). `web/` is the generic single-fader example
-interface.
+parameters inline, add effect, and Device Manager for saved effect IDs plus
+backup/restore). `web/` is the generic single-fader example interface.
 
 The controller speaks RBOX95's own SysEx protocol (`F0 7D 42 33 ...`, the same
 one the web editor uses). The implementation lives in `shared/`:
