@@ -102,10 +102,13 @@ production editor URL. No firmware build/install is involved (see *Web-only
 changes* above).
 
 **Development — Cloudflare:** when the user says "deploy the web editor to
-cloudflare pages" (or otherwise asks to deploy to Cloudflare/workers.dev),
-deploy as one **Worker with Static Assets** (`wrangler deploy`) — not a
-Cloudflare Pages project (Cloudflare steers new static sites to Workers).
-Deploy the current working tree as-is; do not commit or push unless asked.
+cloudflare pages" or "deploy the web editor to my cloudflare" (or otherwise
+asks to deploy to Cloudflare/workers.dev), deploy as one **Worker with Static
+Assets** (`wrangler deploy`) — not a Cloudflare Pages project (Cloudflare
+steers new static sites to Workers). Deploy the current working tree as-is;
+do not commit or push unless asked. **Always update the PWA settings to
+reflect the Cloudflare URL in the staged copy, but do not reflect those changes
+in the repo — this is the dev version of the web editor.**
 
 1. **Stage:** copy `editor/` into a staging `public/editor/` directory (a temp
    dir is fine; recreate it from the repo if it is gone). Add `web/` only if the
