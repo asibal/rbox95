@@ -1,12 +1,12 @@
 # RBOX95
 
-RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK and factory effects: NAM, cab, compressor, EQ, delay, reverb, etc. Main features: gapless scenes, midi support, web editor, USB wet+dry recording. Based on the original factory chain SDK code.
+RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots. Supports RPK, factory effects, bundled effects: NAM, cab, compressor, EQ, modulations, delay, reverb. Main features: gapless scenes, midi support, web editor, USB wet+dry recording. Based on the original factory chain SDK code.
 
 ## Main Features
-- [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) - can be installed as an app offline use (Chrome Android & Desktop)
+- [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/)
 - Up to 8 effects in chain (or until CPU is maxed out)
-- Includes factory effects (gate, compressor, resona, NAM, cab)
-- 4 additional Micro effects that need to be installed separately: Micro Delay, Micro Reverb, Micro EQ, Micro Gain.
+- Includes factory effects (NAM, IR/Cab, Resona, Compressor, Gate)
+- 7 additional bundled effects: Delay, Reverb, Chorus, Flanger, Tremolo, EQ, Gain
 - Can run Resona Capture + NAM A2 Lite Native + IR Cab on a single chain
 - Supports RPK effects from Livtra Creator Lab
 - 12 presets + 5 scenes per preset
@@ -14,15 +14,6 @@ RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots
 - Midi support (USB & bluetooth)
 - Wet+dry channel on USB interface
 - System latency: ~5 ms
-
-## Install additional Micro effects (Delay, Reverb, EQ, Gain)
-- After installing RBOX95 on your device, install these additional effects individually from [Creator Lab > Sound Modules](https://livtramusic.com/community/creator-lab):
-- Micro Delay
-- Micro Reverb
-- Micro EQ
-- Micro Gain
-
-After installing the micro effects, restart the device (Settings > Restart Device). These micro effects uses minimal CPU. Allowing you to use a complete chain without hitting the CPU limit.
 
 ## Controls
 - Same controls as the factory effect chain.
@@ -48,7 +39,7 @@ After installing the micro effects, restart the device (Settings > Restart Devic
 - Duplicate Preset: long press save, rotate Encoder 1 to select new location, press Encoder 1
 
 ## Web Editor
-- The [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) can be installed as an app via Chrome Android or Desktop. It will work even offline.
+- The [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/) can be installed as an app via Chrome Android or Desktop so it can work offline.
 - On iOS, use [MIDIWeb Browser](https://midiweb.app/) to load the web editor (Chrome/Safari on iOS currently doesn't support Web Midi)
 - Use the Web Editor > Device Manager to backup/restore your data.
 
