@@ -180,6 +180,16 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.148
+
+- Web editor: changing the model on NAM, Resona and Cab effects now uses the Bluetooth loading
+  state.
+
+### 0.2.147
+
+- Web editor: loading emoji defaults changed to **💿**, 60 px, 900 ms fade speed, and 0.5
+  starting opacity.
+
 ### 0.2.146
 
 - Web editor Touch Control Settings: added **Loading emoji character** and **Loading emoji
