@@ -50,38 +50,6 @@
       <hr>
       <h3>Saved Effect IDs</h3>
       <ul id="mgrSaved"></ul>
-
-      <hr>
-      <h3>Batch Import/Export Effect IDs</h3>
-
-      <h4>Import effect IDs</h4>
-      <label for="mgrEffectIdsImportJson">Effect IDs (JSON)</label>
-      <textarea id="mgrEffectIdsImportJson" rows="8" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea>
-      <p><button id="mgrImportIds" type="button" disabled>Import effect IDs (json)</button></p>
-
-      <h4>Export effect IDs</h4>
-      <label for="mgrEffectIdsExportJson">Effect IDs (JSON)</label>
-      <textarea id="mgrEffectIdsExportJson" rows="8" placeholder='[{"name":"digital delay","id":"org.example.delay"}]'></textarea>
-      <p><button id="mgrExportIds" type="button" disabled>Export effect IDs (json)</button></p>
-
-      <p class="hint">Export fills the box with a JSON list of the saved effects, each as a
-      <code>{"name","id"}</code> pair — the name is how the box maps the ID to an installed effect.
-      Import reads that list back and saves any entries that are not already saved (duplicates are skipped);
-      a plain ID string is also accepted and saved with the ID itself as its name.
-      If the JSON is invalid, nothing is imported.</p>
-
-      <hr>
-      <h3>Backup your data</h3>
-      <p>Backup includes everything in the box's app storage: all 12 presets, settings,
-      and saved effect IDs.</p>
-      <p><button id="mgrBackup" type="button" disabled>Backup to file</button></p>
-
-      <hr>
-      <h3>Restore your data</h3>
-      <p>Importing replaces all of it on the box; load a preset slot afterwards to hear it.</p>
-      <p><label for="mgrImportFile">Import file</label>
-      <input type="file" id="mgrImportFile" accept=".json,application/json"></p>
-      <p><button id="mgrImport" type="button" disabled>Import</button></p>
     </section>
     <p class="hint footer-hint">Connect over USB MIDI (or the companion app), or add
       <code>?demo=1</code> to preview against a simulated Box.</p>
