@@ -11,7 +11,7 @@ RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots
 - Supports RPK community effects from Livtra Creator Lab
 - 12 presets + 5 scenes per preset
 - Gapless scene switching
-- USB Midi support
+- Midi support (USB/Bluetooth)
 - Wet+dry channel on USB interface
 - System latency: ~5 ms
 
@@ -26,7 +26,7 @@ RBOX95 is a Livtra Resona "Box App" that adds a multi effects chain with 8 slots
 - Add an effect: press Add button on the chain > select an effect > select Add.
 - Move an effect in chain: long press an effect > move it > press again.
 - Delete an effect in chain: long press an effect > long press again.
-- If an effect cannot be added (unrecognized effect ID), use the Web Manager to save the effect ID for that effect.
+- If an effect cannot be added (unrecognized effect ID), use Web Editor > Device Manager to save the effect ID for that effect.
 
 ## Scenes
 - Create a scene: long press the scene box (**S** — shown as just `S` while no S2–S5 scenes exist, then `S1`–`S5`) > Add Scene
@@ -65,7 +65,7 @@ If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled
 You can play solo effects on its own UI by going to Settings > Solo effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95.
 
 ## Tuner
-This box app does not have a built in tuner. You need to install a tuner effect (RPK) into the device. I recommend ITG STROBO TUNER. When a tuner effect is installed, go to Settings > Solo effect > select the tuner effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95. ITG STROBO TUNER is already supported by default, you don't have to add it to the Web Manager. If you installed other effects, make sure to add the RPK file using the web manager.
+This box app does not have a built in tuner. You need to install a tuner effect (RPK) into the device. I recommend ITG STROBO TUNER. When a tuner effect is installed, go to Settings > Solo effect > select the tuner effect. It will restart the device and use that as a solo effect. Long press Encoder 1 to reboot back to RBOX95. ITG STROBO TUNER is already supported by default, you don't have to add it to the Web Editor > Device Manager. If you installed other effects, make sure to add the RPK file using the Device Manager.
 
 ## Complete Manual (everything below is auto generated)
 
