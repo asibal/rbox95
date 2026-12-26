@@ -22,8 +22,8 @@ the main page; **DELETE SCENE** (shown only while S2–S5 is active) deletes the
 switches back to S1 and returns to the main page.
 In Settings, **ENC2 PRESS** can be set to **SCENE** so each Encoder 2 press steps straight to
 the next scene. **ENC2 PRESS** and **ENC2 LONG** can also be set to **CC 127**, which triggers
-whatever custom MIDI control is mapped to CC 127 (as if CC 127 arrived with value 127),
-without sending an actual MIDI message. Switching scenes discards unsaved changes (yellow dot) — press **SAVE**
+whatever custom MIDI control is mapped to CC 127, alternating values 127 and 0 on each
+trigger (starting with 127), without sending an actual MIDI message. Switching scenes discards unsaved changes (yellow dot) — press **SAVE**
 before switching to store your tweaks in the scene you're leaving; scenes are stored with
 the preset and saved with **SAVE**.
 Over MIDI (honouring the **MIDI CHANNEL** setting, 0 = OMNI): **CC20**/**CC21** step the preset
@@ -153,7 +153,7 @@ no peer identity, and typical BLE MIDI devices do not answer identity inquiries)
 | Encoder 1 double-click | Save the current preset (except on the ADD EFFECT pages) |
 | Encoder 1 long-press | Back / home; on a main-page pedal, start moving it; on **SAVE**, start Save As (turn to pick the preset number, click to save there) |
 | Encoder 2 turn | Adjust the mapped parameter; when nothing is mapped, the master volume. Inside an effect editor, always the master volume |
-| Encoder 2 click / long-press | The actions chosen in Settings (by default: next preset on press-down / none; or step to the next scene if **ENC2 PRESS** is set to **SCENE**; **CC 127** triggers the custom MIDI control mapped to CC 127) |
+| Encoder 2 click / long-press | The actions chosen in Settings (by default: next preset on press-down / none; or step to the next scene if **ENC2 PRESS** is set to **SCENE**; **CC 127** triggers the custom MIDI control mapped to CC 127, alternating values 127 and 0) |
 | Encoder 2 long-press on a parameter | Map Encoder 2 to that parameter; long-press again to unmap |
 | Solo effect editor (factory engine): Encoder 1 long-press | Back to Settings; the effect chain reloads as it was |
 | Solo effect screen (RPK): both encoders | Belong to the effect (its own screen) |
@@ -173,6 +173,12 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.137
+
+- Settings **ENC2 PRESS** / **ENC2 LONG** **CC 127** action now alternates the triggered
+  value between 127 and 0 on each trigger (starting with 127), so a Toggle Effect mapping
+  flips the effect on/off.
 
 ### 0.2.136
 

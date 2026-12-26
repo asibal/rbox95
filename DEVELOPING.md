@@ -233,7 +233,8 @@ its own SysEx (`wx_handle` in `src/chain.c`, mirrored by the `Client`/`FakeBox` 
   allowed and applied first-match-wins. `param_index` `0xFF` is the Toggle Effect sentinel
   (CC value 0 = off, 1+ = on; allowed on all effect kinds, Direct allowed even on factory
   engines). Settings Enc2 actions include `CC 127` (appended to the action enum so stored
-  indexes stay valid), which calls the custom MIDI apply path for CC 127 with value 127.
+  indexes stay valid), which calls the custom MIDI apply path for CC 127 alternating
+  values 127 and 0 on each trigger (starting with 127).
 - The handler reuses the UI's own paths (`toggle_effect`, `cg_recreate`, `add_effect_now`,
   `load_slot`, `save_current_preset`, …) in `app_event`, so dirty flags, toasts and rebuild
   rollbacks behave exactly as on the Box. Preview does not simulate MIDI transport, so only the
