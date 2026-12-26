@@ -33,10 +33,10 @@ const resona_param kParams[P_COUNT] = {
 // Movement details for the host's own parameter page: DECAY is on a log scale,
 // PRE-DELAY moves in whole milliseconds (default 0, so values stay integral).
 const resona_param_ext kExt[P_COUNT] = {
-    {0, 0, 0, nullptr},
+    {RESONA_PARAM_STEPPED, 1.0f, 0, nullptr},
     {RESONA_PARAM_LOG, 0, 0, nullptr},
-    {0, 0, 0, nullptr},
-    {0, 0, 0, nullptr},
+    {RESONA_PARAM_STEPPED, 1.0f, 0, nullptr},
+    {RESONA_PARAM_STEPPED, 1.0f, 0, nullptr},
     {RESONA_PARAM_STEPPED, 1.0f, 0, nullptr},
 };
 

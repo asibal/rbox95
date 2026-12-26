@@ -26,4 +26,10 @@ const resona_param kParams[P_COUNT] = {
     {"MIX", 0.0f, 100.0f, 50.0f, "%"},
 };
 
+const resona_param_ext kExt[P_COUNT] = {
+    {RESONA_PARAM_LOG, 0.0f, 0, nullptr},
+    {RESONA_PARAM_STEPPED, 1.0f, 0, nullptr},
+    {RESONA_PARAM_STEPPED, 1.0f, 0, nullptr},
+};
+
 #endif

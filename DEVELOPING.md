@@ -136,6 +136,21 @@ Gotchas (all verified empirically):
   Presets saved under the old IDs were migrated on the one device that ran them
   (load via a temporary alias in 0.2.118, then re-save); the alias code was removed in
   0.2.119 — preset records now reference the owned IDs directly.
+- Bundled pack versions are 0.2.0 (0.2.120 app): percent params are `STEPPED 1.0`
+  across the set, the Chorus/Flanger/Tremolo RATEs are `LOG` (DECAY already was), and
+  Micro Delay's TIME default is 150 ms. The ext tables live in `params.h` (in
+  `main.cpp` for Delay) — Flow-generated files, so rebaseline the six template packs
+  with `flow <p> from-code --replace-flow` after editing them, before `app build`.
+  Micro Delay is single-file hand-written C++: Flow reports "cannot sync:
+  src/dsp.cpp is missing", which `app build` tolerates (only Flow-ahead mismatches
+  gate); `pack build` regenerates its `flow.json`. Do not "fix" it by splitting files.
+- Updating bundled packs on a box leaves the superseded entries in the device pool
+  alongside the new ones. Preset records saved with CRC 0 then fail to instantiate
+  (`PACK_AMBIGUOUS` → MISSING RPK tiles; verified on device 2026-12-17). After an
+  update, delete the old unreferenced entries (`storage view` → `storage delete`
+  with `used_by: []` and matching CRCs), then reboot the app — the running app did
+  not rescan its catalog promptly after the pool change, but boot scan + active-slot
+  load revives the placeholders with their stored parameters intact.
 - Keep each `algorithms/*/resona.sdk.lock` at this project's 1.1.0 lock (write
   `version`/`sha256` by hand — never bare `sdk sync`, see above). Trust is per nested
   project: `resona-lab trust allow algorithms/<name> --acknowledge-native-code` once

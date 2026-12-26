@@ -15,7 +15,7 @@
 enum Param : uint32_t {
     P_RATE,
     P_DEPTH,
-    P_FDBK,
+    P_FEEDBACK,
     P_MIX,
     P_COUNT,
 };
@@ -24,8 +24,15 @@ enum Param : uint32_t {
 const resona_param kParams[P_COUNT] = {
     {"RATE", 0.05f, 5.0f, 0.3f, "Hz"},
     {"DEPTH", 0.0f, 100.0f, 70.0f, "%"},
-    {"FDBK", -90.0f, 90.0f, 40.0f, "%"},
+    {"FEEDBACK", -90.0f, 90.0f, 40.0f, "%"},
     {"MIX", 0.0f, 100.0f, 50.0f, "%"},
+};
+
+const resona_param_ext kExt[P_COUNT] = {
+    {RESONA_PARAM_LOG, 0.0f, 0, nullptr},
+    {RESONA_PARAM_STEPPED, 1.0f, 0, nullptr},
+    {RESONA_PARAM_STEPPED, 1.0f, 0, nullptr},
+    {RESONA_PARAM_STEPPED, 1.0f, 0, nullptr},
 };
 
 #endif

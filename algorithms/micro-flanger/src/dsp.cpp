@@ -26,7 +26,7 @@ void dsp_param(Dsp &d, uint32_t index, float value)
     case P_DEPTH:
         d.fx.set_depth(value);
         break;
-    case P_FDBK:
+    case P_FEEDBACK:
         d.fx.set_feedback(value);
         break;
     case P_MIX:

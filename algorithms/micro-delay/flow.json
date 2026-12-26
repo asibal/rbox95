@@ -13,22 +13,6 @@
         "options": {}
       },
       {
-        "id": "gain1",
-        "kind": "gain",
-        "x": 0.0,
-        "y": 0.0,
-        "params": {},
-        "expose": {
-          "labmod_level_anchor": false,
-          "labmod_level_depth": false,
-          "labmod_level_max": false,
-          "labmod_level_min": false,
-          "labmod_level_span": false,
-          "level": false
-        },
-        "options": {}
-      },
-      {
         "id": "output",
         "kind": "output",
         "x": 0.0,
@@ -41,7 +25,7 @@
     "cables": []
   },
   "synced": {
-    "flow": "7c3d5f03776a1919",
-    "code": "c052b1bb46734461"
+    "flow": "ea7290790083df6b",
+    "code": "d94d12186c0f2fb7"
   }
 }

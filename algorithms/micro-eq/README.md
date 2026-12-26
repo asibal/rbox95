@@ -18,3 +18,8 @@ Box's built-in Global EQ.
 
 All controls default to 0 dB and move in 0.5 dB steps, like the Global EQ's
 half-dB steps.
+
+## Changes
+
+- 0.2.0: Version aligned with the other bundled Micro effects; no DSP change.
+- 0.1.0: First version.

@@ -224,6 +224,12 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.120
+
+- The bundled Micro effects' knobs now move consistently: percent controls in 1 %
+  steps, and the chorus/flanger/tremolo rate knobs are logarithmic for finer slow
+  sweeps. Saved presets are unaffected.
+
 ### 0.2.119
 
 - Presets using the bundled Micro effects now store the bundled effect IDs directly.

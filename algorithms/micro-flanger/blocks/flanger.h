@@ -12,7 +12,7 @@
  *
  * param     rate "Rate" RATE Hz 0.05 5 0.3 expose set_rate
  * param     depth "Depth" DEPTH % 0 100 70 expose set_depth
- * param     fdbk "Feedback" FDBK % -90 90 40 expose set_feedback
+ * param     fdbk "Feedback" FEEDBACK % -90 90 40 expose set_feedback
  * param     mix "Mix" MIX % 0 100 50 hidden set_mix
  *
  * type      Flanger

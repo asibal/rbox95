@@ -1,20 +1,20 @@
 # Micro Tremolo
 
-Moves the level up and down. Its own LFO, or the mod input.
-
-This is the Resona SDK **Tremolo** block (`resona/blocks/tremolo.h`) built as a standalone effect pack for the Resona Box: install it, put it in a preset, and play.
+Lightweight tremolo meant to be used inside RBOX95 Multi FX Box App for the Resona Box. Moves the level up and down. Its own LFO, or the mod input.
 
 ## How to use it
 
-1. Install it on your Resona Box (`resona-lab pack build`, then import it into a preset slot).
-2. Play, and turn the knobs.
+Set RATE to how fast the level pulses and DEPTH to how strong the pulsing
+is (100 % is full on/off tremolo).
+
 ## Controls
 
-| Control | What it does |
-| --- | --- |
-| Rate | 0.1..20 Hz, default 5 |
-| Depth | 0..100 %, default 50 |
+| Control | Range | Default |
+| --- | --- | --- |
+| RATE | 0.1–20 Hz, log taper | 5 Hz |
+| DEPTH | 0–100 %, in 1 % steps | 50 % |
 
 ## Changes
 
-- 0.1.0: First version (SDK tremolo block as a standalone effect, from `effect_template`).
+- 0.2.0: Rate knob is now logarithmic; percent controls move in 1 % steps.
+- 0.1.0: First version.

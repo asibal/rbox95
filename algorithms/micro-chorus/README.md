@@ -1,21 +1,21 @@
 # Micro Chorus
 
-Two detuned, slowly moving copies of the signal.
-
-This is the Resona SDK **Chorus** block (`resona/blocks/chorus.h`) built as a standalone effect pack for the Resona Box: install it, put it in a preset, and play.
+Lightweight chorus meant to be used inside RBOX95 Multi FX Box App for the Resona Box. Two detuned, slowly moving copies of the signal.
 
 ## How to use it
 
-1. Install it on your Resona Box (`resona-lab pack build`, then import it into a preset slot).
-2. Play, and turn the knobs.
+Set RATE to how fast the copies sweep, DEPTH to how far they detune, and
+MIX to blend the chorused signal with your dry sound.
+
 ## Controls
 
-| Control | What it does |
-| --- | --- |
-| Rate | 0.05..5 Hz, default 0.8 |
-| Depth | 0..100 %, default 50 |
-| Mix | 0..100 %, default 50 |
+| Control | Range | Default |
+| --- | --- | --- |
+| RATE | 0.05–5 Hz, log taper | 0.8 Hz |
+| DEPTH | 0–100 %, in 1 % steps | 50 % |
+| MIX | 0–100 %, in 1 % steps | 50 % |
 
 ## Changes
 
-- 0.1.0: First version (SDK chorus block as a standalone effect, from `effect_template`).
+- 0.2.0: Rate knob is now logarithmic; percent controls move in 1 % steps.
+- 0.1.0: First version.

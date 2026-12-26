@@ -23,16 +23,16 @@ struct DelayDsp {
 };
 
 static const resona_param kParams[PARAM_COUNT] = {
-    { "TIME",     10.0f,  340.0f, 300.0f, "ms" },
+    { "TIME",     10.0f,  340.0f, 150.0f, "ms" },
     { "FEEDBACK",  0.0f,   95.0f,  35.0f, "%"  },
     { "MIX",       0.0f,  100.0f,  30.0f, "%"  },
 };
 
-/* TIME moves in whole milliseconds; the others are continuous. */
+/* TIME moves in whole milliseconds; the percents in whole percent. */
 static const resona_param_ext kParamsExt[PARAM_COUNT] = {
     { RESONA_PARAM_STEPPED, 1.0f, 0, nullptr },
-    { 0, 0.0f, 0, nullptr },
-    { 0, 0.0f, 0, nullptr },
+    { RESONA_PARAM_STEPPED, 1.0f, 0, nullptr },
+    { RESONA_PARAM_STEPPED, 1.0f, 0, nullptr },
 };
 
 static void delay_init(void *state, const resona_host *host) {
@@ -111,6 +111,20 @@ static void delay_process(void *state, const float *const *in, float *const *out
     }
 }
 
+static float delay_get_param(const void *state, uint32_t id) {
+    const auto *d = static_cast<const DelayDsp *>(state);
+    switch (id) {
+    case PARAM_TIME:
+        return d->time_ms;
+    case PARAM_FEEDBACK:
+        return d->feedback * 100.0f;
+    case PARAM_MIX:
+        return d->mix * 100.0f;
+    default:
+        return 0.0f;
+    }
+}
+
 } // namespace
 
 static const resona_module kModule = {
@@ -118,7 +132,7 @@ static const resona_module kModule = {
     sizeof(resona_module),
     "org.tonio.rbox95.fx.delay",
     "Micro Delay",
-    "0.1.0",
+    "0.2.0",
     RESONA_LAYOUT_MONO,
     RESONA_RATE_48000,
     sizeof(DelayDsp),
@@ -131,7 +145,7 @@ static const resona_module kModule = {
     delay_process,
     nullptr,
     nullptr,
-    nullptr,
+    delay_get_param,
     nullptr,
     nullptr,
     0,
