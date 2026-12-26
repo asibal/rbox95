@@ -62,6 +62,7 @@ You can play single effects using its own UI by going to Settings > Solo effect.
 
 ## Tips
 - Duplicate Preset: long press save, rotate Encoder 1 to select new location, press Encoder 1
+- If import preset fails: the exported preset file is a human readable text file. If the import preset fails, you can open the preset file on a text editor and you will see each effect and parameter, so you can re-create your preset manually.
 
 ## CPU/DSP/memory limit
 If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings.
