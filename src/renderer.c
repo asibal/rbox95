@@ -19,8 +19,6 @@
 
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 
-#include "generated/box_ui_pedal_assets.inc"
-
 static uint16_t rgb565(uint32_t rgb)
 {
     uint8_t r = (uint8_t)(rgb >> 16);
@@ -32,9 +30,9 @@ static uint16_t rgb565(uint32_t rgb)
                       (uint16_t)(b >> 3));
 }
 
-static void fill(uint16_t *fb, int x, int y, int w, int h, uint32_t rgb)
+static void fill565(uint16_t *fb, int x, int y, int w, int h,
+                    uint16_t pixel)
 {
-    uint16_t pixel = rgb565(rgb);
     int x0 = x < 0 ? 0 : x;
     int y0 = y < 0 ? 0 : y;
     int x1 = x + w > (int)BOX_UI_WIDTH ? (int)BOX_UI_WIDTH : x + w;
@@ -53,6 +51,11 @@ static void fill(uint16_t *fb, int x, int y, int w, int h, uint32_t rgb)
     }
 }
 
+static void fill(uint16_t *fb, int x, int y, int w, int h, uint32_t rgb)
+{
+    fill565(fb, x, y, w, h, rgb565(rgb));
+}
+
 static uint16_t dim_rgb565(uint16_t pixel)
 {
     uint16_t bg = rgb565(UI_BG);
@@ -69,113 +72,129 @@ static uint16_t dim_rgb565(uint16_t pixel)
     return (uint16_t)((r << 11) | (g << 5) | b);
 }
 
-static void draw_pedal_art(uint16_t *fb, uint8_t role, int x, int y,
-                           bool enabled)
-{
-    unsigned yy;
-
-    if (!fb || role >= BOX_UI_ROLE_COUNT) {
-        return;
-    }
-    /* The one unclipped framebuffer write: refuse off-screen origins
-     * outright (all in-tree callers are fully on-screen). */
-    if (x < 0 || y < 0 || x + (int)BOX_PEDAL_ART_WIDTH > (int)BOX_UI_WIDTH ||
-        y + (int)BOX_PEDAL_ART_HEIGHT > (int)BOX_UI_HEIGHT) {
-        return;
-    }
-    for (yy = 0U; yy < BOX_PEDAL_ART_HEIGHT; ++yy) {
-        unsigned xx;
-        uint16_t *dst = fb + (size_t)(y + (int)yy) * BOX_UI_WIDTH + x;
-
-        for (xx = 0U; xx < BOX_PEDAL_ART_WIDTH; ++xx) {
-            uint16_t pixel = g_box_pedal_art[role][yy][xx];
-
-            dst[xx] = enabled ? pixel : dim_rgb565(pixel);
-        }
-    }
-}
-
 static int text_width(const char *value, int scale, int spacing);
+static void text(uint16_t *fb, int x, int y, const char *value,
+                 uint32_t rgb, int scale, int spacing);
 static void text_center(uint16_t *fb, int center, int y, const char *value,
                         uint32_t rgb, int scale, int spacing);
 
-/* RPK effects share the original pedals' pixel-art scale/materials. */
-static void draw_pedal_knob(uint16_t *fb, int x, int y, bool enabled)
+/* Every effect tile is a coloured rectangle the size of the old pedal artwork,
+ * with the effect name in white. */
+static const char *factory_tile_name(uint8_t role)
 {
-    fill(fb, x + 1, y + 1, 8, 8, 0x11191BU);
-    fill(fb, x + 2, y, 4, 8, enabled ? 0xA3AAA6U : 0x6B7473U);
-    fill(fb, x + 1, y + 1, 6, 6, enabled ? 0xA3AAA6U : 0x6B7473U);
-    fill(fb, x, y + 2, 8, 4, enabled ? 0x89928EU : 0x596362U);
-    fill(fb, x + 2, y + 1, 4, 6, 0x25302FU);
-    fill(fb, x + 1, y + 2, 6, 4, 0x25302FU);
-    fill(fb, x + 3, y + 1, 1, 3, enabled ? UI_INK : UI_MUTED);
+    static const char *const names[BOX_UI_ROLE_COUNT] = {
+        "GATE", "COMP", "RESONA", "NAM", "CAB"
+    };
+
+    return role < BOX_UI_ROLE_COUNT ? names[role] : "EFFECT";
 }
 
-static void draw_user_pedal(uint16_t *fb, int x, int y, bool enabled, bool empty)
+static uint32_t factory_tile_color(uint8_t role)
 {
-    uint32_t face = empty ? 0x414C4DU : enabled ? 0x31596BU : 0x35464DU;
-    uint32_t edge = empty ? 0x778382U : enabled ? 0xA4B5B7U : 0x677777U;
-    uint32_t plate = empty ? 0x313C3DU : enabled ? 0xE2D9BDU : 0xA2A393U;
-
-    /* Clipped metal corners, a lit upper/left edge and a dark lower edge. */
-    fill(fb, x + 5, y + 3, 49, 60, 0x101919U);
-    fill(fb, x + 4, y + 1, 48, 62, 0x172425U);
-    fill(fb, x + 2, y + 3, 52, 58, 0x172425U);
-    fill(fb, x + 4, y + 2, 48, 59, face);
-    fill(fb, x + 3, y + 4, 50, 55, face);
-    fill(fb, x + 5, y + 2, 46, 1, edge);
-    fill(fb, x + 3, y + 4, 1, 54, edge);
-    fill(fb, x + 5, y + 60, 46, 1, 0x233333U);
-    fill(fb, x + 52, y + 4, 1, 55, 0x203031U);
-    draw_pedal_knob(fb, x + 8, y + 6, enabled && !empty);
-    draw_pedal_knob(fb, x + 24, y + 6, enabled && !empty);
-    draw_pedal_knob(fb, x + 40, y + 6, enabled && !empty);
-    fill(fb, x + 3, y + 18, 50, 31, 0x172425U);
-    fill(fb, x + 4, y + 19, 48, 29, plate);
-    /* LED and a small stepped circular footswitch, matching the pixel artwork. */
-    fill(fb, x + 11, y + 54, 4, 4, 0x172425U);
-    fill(fb, x + 12, y + 55, 2, 2, enabled && !empty ? UI_GREEN : 0x69716BU);
-    fill(fb, x + 25, y + 51, 6, 1, 0x142223U);
-    fill(fb, x + 23, y + 53, 10, 6, 0x142223U);
-    fill(fb, x + 25, y + 59, 6, 1, 0x142223U);
-    fill(fb, x + 25, y + 52, 6, 7, 0x89938CU);
-    fill(fb, x + 24, y + 53, 8, 5, 0xBCC3B5U);
-    fill(fb, x + 26, y + 53, 4, 4, 0xDCE0D0U);
-    fill(fb, x + 26, y + 57, 4, 1, 0x65766EU);
-}
-
-static void draw_pack_art(uint16_t *fb, int x, int y, const char *name,
-                          bool enabled)
-{
-    const char *next = name;
-    uint32_t ink = enabled ? 0x172425U : 0x414C46U;
-    char lines[3][9];
-    int rows = 0;
-
-    draw_user_pedal(fb, x, y, enabled, false);
-    for (int row = 0; row < 3 && *next; ++row) {
-        size_t remaining, take;
-
-        while (*next == ' ') ++next;
-        remaining = strlen(next);
-        take = remaining > 8U ? 8U : remaining;
-        if (remaining > take && next[take] != ' ') {
-            for (size_t i = take; i > 0U; --i) {
-                if (next[i] == ' ') { take = i; break; }
-            }
-        }
-        if (!take) break;
-        memcpy(lines[rows], next, take);
-        lines[rows++][take] = '\0';
-        next += take;
+    switch (role) {
+    case 0: /* Gate */
+    case 1: /* Compressor */
+        return 0x8B8B8BU;
+    case 2: /* Resona */
+    case 3: /* NAM */
+        return 0xFF003CU;
+    case 4: /* Cab */
+        return 0xFF8A00U;
+    default:
+        return 0x333333U;
     }
-    if (rows == 1 && text_width(lines[0], 2, 1) <= 48) {
-        text_center(fb, x + 28, y + 26, lines[0], ink, 2, 1);
-    } else {
-        for (int row = 0; row < rows; ++row) {
-            text_center(fb, x + 28, y + 20 + (3 - rows) * 5 + row * 10,
-                        lines[row], ink, 1, 1);
+}
+
+static bool name_equals(const char *a, const char *b)
+{
+    if (!a || !b) {
+        return false;
+    }
+    for (;;) {
+        char ca = *a++;
+        char cb = *b++;
+
+        if (ca >= 'a' && ca <= 'z') ca = (char)(ca - ('a' - 'A'));
+        if (cb >= 'a' && cb <= 'z') cb = (char)(cb - ('a' - 'A'));
+        if (ca != cb) return false;
+        if (!ca) return true;
+    }
+}
+
+static uint32_t pack_tile_color(const char *name)
+{
+    if (name_equals(name, "Micro Delay") ||
+        name_equals(name, "Micro Reverb") ||
+        name_equals(name, "Micro Room")) {
+        return 0x88C100U;
+    }
+    if (name_equals(name, "Micro Tremolo") ||
+        name_equals(name, "Micro Chorus") ||
+        name_equals(name, "Micro Flanger") ||
+        name_equals(name, "Micro Centaur")) {
+        return 0x0098A3U;
+    }
+    if (name_equals(name, "Micro Gain") ||
+        name_equals(name, "Micro EQ")) {
+        return 0x8B8B8BU;
+    }
+    return 0x3105D2U;
+}
+
+static const char *tile_display_name(const char *name)
+{
+    if (!name) {
+        return "RPK";
+    }
+    if (name[0] == 'M' || name[0] == 'm') {
+        static const char micro[] = "micro";
+        const char *p = name;
+        size_t i;
+
+        for (i = 0U; i < 5U; ++i) {
+            char c = p[i];
+
+            if (c >= 'A' && c <= 'Z') c = (char)(c - ('A' - 'a'));
+            if (c != micro[i]) break;
         }
+        if (i == 5U) {
+            while (p[5] == ' ') ++p;
+            if (p[5] != '\0') return p + 5;
+        }
+    }
+    return name;
+}
+
+static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
+                             uint32_t color, bool enabled)
+{
+    const char *next = tile_display_name(name);
+    uint16_t pixel = rgb565(color);
+    char shown[9];
+    char line[2][5];
+    size_t n = 0U;
+
+    fill565(fb, x + 2, y + 1, 52, 62,
+            enabled ? pixel : dim_rgb565(pixel));
+    /* NAM-size text (scale 2, spacing 1): at most 4 characters per line,
+     * two lines, everything beyond the first 8 characters is truncated. */
+    while (next[n] && n < 8U) {
+        shown[n] = next[n];
+        ++n;
+    }
+    shown[n] = '\0';
+    if (n <= 4U) {
+        text(fb, x + 8, y + 19, shown, 0xFFFFFFU, 2, 1);
+    } else {
+        size_t first = (n + 1U) / 2U;
+        size_t i;
+
+        for (i = 0U; i < first; ++i) line[0][i] = shown[i];
+        line[0][first] = '\0';
+        for (i = first; i < n; ++i) line[1][i - first] = shown[i];
+        line[1][n - first] = '\0';
+        text(fb, x + 8, y + 19, line[0], 0xFFFFFFU, 2, 1);
+        text(fb, x + 8, y + 34, line[1], 0xFFFFFFU, 2, 1);
     }
 }
 
@@ -183,9 +202,10 @@ static void draw_effect_art(uint16_t *fb, uint8_t role, int x, int y,
                             bool selected, bool enabled, const char *pack)
 {
     if (pack) {
-        draw_pack_art(fb, x + 1, y, pack, enabled);
+        draw_effect_tile(fb, x + 1, y, pack, pack_tile_color(pack), enabled);
     } else {
-        draw_pedal_art(fb, role, x + 1, y, enabled);
+        draw_effect_tile(fb, x + 1, y, factory_tile_name(role),
+                         factory_tile_color(role), enabled);
     }
     if (selected) {
         fill(fb, x + 8, y + 68, 42, 2, UI_CYAN);

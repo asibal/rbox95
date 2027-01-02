@@ -199,6 +199,48 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.13
+
+- Main screen: Micro Flanger and Micro Centaur now use the teal tile colour, and Micro
+  Gain and Micro EQ use light grey (`#8B8B8B`).
+
+### 1.0.12
+
+- Main screen: the Gate effect tile is now light grey (`#8B8B8B`), matching Compressor.
+
+### 1.0.11
+
+- Main screen: the Compressor effect tile is now light grey (`#8B8B8B`) instead of dark
+  grey.
+
+### 1.0.10
+
+- Main screen: effect tile text is left-aligned and starts at the same top position
+  whether it uses one line or two (so NAM sits at the same height as the first line of
+  two-line names like DELAY).
+
+### 1.0.9
+
+- Main screen: effect tile text always uses the NAM-size font; names longer than four
+  characters wrap across two lines (e.g. DELAY as DEL / AY) and text beyond two lines
+  is truncated.
+
+### 1.0.8
+
+- Main screen: effect names starting with **Micro** show without the word **Micro** on
+  the effect tile (for example **Micro Delay** displays **DELAY**).
+
+### 1.0.7
+
+- Main screen: factory effects also show as coloured rectangles with white effect names;
+  RPK effects use their per-effect colours (Micro Delay/Reverb/Room green, Micro
+  Tremolo/Chorus teal, other RPK effects violet). Off effects are dimmed.
+
+### 1.0.6
+
+- Main screen: RPK effects now show as a plain white rectangle (same size as the pedal
+  artwork, no border) with the effect name in the same place.
+
 ### 1.0.5
 
 - Web editor: connecting over Bluetooth LE now keeps the Bluetooth loading state visible until
