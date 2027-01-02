@@ -10,6 +10,7 @@ Lightweight clean gain/level effect meant to be used inside RBOX95 Multi FX Box 
 
 ## Changes
 
+- 0.3.1: Parameter change values are clamped to the declared range.
 - 0.3.0: Custom screen removed; the host/RBOX95 generic parameter page is used. DSP unchanged.
 - 0.2.0: Version aligned with the other bundled Micro effects; no DSP change.
 - 0.1.0: First version.

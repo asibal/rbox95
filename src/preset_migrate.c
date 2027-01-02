@@ -20,7 +20,7 @@
 #define PM_OLD_SCENE_MAGIC 0x31435352U /* 'RSC1' */
 
 enum { PM_CLASS_NONE = 0, PM_CLASS_OLD, PM_CLASS_NEW };
-enum { PM_IDLE = 0, PM_NEED_NEXT };
+enum { PM_IDLE = 0, PM_NEED_NEXT, PM_WAIT_IDLE };
 
 static const resona_platform *P;
 static bool g_avail;
@@ -29,6 +29,7 @@ static uint16_t g_pending_mask;
 static uint8_t g_state;
 static uint8_t *g_rec_buf;
 static cs_slot_t *g_slot_buf;
+static int g_wait_slot = -1;
 
 /* ---- little-endian / CRC helpers (duplicated from chain_store.c) ---------- */
 
@@ -398,32 +399,39 @@ static void pm_scan(void)
     uint8_t dir[PM_DIR_HDR + PM_DIR_ENTRIES_MAX * PM_DIR_ENTRY];
     int entries = 0;
     uint16_t old_mask = 0U;
-    bool has_new = false;
 
     g_avail = false;
     g_avail_valid = true;
     g_pending_mask = 0U;
-    if (!P || !pm_adopt_dir(dir, &entries)) {
+    if (!P) {
         return;
     }
+    /* Never scan flash with a stepped store write queued or in flight: the
+     * on-flash directory lags its RAM state (written last), and a compaction
+     * mid-step could tear records. Rescan once the queue drains. */
+    if (cs_store_busy()) {
+        g_avail_valid = false;
+        return;
+    }
+    if (!pm_adopt_dir(dir, &entries)) {
+        return;
+    }
+    /* Collect every slot still in the old format, even if other slots are
+     * already converted: migration is resumable after a partial run or
+     * power loss, and saving a new-format preset must not hide old slots. */
     for (int slot = 0; slot < (int)CS_MAX_SLOTS; ++slot) {
         uint16_t off;
         uint16_t len;
         uint32_t crc;
-        int cls;
 
         if (!pm_find_entry(dir, entries, slot, &off, &len, &crc)) {
             continue;
         }
-        cls = pm_classify(off, len, crc);
-        if (cls == PM_CLASS_OLD) {
+        if (pm_classify(off, len, crc) == PM_CLASS_OLD) {
             old_mask |= (uint16_t)(1U << slot);
-        } else if (cls == PM_CLASS_NEW) {
-            has_new = true;
-            break;
         }
     }
-    if (!has_new && old_mask != 0U) {
+    if (old_mask != 0U) {
         g_pending_mask = old_mask;
         g_avail = true;
     }
@@ -438,6 +446,7 @@ void preset_migrate_init(const resona_platform *platform)
     g_state = PM_IDLE;
     g_rec_buf = NULL;
     g_slot_buf = NULL;
+    g_wait_slot = -1;
 }
 
 bool preset_migrate_available(void)
@@ -460,9 +469,41 @@ bool preset_migrate_busy(void)
 
 void preset_migrate_note_new_preset_saved(void)
 {
-    g_avail = false;
-    g_avail_valid = true;
-    g_pending_mask = 0U;
+    /* Invalidate the cached scan; the next query rescans after the queued
+     * save commits. Old-format slots in other entries stay migratable. */
+    g_avail_valid = false;
+}
+
+static void pm_free_buffers(void)
+{
+    if (g_rec_buf) {
+        P->free(g_rec_buf);
+    }
+    if (g_slot_buf) {
+        P->free(g_slot_buf);
+    }
+    g_rec_buf = NULL;
+    g_slot_buf = NULL;
+}
+
+static bool pm_alloc_buffers(void)
+{
+    g_rec_buf = (uint8_t *)P->alloc(PM_RECORD_CAP, 4U);
+    g_slot_buf = (cs_slot_t *)P->alloc((uint32_t)sizeof(cs_slot_t), 4U);
+    if (!g_rec_buf || !g_slot_buf) {
+        pm_free_buffers();
+        P->log("rbox95: preset migration: no memory");
+        return false;
+    }
+    return true;
+}
+
+static void pm_abort(void)
+{
+    pm_free_buffers();
+    g_state = PM_IDLE;
+    g_wait_slot = -1;
+    g_avail_valid = false;
 }
 
 bool preset_migrate_start(void)
@@ -470,24 +511,21 @@ bool preset_migrate_start(void)
     if (!P || g_state != PM_IDLE) {
         return false;
     }
+    if (cs_store_busy()) {
+        /* Wait for the stepped store queue to drain before scanning flash
+         * or converting anything. */
+        g_state = PM_WAIT_IDLE;
+        P->log("rbox95: preset migration: waiting for store");
+        return true;
+    }
     pm_scan();
     if (!g_avail || g_pending_mask == 0U) {
         return false;
     }
-    g_rec_buf = (uint8_t *)P->alloc(PM_RECORD_CAP, 4U);
-    g_slot_buf = (cs_slot_t *)P->alloc((uint32_t)sizeof(cs_slot_t), 4U);
-    if (!g_rec_buf || !g_slot_buf) {
-        if (g_rec_buf) {
-            P->free(g_rec_buf);
-        }
-        if (g_slot_buf) {
-            P->free(g_slot_buf);
-        }
-        g_rec_buf = NULL;
-        g_slot_buf = NULL;
-        P->log("rbox95: preset migration: no memory");
+    if (!pm_alloc_buffers()) {
         return false;
     }
+    g_wait_slot = -1;
     g_state = PM_NEED_NEXT;
     P->log("rbox95: preset migration: started");
     return true;
@@ -503,22 +541,50 @@ void preset_migrate_pump(void)
     uint32_t crc;
     int rc;
 
-    if (!P || g_state != PM_NEED_NEXT) {
+    if (!P || (g_state != PM_NEED_NEXT && g_state != PM_WAIT_IDLE)) {
         return;
     }
     if (cs_store_busy()) {
         return; /* one stepped save at a time */
     }
+    if (g_state == PM_WAIT_IDLE) {
+        pm_scan();
+        if (!g_avail || g_pending_mask == 0U) {
+            g_state = PM_IDLE;
+            return;
+        }
+        if (!pm_alloc_buffers()) {
+            g_state = PM_IDLE;
+            return;
+        }
+        g_wait_slot = -1;
+        g_state = PM_NEED_NEXT;
+        P->log("rbox95: preset migration: started");
+    }
+    if (g_wait_slot >= 0) {
+        /* cs_save_slot only queued the write; clear the pending bit and
+         * move on only once the directory commit actually lands. */
+        int result = cs_slot_save_result(g_wait_slot);
+        int done_slot = g_wait_slot;
+
+        if (result == CS_SLOT_SAVE_PENDING) {
+            /* Store is idle but no verdict: treat as failure so we never
+             * clear a slot whose conversion did not commit. */
+            result = CS_SLOT_SAVE_FAILED;
+        }
+        g_wait_slot = -1;
+        if (result == CS_SLOT_SAVE_OK) {
+            g_pending_mask &= (uint16_t)~(1U << done_slot);
+            return;
+        }
+        P->log("rbox95: preset migration: converted slot write failed, stopping");
+        pm_abort(); /* keep remaining old slots; resumable on next run */
+        return;
+    }
     if (g_pending_mask == 0U) {
         g_state = PM_IDLE;
-        if (g_rec_buf) {
-            P->free(g_rec_buf);
-        }
-        if (g_slot_buf) {
-            P->free(g_slot_buf);
-        }
-        g_rec_buf = NULL;
-        g_slot_buf = NULL;
+        pm_free_buffers();
+        g_wait_slot = -1;
         g_avail = false;
         g_avail_valid = false;
         P->log("rbox95: preset migration: done, rebooting");
@@ -568,12 +634,12 @@ void preset_migrate_pump(void)
     }
     rc = cs_save_slot(slot, g_slot_buf);
     if (rc == RESONA_OK) {
-        g_pending_mask &= (uint16_t)~(1U << slot);
+        g_wait_slot = slot;
         return;
     }
     if (rc == RESONA_ERR_BUSY) {
         return; /* retry once the store queue drains */
     }
-    P->log("rbox95: preset migration: could not save converted slot");
-    g_pending_mask &= (uint16_t)~(1U << slot);
+    P->log("rbox95: preset migration: could not save converted slot, stopping");
+    pm_abort(); /* keep remaining old slots; resumable on next run */
 }

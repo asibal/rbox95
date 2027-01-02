@@ -56,8 +56,9 @@ Generic validation (`cs_preset_settings_valid`):
 - Unknown `key_id`s are structurally accepted and preserved verbatim; the
   device ignores them when interpreting behavior.
 - Malformed `PST1` is ignored on load (base preset loads with no settings;
-  scenes unaffected). A duplicate `PST1` v2 section makes the record invalid,
-  matching the `RFX1`/`RSN1` duplicate rule.
+  scenes unaffected). A duplicate `PST1` v2 section or a nonzero reserved flags
+  byte is treated as malformed settings and ignored too, rather than rejecting
+  the whole record.
 
 ### 2.2 Size and examples
 
@@ -107,8 +108,11 @@ Records with no settings remain byte-for-byte identical to a plain v3 record.
   parameters simultaneously** over the given duration (time-based linear
   interpolation in Q space, updated each app frame). Enabled on/off flags
   apply immediately with one graph rebuild. The fade starts from current live
-  values; switching mid-fade retargets from the intermediate values. Manual
-  param edits or SAVE finish the fade at its target first.
+  values; switching mid-fade retargets from the intermediate values (from the
+  Box UI, MIDI or the web editor). Changing `SCENE_FADE_SPEED` while a fade is
+  running retimes it from the current progress; changing it to 0 finishes the
+  fade at its target. Manual param edits or SAVE finish the fade at its target
+  first.
 - Zero, absent or invalid `SCENE_FADE_SPEED` keeps the existing instant scene
   switching behavior.
 
@@ -146,7 +150,10 @@ Records with no settings remain byte-for-byte identical to a plain v3 record.
 - Unknown key IDs read from the box are preserved opaque on write (not shown
   in the list, since the editor has no label/decoder for them).
 - Preset JSON export uses an object (`"settings": {"SCENE_FADE_SPEED": "250"}`);
-  import requires that object, validates known keys, and encodes TLV.
+  import requires that object, validates known keys, and encodes TLV. A
+  preset file with no `settings` object imports as no settings, clearing any
+  settings the overwritten slot had; import waits for queued preset writes and
+  reports a settings failure as a partial import (the chain is already saved).
 - `?demo=1` fake mirrors TLV validation, per-slot settings and unused-slot
   rejection; `sw.js` cache bumped when editor assets change.
 

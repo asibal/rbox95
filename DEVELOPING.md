@@ -25,8 +25,8 @@ milestone status: `PROGRESS.md`.
   200 ms, so writing payload+directory+settings synchronously in the SAVE event crashes the
   App ("event stopped: time limit") — never batch store writes in an event/frame again.
   Reboots after a save go through `reboot_when_store_idle()`.
-- `src/renderer.c` / `.h` — pixel UI (320×172 RGB565), pedal art in
-  `src/generated/box_ui_pedal_assets.inc`. Header has a fourth item, SAVE (`BOX_UI_MAIN_SAVE`);
+- `src/renderer.c` / `.h` — pixel UI (320×172 RGB565), effect tiles are coloured
+  rectangles with the effect name. Header has a fourth item, SAVE (`BOX_UI_MAIN_SAVE`);
   the last tile is the dashed `+` ADD tile (`BOX_UI_MAX_EFFECTS` 9 = 8 pedals + ADD).
 - `editor/index.html` — the single-page web editor (plain HTML/JS, Web MIDI over USB or Web
   Bluetooth BLE-MIDI, `?demo=1` runs a simulated box in-page). It speaks the app-owned SysEx

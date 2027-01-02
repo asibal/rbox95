@@ -33,9 +33,12 @@ buttons and an **Add Preset Setting** button; the name is chosen from a predefin
 key-specific help and validation in the page. The **Scene Fade Speed** value is pre-filled with
 1500 when its key is selected. The **SCENE_FADE_SPEED** key takes a whole number from 0 to 3000 (milliseconds):
 when scenes are switched on a preset that has it, the changed parameter values fade smoothly
-over that time instead of jumping; absent or 0 keeps the normal instant switch. The same key
-cannot be used twice on one preset. Settings are saved immediately on the box from the editor
-and are included in preset export/import; only the web editor edits them.
+over that time instead of jumping; absent or 0 keeps the normal instant switch. Switching scenes
+again while a fade is running retargets from the current values, and changing the fade speed
+while it runs retimes the remaining fade; editing a parameter or saving finishes the fade first.
+The same key cannot be used twice on one preset. Settings are saved immediately on the box from
+the editor and are included in preset export/import (importing a preset file with no settings
+clears the overwritten preset's settings); only the web editor edits them.
 Over MIDI (honouring the **MIDI CHANNEL** setting, 0 = OMNI): **CC20** = preset down,
 **CC21** = preset up, **CC22** = scene down, **CC23** = scene up, **CC24** with value
 0–4 selects S1–S5 directly, and **Program Change** 0–11 jumps straight to preset slots
@@ -139,9 +142,11 @@ holds **RELOAD EFFECTS**
 (recreates every effect with its current settings — use this if an effect has been disabled by
 CPU overload, the red marker on its tile) and **RESTART DEVICE** (click twice to confirm); these
 two are the last standard rows, after the read-only **BLE MIDI** row. A temporary
-**MIGRATE PRESETS** row appears after them only while the box still holds presets saved in the
-older preset format and no preset has been saved in the new format yet; selecting it converts
-those old presets to the new format and restarts the box (at boot, the box shows **GO TO
+**MIGRATE PRESETS** row appears after them while the box still holds any presets saved in the
+older preset format (even if newer presets have already been saved, or a previous migration was
+interrupted); selecting it converts those old presets to the new format and restarts the box
+when all conversions have been committed. If a conversion cannot be saved, migration stops
+without discarding the remaining old presets and can be retried (at boot, the box shows **GO TO
 SETTINGS TO MIGRATE YOUR PRESETS.** while that option is available). The other read-only rows near the
 end are **FIRMWARE** (the platform version), **BOX VERSION** (this app's version) and **CPU/MEM**
 (`99% 99%`) — a snapshot of the chain's current CPU and memory usage taken when Settings is
@@ -198,6 +203,28 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.14
+
+- Preset migration is now resumable and waits for each converted preset's write to commit
+  before marking it done; it no longer disappears after a new-format preset is saved, and it
+  stops instead of rebooting when a write fails. Saves prefer appending a new record before
+  overwriting the old one, and conversion fits maximum-size old records.
+- Scene switching from the Box UI now retargets a running scene fade from the current values
+  (like MIDI and the web editor); manual parameter edits finish the fade first. Changing
+  **SCENE_FADE_SPEED** while a fade is running retimes it.
+- Web editor: importing a preset without a settings object clears the overwritten preset's
+  settings; import waits for pending preset writes before setting them and reports a settings
+  failure as a partial import instead of "import failed". Preset settings paging is bounds-checked,
+  out-of-range fade values are kept opaque instead of accepted, and the Box/demo `FULL` status
+  matches. Demo Save As copies settings like the Box.
+- Box: RENAME is refused while a preset write is queued, loading an empty slot mid-fade finishes
+  the fade first, malformed/duplicate `PST1` sections no longer reject the whole preset, and
+  `SET_PRESET_SETTINGS` reports `FULL` when the record no longer fits.
+- Main screen: disabled effect tiles dim their text too.
+- Bundled Micro effects clamp parameter values to their declared range; Micro Room's internal
+  block defaults match its shipped defaults.
+- Removed unused generated pedal-art include and committed `.DS_Store` files.
 
 ### 1.0.13
 

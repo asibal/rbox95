@@ -150,6 +150,14 @@ int cs_slot_count(void);
  * are still returned synchronously by the cs_save_* calls. */
 bool cs_store_busy(void);
 void cs_pump(void);
+/* Outcome of the newest queued slot write for `slot`: CS_SLOT_SAVE_OK once
+ * the directory commit lands, CS_SLOT_SAVE_FAILED if preparation/payload/
+ * directory write dropped it, CS_SLOT_SAVE_PENDING while queued or before
+ * any write. */
+#define CS_SLOT_SAVE_PENDING 0
+#define CS_SLOT_SAVE_OK 1
+#define CS_SLOT_SAVE_FAILED (-1)
+int cs_slot_save_result(int slot);
 bool cs_load_settings(cs_settings_t *out);
 int cs_save_settings(const cs_settings_t *in);
 bool cs_load_slot(int slot, cs_slot_t *out);

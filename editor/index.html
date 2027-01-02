@@ -340,7 +340,11 @@ const PRESET_SETTING_KEYS = {
     validate: v => /^\d+$/.test(v) && Number(v) >= 0 && Number(v) <= 3000
       ? null : "Scene Fade Speed must be a whole number from 0 to 3000.",
     encode: v => { const n = Number(v); return [n & 0x7f, (n >> 7) & 0x7f]; },
-    decode: b => b.length === 2 ? String(b[0] | (b[1] << 7)) : null,
+    decode: b => {
+      if (b.length !== 2) return null;
+      const ms = b[0] | (b[1] << 7);
+      return ms <= 3000 ? String(ms) : null;
+    },
   },
 };
 const PRESET_SETTING_KEY_BY_ID = {};
@@ -724,7 +728,7 @@ class Client {
         : r.status === ST.CONFIRM ? "That slot already holds a preset."
         : r.status === ST.NO_MEM ? "NO MEMORY — the Box ran out of memory for that change, so nothing was added. Remove an effect (or switch to a smaller model) and try again."
         : r.status === ST.CPU ? "NOT ENOUGH CPU — the Box refused that change: CPU budget exceeded. Remove or turn off an effect and try again."
-        : r.status === ST.FULL ? "CHAIN FULL — the chain already holds the maximum of 8 effects. Remove one before adding another."
+        : r.status === ST.FULL ? "FULL — the Box reported that the chain or the data is full."
         : "The Box could not do that (see the Box screen).");
       e.status = r.status;
       throw e;
@@ -937,8 +941,19 @@ class Client {
       const r = await this.call(CMD.GET_PRESET_SETTINGS, w.bytes());
       const rSlot = r.u8(), rTotal = r.u32(), rMax = r.u32(), rStart = r.u32(), n = r.u8();
       if (rStart !== start) throw new Error("preset settings page mismatch");
-      if (total === null) { total = rTotal; max = rMax; slotOut = rSlot; }
-      else if (rTotal !== total) throw new Error("preset settings changed while reading");
+      if (total === null) {
+        /* Bound the advertised length by the protocol cap (and the device's
+         * reported max) so a corrupt reply cannot loop forever. */
+        if (rTotal > PRESET_SETTINGS_MAX || rTotal > rMax) {
+          throw new Error("invalid preset settings length");
+        }
+        total = rTotal; max = Math.min(rMax, PRESET_SETTINGS_MAX); slotOut = rSlot;
+      } else if (rTotal !== total || rSlot !== slotOut) {
+        throw new Error("preset settings changed while reading");
+      }
+      if (n > SETTINGS_PAGE || n > total - start) {
+        throw new Error("invalid preset settings page length");
+      }
       for (let i = 0; i < n; i++) bytes.push(r.u8());
       start += n;
       if (start >= total) return { slot: slotOut, total, max, bytes };
@@ -1341,6 +1356,10 @@ class FakeBox {
         case CMD.SAVE_PRESET: {
           const slot = r.i32(), force = r.u32() !== 0;
           if (slot < 0 || slot > 3) return this.reply(cmd, seq, ST.ARG, null);
+          /* Mirror slot_from_chain: the active preset's live settings are
+           * copied into the saved slot (including Save As to another slot). */
+          const liveSettings = Array.isArray(this.presets[this.slot].settings)
+            ? this.presets[this.slot].settings.slice() : [];
           if (slot !== this.slot) { this.slot = slot; this.dirty = true; }
           if (this.presets[slot].used && this.dirty && !force) {
             w.u8(this.slot); w.u8(1);
@@ -1348,7 +1367,7 @@ class FakeBox {
           }
           this.captureScene(this.scene); /* live values belong to the active scene */
           this.presets[slot].used = true;
-          if (!Array.isArray(this.presets[slot].settings)) this.presets[slot].settings = [];
+          this.presets[slot].settings = liveSettings;
           /* A first save leaves the name blank (mirrors slot_from_chain). */
           this.presets[slot].snap = this.snapshot();
           this.dirty = false;
@@ -1383,8 +1402,9 @@ class FakeBox {
         }
         case CMD.SET_PRESET_SETTINGS: {
           const slot = r.u32(), len = r.u32();
-          if (slot < 0 || slot >= this.presets.length || len > PRESET_SETTINGS_MAX ||
+          if (slot < 0 || slot >= this.presets.length ||
               r.b.length - r.at !== len) return this.reply(cmd, seq, ST.ARG, null);
+          if (len > PRESET_SETTINGS_MAX) return this.reply(cmd, seq, ST.FULL, null);
           const bytes = [];
           for (let i = 0; i < len; i++) bytes.push(r.u8());
           if (!presetSettingsBytesValid(bytes)) return this.reply(cmd, seq, ST.ARG, null);
@@ -1968,6 +1988,21 @@ if (typeof document !== "undefined") {
     } finally {
       if (--bleActionDepth === 0) syncLoadingState();
     }
+  }
+  const sleepMs = ms => new Promise(resolve => setTimeout(resolve, ms));
+  /* SAVE_PRESET is queued on the Box and SET_PRESET_SETTINGS refuses while a
+   * store write is busy (status FAILED): retry briefly until it commits. */
+  async function setPresetSettingsWithRetry(slot, bytes) {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try { return await S.client.setPresetSettings(slot, bytes); }
+      catch (e) {
+        lastErr = e;
+        if (e.status !== ST.FAILED) throw e;
+        await sleepMs(150);
+      }
+    }
+    throw lastErr;
   }
 
   async function act(fn, refresh = true) {
@@ -2790,7 +2825,8 @@ if (typeof document !== "undefined") {
       return;
     }
     let importedSettingsBytes = null;
-    if (doc.settings !== undefined) {
+    const hasDocSettings = doc.settings !== undefined;
+    if (hasDocSettings) {
       try {
         importedSettingsBytes = presetSettingsBytesFromObject(doc.settings);
       } catch (e) {
@@ -2798,6 +2834,10 @@ if (typeof document !== "undefined") {
         return;
       }
     }
+    /* A file without a settings object means "no preset settings": clear
+     * any settings the overwritten slot had (export omits empty settings). */
+    const clearSettings = !hasDocSettings;
+    const settingsSupported = !!(S.presetSettings && S.presetSettings.supported);
     try {
       await runBleAction(async () => {
         const packs = await S.client.getPacks();
@@ -2942,9 +2982,21 @@ if (typeof document !== "undefined") {
         }
         if (holeScenes.length) await S.client.savePreset(slot, true);
         if (maxScene) await S.client.setScene(1);
-        if (importedSettingsBytes !== null) await S.client.setPresetSettings(slot, importedSettingsBytes);
+        let settingsWarning = null;
+        if (settingsSupported) {
+          const settingsBytes = clearSettings ? [] : importedSettingsBytes;
+          try { await setPresetSettingsWithRetry(slot, settingsBytes); }
+          catch (e) {
+            /* The chain is already replaced and saved: report the partial
+             * result instead of claiming the whole import failed. */
+            settingsWarning = "Preset imported and saved, but its Preset Settings could not be saved: " + (e.message || e);
+          }
+        } else if (hasDocSettings) {
+          settingsWarning = "Preset imported and saved, but this Box app version does not support Preset Settings; they were not applied.";
+        }
         await refreshAll();
-        setStatus("Preset imported and saved.");
+        if (settingsWarning) setStatus(settingsWarning, true);
+        else setStatus("Preset imported and saved.");
       });
     } catch (e) {
       alert("Could not import preset: " + (e.message || e));

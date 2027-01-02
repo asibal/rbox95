@@ -1501,6 +1501,39 @@ static void scene_fade_finish(void)
     scene_fade_cancel();
 }
 
+/* Changing SCENE_FADE_SPEED while a fade is running retimes it: keep the
+ * current progress fraction and stretch/compress the rest to the new speed. */
+static void scene_fade_retime(void)
+{
+    uint32_t t;
+    uint32_t elapsed;
+    uint32_t duration;
+    uint32_t new_elapsed;
+
+    if (!g_fade_active) {
+        return;
+    }
+    if (g_fade_speed_ms == 0U) {
+        scene_fade_finish();
+        return;
+    }
+    t = now();
+    duration = g_fade_duration_ms;
+    if (duration == 0U) {
+        g_fade_duration_ms = g_fade_speed_ms;
+        g_fade_start_ms = t;
+        return;
+    }
+    elapsed = t - g_fade_start_ms;
+    if (elapsed >= duration) {
+        scene_fade_finish();
+        return;
+    }
+    new_elapsed = elapsed * (uint32_t)g_fade_speed_ms / duration;
+    g_fade_start_ms = t - new_elapsed;
+    g_fade_duration_ms = g_fade_speed_ms;
+}
+
 static void scene_fade_step(uint32_t t)
 {
     uint32_t elapsed;
@@ -2325,6 +2358,7 @@ static bool activate_empty_slot(int index)
     if (index < 0 || index >= cs_slot_count() || g_slot_used[index]) {
         return false;
     }
+    scene_fade_finish(); /* don't bake a mid-fade value into the new slot */
     cpu_state_reset();
     g_preset_slot = index;
     g_preset_target = index;
@@ -4077,6 +4111,7 @@ static void edit_effect_value(uint8_t e, uint8_t row, int delta)
     if (delta == 0 || e >= g_fx_count) {
         return;
     }
+    scene_fade_finish(); /* manual parameter edit takes over from a fade */
     if (!effect_builtin(e)) {
         if (nudge_effect_param(e, row, delta) && !g_solo_active) {
             g_preset_dirty = true;
@@ -5936,6 +5971,12 @@ static void wx_handle(const resona_app_event *ev)
         }
         if (!valid) {
             status = WX_ST_ARG;
+        } else if (cs_store_busy()) {
+            /* A queued save has not committed to flash yet: loading the
+             * pre-commit record would drop its pending changes (including
+             * a just-set PST1), and saving the rename would coalesce over
+             * or overwrite that queued transaction. */
+            status = WX_ST_FAILED;
         } else {
             cs_slot_t *rec = &g_slot_scratch;
 
@@ -6422,14 +6463,14 @@ static void wx_handle(const resona_app_event *ev)
         rec->settings_len = (uint8_t)len;
         rc = cs_save_slot((int)slot, rec);
         if (rc != RESONA_OK) {
-            status = rc == RESONA_ERR_ARG ? WX_ST_ARG : WX_ST_FAILED;
+            status = rc == RESONA_ERR_ARG ? WX_ST_ARG :
+                     wx_status_for_rc(rc) == WX_ST_OK ? WX_ST_FAILED :
+                     wx_status_for_rc(rc);
             break;
         }
         if ((int)slot == g_preset_slot) {
             preset_settings_load(data, len);
-            if (g_fade_speed_ms == 0U) {
-                scene_fade_finish();
-            }
+            scene_fade_retime();
         }
         wx_put_u8(&out, (uint8_t)slot);
         break;
@@ -6712,7 +6753,8 @@ static void app_event(void *state, const resona_app_event *ev)
     }
     switch (ev->kind) {
     case RESONA_APP_EV_INPUT:
-        scene_fade_finish(); /* any manual input lands on the target scene */
+        /* Scene switches retarget a running fade from its live values;
+         * manual parameter edits finish it inside their handlers. */
         handle_input(&ev->u.input);
         /* sync_input_policy() runs once at the app_event tail below. */
         g_dirty = true;

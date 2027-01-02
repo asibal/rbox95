@@ -53,8 +53,9 @@ section and optional `SCENES` section are wrapped by this envelope.
 | 10 + `name_len` | … | Sections, back-to-back (see below) |
 | `total_len` − 4 | 4 | CRC32 over bytes `[0, total_len - 4)` |
 
-Length limits: `total_len` is `u16` and records must fit the existing
-`CS_RECORD_BUF` cap of **2048 bytes** and the store payload space. The
+Length limits: `total_len` is `u16` and records must fit the
+`CS_RECORD_BUF` cap of **2080 bytes** (2048 bytes plus the section-header
+growth from converting a maximum-size old `RCS1` record) and the store payload space. The
 directory entry's CRC32 equals the record's trailing CRC32.
 
 ### Section header
@@ -94,8 +95,9 @@ Parser rules for the envelope and sections:
 - A known section type with an unsupported version, or an unknown type, is
   skipped by `payload_len` (the `FX` section is required, so a record without
   a parseable version-1 `FX` section fails to load).
-- A duplicate `FX`, `SCENES` or `PST1` section (supported version) makes
-  the record invalid.
+- A duplicate `FX` or `SCENES` section (supported version) makes the record
+  invalid. A duplicate `PST1` v2 section, or one with nonzero reserved flags,
+  is treated as malformed settings and ignored (base preset still loads).
 - The optional `PST1` version-2 payload is a sequence of entries
   `{u8 key_id, u8 value_len, u8 value[value_len]}`, all bytes 7-bit safe,
   unique non-zero key IDs, total <=192 bytes (see `PRESET-SETTINGS-SPEC.md`).
@@ -187,8 +189,9 @@ bytes; plus 8-byte section header = 55 bytes.
 
 ## Limits and interaction with existing rules
 
-- `CS_RECORD_BUF` remains **2048 bytes**; a save whose serialized record does
-  not fit fails with `RESONA_ERR_FULL` and leaves the stored preset intact.
+- `CS_RECORD_BUF` is **2080 bytes** (2048 plus conversion overhead); a save
+  whose serialized record does not fit fails with `RESONA_ERR_FULL` and leaves
+  the stored preset intact.
 - All preset records plus the catalog and extension blobs share the 4 KiB
   store and the existing compaction rules. No data is silently dropped to
   make room.
@@ -217,17 +220,20 @@ bytes; plus 8-byte section header = 55 bytes.
 
 ### Temporary migration option (0.2.159)
 
-While the store has at least one valid old `RCS1` slot record **and** no valid
-new `RCS2` slot record yet, the box shows **GO TO SETTINGS TO MIGRATE YOUR
-PRESETS.** at boot and adds a temporary **MIGRATE PRESETS** row as the last
-Settings option. Selecting it converts every valid old slot to `RCS2`
-(preserving its effects, parameters, scenes, name and bypass; legacy
-truthiness bytes are normalized), writes the converted slots through the
-normal stepped store API, and then restarts the box. Empty old slots stay
+While the store has at least one valid old `RCS1` slot record (even if other
+slots already hold new `RCS2` records), the box shows **GO TO SETTINGS TO
+MIGRATE YOUR PRESETS.** at boot and adds a temporary **MIGRATE PRESETS** row as
+the last Settings option. Selecting it waits for any queued store write,
+converts every valid old slot to `RCS2` (preserving its effects, parameters,
+scenes, name and bypass; legacy truthiness bytes are normalized), writes the
+converted slots through the normal stepped store API, waits for each commit,
+and then restarts the box. A failed write stops migration without clearing the
+slot or rebooting, leaving the remaining old slots migratable on a later run
+(and a partial conversion resumes after power loss). Empty old slots stay
 empty; catalog, extension and settings regions are untouched.
 
-As soon as any preset is saved in the new format, the migration row and boot
-reminder disappear and old `RCS1` slots remain blank and untouched. The
+Saving a preset in the new format no longer hides the migration row while old
+`RCS1` slots remain in other entries. The
 migration implementation is isolated in `src/preset_migrate.c` /
 `src/preset_migrate.h` (own duplicated old-v2 parser; small hooks marked
 `TEMPORARY` in `src/chain.c`); deleting those files and hooks removes the
@@ -346,6 +352,9 @@ The framework is intentionally generic:
 
 ## Version history
 
+- **1.0.14** — Migration resumed/verified per committed slot, `CS_RECORD_BUF`
+  2080 for max-size old-record conversion, malformed duplicate/flags-nonzero
+  `PST1` ignored instead of rejecting the preset.
 - **0.2.164** — Web-editor key name `FADE_SPEED` renamed to `SCENE_FADE_SPEED`
   (key ID 1 and storage bytes unchanged).
 - **0.2.163** — `PST1` payload v2 (typed key-ID/value TLV; `SCENE_FADE_SPEED` key

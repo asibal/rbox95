@@ -165,11 +165,21 @@ static const char *tile_display_name(const char *name)
     return name;
 }
 
+static uint32_t dim_rgb24(uint32_t rgb)
+{
+    uint16_t d = dim_rgb565(rgb565(rgb));
+
+    return ((uint32_t)(((d >> 11) & 0x1FU) << 3) << 16) |
+           ((uint32_t)(((d >> 5) & 0x3FU) << 2) << 8) |
+           (uint32_t)((d & 0x1FU) << 3);
+}
+
 static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
                              uint32_t color, bool enabled)
 {
     const char *next = tile_display_name(name);
     uint16_t pixel = rgb565(color);
+    uint32_t text_rgb = enabled ? 0xFFFFFFU : dim_rgb24(0xFFFFFFU);
     char shown[9];
     char line[2][5];
     size_t n = 0U;
@@ -184,7 +194,7 @@ static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
     }
     shown[n] = '\0';
     if (n <= 4U) {
-        text(fb, x + 8, y + 19, shown, 0xFFFFFFU, 2, 1);
+        text(fb, x + 8, y + 19, shown, text_rgb, 2, 1);
     } else {
         size_t first = (n + 1U) / 2U;
         size_t i;
@@ -193,8 +203,8 @@ static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
         line[0][first] = '\0';
         for (i = first; i < n; ++i) line[1][i - first] = shown[i];
         line[1][n - first] = '\0';
-        text(fb, x + 8, y + 19, line[0], 0xFFFFFFU, 2, 1);
-        text(fb, x + 8, y + 34, line[1], 0xFFFFFFU, 2, 1);
+        text(fb, x + 8, y + 19, line[0], text_rgb, 2, 1);
+        text(fb, x + 8, y + 34, line[1], text_rgb, 2, 1);
     }
 }
 

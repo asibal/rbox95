@@ -21,7 +21,10 @@
 #define CS_CATALOG_IDX  CS_MAX_SLOTS
 #define CS_SNAPSHOT_IDX (CS_MAX_SLOTS + 1U)
 #define CS_EXT_IDX      CS_SNAPSHOT_IDX
-#define CS_RECORD_BUF   2048U /* serialization buffer cap for slot/catalog/ext records */
+/* Serialization buffer cap for slot/catalog/ext records. 2080 leaves room
+ * for a maximum-size old RCS1 slot (2048 bytes) converted to the RCS2
+ * envelope (which adds the section header(s), up to 11 bytes). */
+#define CS_RECORD_BUF   2080U
 #define CS_COMPACT_BUF  (4096U - (CS_DIR_OFFSET + CS_DIR_HDR + CS_MAX_SLOTS * CS_ENTRY_BYTES))
 #define CS_WRITE_CHUNK  256U
 
@@ -42,11 +45,25 @@ static uint8_t g_settings_image[CS_SETTINGS_BYTES];
 static bool g_settings_image_valid;
 static uint8_t g_tx[CS_RECORD_BUF];
 static uint8_t g_compact[CS_COMPACT_BUF];
+/* Previous payload bytes kept while a transaction overwrites a slot in place
+ * or compacts over the old payload area, so a failed payload or directory
+ * write can roll the old bytes back and leave the pre-job directory valid.
+ * One transaction executes at a time. */
+static uint8_t g_restore_buf[CS_COMPACT_BUF];
+static uint32_t g_restore_len;
+static uint32_t g_restore_off;
+static uint32_t g_restore_pos;
+static bool g_restore_valid;
 
 static uint16_t g_ent_off[CS_DIR_ENTRIES_MAX];
 static uint16_t g_ent_len[CS_DIR_ENTRIES_MAX];
 static uint32_t g_ent_crc[CS_DIR_ENTRIES_MAX];
 static uint8_t g_ent_state[CS_DIR_ENTRIES_MAX]; /* 0 empty, 1 used */
+/* Outcome of the newest completed queued slot write per directory entry:
+ * CS_SLOT_SAVE_OK / CS_SLOT_SAVE_FAILED, or CS_SLOT_SAVE_PENDING (queued or
+ * no write yet). Read by the temporary migration module to know whether a
+ * queued conversion actually committed before clearing its pending bit. */
+static int8_t g_ent_save_result[CS_DIR_ENTRIES_MAX];
 
 /* Feature extensions currently compiled in (see cs_register_extension). The
  * list survives cs_init: it describes this build, not the store contents. */
@@ -97,7 +114,7 @@ static bool extension_supported(uint32_t feature_magic)
 #define CS_TXN_QUEUE 4
 
 enum { TXN_FREE = 0, TXN_SLOT, TXN_SETTINGS };
-enum { PH_PREP = 0, PH_PAYLOAD, PH_DIR, PH_SETTINGS };
+enum { PH_PREP = 0, PH_PAYLOAD, PH_DIR, PH_SETTINGS, PH_RESTORE };
 
 typedef struct {
     uint8_t kind; /* TXN_* */
@@ -124,6 +141,21 @@ static int g_txn_count; /* g_txns[0..g_txn_count-1] valid; [0] is current */
 bool cs_store_busy(void)
 {
     return g_txn_count > 0;
+}
+
+int cs_slot_save_result(int slot)
+{
+    if (slot < 0 || slot >= (int)CS_DIR_ENTRIES_MAX) {
+        return CS_SLOT_SAVE_FAILED;
+    }
+    return (int)g_ent_save_result[slot];
+}
+
+static void slot_result_set(int idx, int result)
+{
+    if (idx >= 0 && idx < (int)CS_DIR_ENTRIES_MAX) {
+        g_ent_save_result[idx] = (int8_t)result;
+    }
 }
 
 static void cs_log_fail(const char *what, int rc)
@@ -276,6 +308,8 @@ void cs_init(const resona_platform *platform)
     memset(g_txns, 0, sizeof(g_txns));
     g_txn_count = 0; /* (re-)init drops any queued writes: RAM state is
                       * reloaded from flash below */
+    memset(g_ent_save_result, 0, sizeof(g_ent_save_result));
+    g_restore_valid = false;
     g_settings_image_valid = false;
     if (g_store_size < CS_DIR_OFFSET + CS_DIR_HDR + CS_ENTRY_BYTES + 128U) {
         return;
@@ -503,12 +537,20 @@ static void txn_pop(void)
     }
 }
 
+static void txn_end_slot(cs_txn_t *t, int result)
+{
+    slot_result_set(t->idx, result);
+    g_restore_valid = false;
+    txn_pop();
+}
+
 static cs_txn_t *txn_enqueue_slot(int idx)
 {
     /* Coalesce into an already-queued (not yet executing) save of the
      * same entry: the newest record wins, the older one never lands. */
     for (int i = 1; i < g_txn_count; ++i) {
         if (g_txns[i].kind == TXN_SLOT && g_txns[i].idx == idx) {
+            slot_result_set(idx, CS_SLOT_SAVE_PENDING);
             return &g_txns[i];
         }
     }
@@ -521,6 +563,7 @@ static cs_txn_t *txn_enqueue_slot(int idx)
     t->kind = TXN_SLOT;
     t->phase = PH_PREP;
     t->idx = idx;
+    slot_result_set(idx, CS_SLOT_SAVE_PENDING);
     return t;
 }
 
@@ -610,6 +653,27 @@ static bool txn_prep_compact(cs_txn_t *t, int entries_total,
         }
         t->p_state[i] = t->p_len[i] != 0U ? 1U : 0U;
     }
+    /* If the new image starts over the old payload area, save the old bytes
+     * first so a failed payload/directory write can roll them back. */
+    {
+        uint32_t old_end = payload_end();
+        uint32_t old_base = g_payload;
+
+        if (dest < old_end && old_end > old_base) {
+            uint32_t backup_len = old_end - old_base;
+
+            if (backup_len > sizeof(g_restore_buf) ||
+                P->app_store_read(old_base, g_restore_buf,
+                                  backup_len) != RESONA_OK) {
+                cs_log_fail("compact (backup read)", RESONA_ERR_STORAGE);
+                return false;
+            }
+            g_restore_off = old_base;
+            g_restore_len = backup_len;
+            g_restore_pos = 0U;
+            g_restore_valid = true;
+        }
+    }
     t->p_entries = entries_total;
     t->p_payload = payload_base;
     t->dest = dest;
@@ -651,6 +715,7 @@ static bool txn_prep(cs_txn_t *t)
 {
     int idx = t->idx;
 
+    g_restore_valid = false;
     if (t->len == 0U) {
         /* Clear a directory entry (used to prune an unsupported extension):
          * no payload write, only the directory update commits the removal. */
@@ -687,14 +752,10 @@ static bool txn_prep(cs_txn_t *t)
     memcpy(t->p_state, g_ent_state, sizeof(t->p_state));
     t->p_entries = g_entries;
     t->p_payload = g_payload;
-    if (g_ent_state[idx] == 1U && t->len <= g_ent_len[idx]) {
-        t->p_len[idx] = (uint16_t)t->len;
-        t->p_crc[idx] = crc32_bytes(t->rec, t->len - 4U);
-        t->dest = g_ent_off[idx];
-        t->img_len = 0U;
-        t->phase = PH_PAYLOAD;
-        return true;
-    }
+    /* Prefer appending the new record over overwriting the old one in
+     * place: until the directory write commits, the old directory still
+     * points at the old record and must stay loadable. In-place overwrite
+     * is only a last resort when there is no trailing room to append. */
     if (payload_end() + t->len <= g_store_size) {
         uint32_t off = payload_end();
 
@@ -703,6 +764,20 @@ static bool txn_prep(cs_txn_t *t)
         t->p_crc[idx] = crc32_bytes(t->rec, t->len - 4U);
         t->p_state[idx] = 1U;
         t->dest = off;
+        t->img_len = 0U;
+        t->phase = PH_PAYLOAD;
+        return true;
+    }
+    if (g_ent_state[idx] == 1U && t->len <= g_ent_len[idx] &&
+        P->app_store_read(g_ent_off[idx], g_restore_buf,
+                          g_ent_len[idx]) == RESONA_OK) {
+        g_restore_len = g_ent_len[idx];
+        g_restore_off = g_ent_off[idx];
+        g_restore_pos = 0U;
+        g_restore_valid = true;
+        t->p_len[idx] = (uint16_t)t->len;
+        t->p_crc[idx] = crc32_bytes(t->rec, t->len - 4U);
+        t->dest = g_ent_off[idx];
         t->img_len = 0U;
         t->phase = PH_PAYLOAD;
         return true;
@@ -734,7 +809,7 @@ void cs_pump(void)
     switch (t->phase) {
     case PH_PREP:
         if (!txn_prep(t)) { /* failure already logged */
-            txn_pop();
+            txn_end_slot(t, CS_SLOT_SAVE_FAILED);
         }
         break;
     case PH_PAYLOAD:
@@ -746,7 +821,11 @@ void cs_pump(void)
                                     g_compact + t->img_pos, n);
             if (rc != RESONA_OK) {
                 cs_log_fail("payload write", rc);
-                txn_pop();
+                if (g_restore_valid) {
+                    t->phase = PH_RESTORE;
+                } else {
+                    txn_end_slot(t, CS_SLOT_SAVE_FAILED);
+                }
                 break;
             }
             t->img_pos += n;
@@ -757,7 +836,11 @@ void cs_pump(void)
             rc = P->app_store_write(t->dest, t->rec, t->len);
             if (rc != RESONA_OK) {
                 cs_log_fail("payload write", rc);
-                txn_pop();
+                if (g_restore_valid) {
+                    t->phase = PH_RESTORE;
+                } else {
+                    txn_end_slot(t, CS_SLOT_SAVE_FAILED);
+                }
                 break;
             }
             t->phase = PH_DIR;
@@ -771,7 +854,11 @@ void cs_pump(void)
         rc = P->app_store_write(CS_DIR_OFFSET, g_dirimage, dir_bytes);
         if (rc != RESONA_OK) {
             cs_log_fail("directory write", rc);
-            txn_pop();
+            if (g_restore_valid) {
+                t->phase = PH_RESTORE;
+            } else {
+                txn_end_slot(t, CS_SLOT_SAVE_FAILED);
+            }
             break;
         }
         /* Commit point: RAM now matches the on-flash directory. */
@@ -784,11 +871,29 @@ void cs_pump(void)
         if (g_slots > g_entries) {
             g_slots = g_entries;
         }
-        txn_pop();
+        txn_end_slot(t, CS_SLOT_SAVE_OK);
+        break;
+    }
+    case PH_RESTORE: {
+        uint32_t left = g_restore_len - g_restore_pos;
+        uint32_t n = left > CS_WRITE_CHUNK ? CS_WRITE_CHUNK : left;
+
+        rc = P->app_store_write(g_restore_off + g_restore_pos,
+                                g_restore_buf + g_restore_pos, n);
+        if (rc != RESONA_OK) {
+            cs_log_fail("rollback write", rc);
+            txn_end_slot(t, CS_SLOT_SAVE_FAILED);
+            break;
+        }
+        g_restore_pos += n;
+        if (g_restore_pos < g_restore_len) {
+            break; /* keep restoring one chunk per tick */
+        }
+        txn_end_slot(t, CS_SLOT_SAVE_FAILED);
         break;
     }
     default:
-        txn_pop();
+        txn_end_slot(t, CS_SLOT_SAVE_FAILED);
         break;
     }
 }
@@ -1317,6 +1422,7 @@ static bool parse_slot(const uint8_t *buf, uint32_t len, cs_slot_t *out)
     bool has_fx = false;
     bool has_scenes = false;
     bool has_settings = false;
+    bool drop_settings = false;
     uint32_t name_len;
     uint32_t pos;
     uint32_t end;
@@ -1370,12 +1476,19 @@ static bool parse_slot(const uint8_t *buf, uint32_t len, cs_slot_t *out)
             scene_len = plen;
             has_scenes = true;
         } else if (type == CS_SEC_SETTINGS_MAGIC && version == 2U) {
-            if (buf[pos + 7U] != 0U || has_settings) {
-                return false;
+            /* PST1 is optional: a malformed section (nonzero reserved
+             * flags, duplicate section or bad payload) is ignored rather
+             * than rejecting a preset whose chain/scenes are valid. */
+            if (drop_settings || buf[pos + 7U] != 0U || has_settings) {
+                drop_settings = true;
+                has_settings = false;
+                settings_payload = NO_SECTION;
+                settings_len = 0U;
+            } else {
+                settings_payload = buf + pstart;
+                settings_len = plen;
+                has_settings = true;
             }
-            settings_payload = buf + pstart;
-            settings_len = plen;
-            has_settings = true;
         }
         /* Unknown section types/versions are skipped by length; the record
          * still loads if the required sections are present. */
@@ -1390,7 +1503,8 @@ static bool parse_slot(const uint8_t *buf, uint32_t len, cs_slot_t *out)
         memset(out->scene_enabled, 0, sizeof(out->scene_enabled));
         memset(out->scene_q, 0, sizeof(out->scene_q));
     }
-    if (has_settings && settings_len <= CS_PRESET_SETTINGS_MAX &&
+    if (!drop_settings && has_settings &&
+        settings_len <= CS_PRESET_SETTINGS_MAX &&
         cs_preset_settings_valid(settings_payload, settings_len)) {
         memcpy(out->settings, settings_payload, settings_len);
         out->settings_len = (uint8_t)settings_len;

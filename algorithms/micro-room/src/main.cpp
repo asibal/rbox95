@@ -37,8 +37,11 @@ void set_param(void *s, uint32_t index, float value)
 {
     State *st = static_cast<State *>(s);
     if (index < P_COUNT) {
-        st->values[index] = value;
-        resona_parameter_publish(&st->changes, index, value);
+        float v = value;
+        if (v < kParams[index].min) v = kParams[index].min;
+        if (v > kParams[index].max) v = kParams[index].max;
+        st->values[index] = v;
+        resona_parameter_publish(&st->changes, index, v);
     }
 }
 
@@ -62,7 +65,7 @@ float get_param(const void *s, uint32_t index)
 
 const resona_module kModule = {
     RESONA_MODULE_ABI, sizeof(resona_module),
-    "org.tonio.rbox95.fx.room", "Micro Room", "0.3.0",
+    "org.tonio.rbox95.fx.room", "Micro Room", "0.3.1",
     RESONA_LAYOUT_MONO, RESONA_RATE_48000,
     sizeof(State), P_COUNT, kParams, kExt,
     init, reset, set_param, process, nullptr, nullptr, get_param,

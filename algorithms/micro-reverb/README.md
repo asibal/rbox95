@@ -20,6 +20,7 @@ reverb start from your picking attack.
 
 ## Changes
 
+- 0.3.1: Parameter change values are clamped to the declared range.
 - 0.3.0: Custom screen removed; the host/RBOX95 generic parameter page is used. DSP unchanged.
 - 0.2.0: Percent controls now move in 1 % steps; documentation completed.
 - 0.1.0: First version.
