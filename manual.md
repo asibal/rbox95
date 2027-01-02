@@ -210,6 +210,15 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.27
+
+- Main screen: parallel-effect tiles now show a white line along the bottom as well,
+  symmetric to the line above the name.
+
+### 1.0.26
+
+- Main screen: effect tiles now have rounded corners.
+
 ### 1.0.25
 
 - Removed the temporary **MIGRATE PRESETS** option and boot reminder. Old-format presets

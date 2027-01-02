@@ -56,6 +56,32 @@ static void fill(uint16_t *fb, int x, int y, int w, int h, uint32_t rgb)
     fill565(fb, x, y, w, h, rgb565(rgb));
 }
 
+static void fill_rounded_rect(uint16_t *fb, int x, int y, int w, int h,
+                              int radius, uint16_t pixel)
+{
+    int r = radius;
+    int row;
+
+    if (r < 0) r = 0;
+    if (r > w / 2) r = w / 2;
+    if (r > h / 2) r = h / 2;
+    for (row = 0; row < h; ++row) {
+        int inset = 0;
+
+        if (row < r || row >= h - r) {
+            int ro = row < r ? row : h - 1 - row;
+            int dy2 = 2 * (r - ro - 1);
+
+            for (inset = 0; inset < r; ++inset) {
+                int dx2 = 2 * (r - inset - 1);
+
+                if (dx2 * dx2 + dy2 * dy2 <= 4 * r * r) break;
+            }
+        }
+        fill565(fb, x + inset, y + row, w - 2 * inset, 1, pixel);
+    }
+}
+
 static uint16_t dim_rgb565(uint16_t pixel)
 {
     uint16_t bg = rgb565(UI_BG);
@@ -184,11 +210,12 @@ static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
     char line[2][5];
     size_t n = 0U;
 
-    fill565(fb, x + 2, y + 1, 52, 62,
-            enabled ? pixel : dim_rgb565(pixel));
+    fill_rounded_rect(fb, x + 2, y + 1, 52, 62, 8,
+                      enabled ? pixel : dim_rgb565(pixel));
     if (parallel) {
-        /* White marker in the upper part of the tile, above the name. */
+        /* White markers above and below the name, symmetric in the tile. */
         fill(fb, x + 8, y + 6, 42, 2, text_rgb);
+        fill(fb, x + 8, y + 56, 42, 2, text_rgb);
     }
     /* NAM-size text (scale 2, spacing 1): at most 4 characters per line,
      * two lines, everything beyond the first 8 characters is truncated. */
