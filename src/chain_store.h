@@ -5,7 +5,7 @@
  *   offset 128  directory: 16-byte header (magic 'RCD1', version 2, capacity,
  *               crc32 of the entries) + CS_MAX_SLOTS 16-byte entries
  *               {u16 offset, u16 length, u32 crc32, u8 state, u8 version, pad}.
- *               Directory geometry/version is unchanged by preset format v3.
+ *               Directory geometry/version is unchanged by preset format v4.
  *   payload area  slot payloads: variable-length records (magic 'RCS2',
  *               see PRESET-FORMAT.md), then the user catalog blob and the
  *               extension record. Directory is written last on every save as
@@ -17,7 +17,7 @@
  * A store written before the catalog existed has 12 directory entries;
  * the first catalog save expands it to 13 via compaction (presets kept).
  *
- * Preset record format v3 ('RCS2') is a Greenfield section envelope: a
+ * Preset record format v4 ('RCS2') is a Greenfield section envelope: a
  * fixed record header (magic, version, bypass, name, total length), then a
  * table of length-prefixed, typed sections, then a whole-record CRC32.
  * Sections currently defined: FX ('RFX1', the effect chain) and optional
@@ -60,7 +60,7 @@
 #define CS_PRESET_SETTING_PARALLEL_MIX 3U /* PARALLEL_MIX key id (u8 percent 1..100) */
 #define CS_SETTINGS_VERSION 2U /* settings region format (unchanged) */
 #define CS_DIR_VERSION    2U   /* directory format (unchanged) */
-#define CS_RECORD_VERSION 3U   /* preset record format ('RCS2' envelope) */
+#define CS_RECORD_VERSION 4U   /* preset record format ('RCS2' envelope) */
 
 typedef struct cs_settings {
     uint32_t magic;
@@ -93,7 +93,6 @@ typedef struct cs_fx_record {
     uint8_t param_count;
     uint16_t q[CG_MAX_PARAMS];
     char pack_id[CG_PACK_ID_BYTES + 1U];
-    uint32_t pack_crc32;
 } cs_fx_record_t;
 
 typedef struct cs_slot {

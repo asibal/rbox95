@@ -31,6 +31,7 @@ const FAKE_MODELS = [
 ];
 const FAKE_PACKS = [
   { state: 0, label: "digital delay" }, { state: 0, label: "spring reverb" },
+  { state: 4, label: "spring reverb" },
   { state: 0, label: "velvet comb" }, { state: 0, label: "reverb2" },
   { state: 0, label: "JClones_DaTube" }, { state: 0, label: "JClones_DuTape" },
   { state: 0, label: "JClones_LMC1" }, { state: 0, label: "JClones_RS124" },
@@ -122,7 +123,8 @@ export class DemoBox {
     return [1, 2, 3, 4, 5].map(engine => ({
       state: this.fx.some(x => x.kind === 1 && x.engine === engine) ? 3 : 0,
       label: ENGINE_TITLES[engine] }))
-      .concat(FAKE_PACKS.map(p => this.resolvedPacks.has(p.label.toLowerCase()) ? { ...p, state: 0 } : p));
+      .concat(FAKE_PACKS.map(p => p.state === 1 && this.resolvedPacks.has(p.label.toLowerCase())
+        ? { ...p, state: 0 } : p));
   }
   snapshot() {
     return JSON.stringify({ fx: this.fx, bypass: this.bypass, scene: this.scene,
@@ -271,6 +273,7 @@ export class DemoBox {
           const pack = r.u32(), pos = r.u32();
           const pk = this.catalog()[pack];
           if (this.scenesLocked()) return this.reply(cmd, seq, ST.FAILED, null);
+          if (pk && pk.state === 4) { w.u8(this.fx.length); return this.reply(cmd, seq, ST.OLD, w); }
           if (!pk || pk.state !== 0) return this.reply(cmd, seq, ST.FAILED, null);
           // Mirror the Box refusals (status + count payload): chain full at
           // CG_MAX_FX=8, then fast-RAM budget.

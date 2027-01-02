@@ -21,7 +21,7 @@ export const CMD = Object.freeze({
 });
 
 export const ST = Object.freeze({
-  OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3, NO_MEM: 4, CPU: 5, FULL: 6,
+  OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3, NO_MEM: 4, CPU: 5, FULL: 6, OLD: 7,
 });
 
 export const FLAG = Object.freeze({ STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 });
@@ -179,6 +179,7 @@ export class Rbox95Client {
         : r.status === ST.NO_MEM ? "NO MEMORY - the Box ran out of memory for that change, so nothing was added. Remove an effect (or switch to a smaller model) and try again."
         : r.status === ST.CPU ? "NOT ENOUGH CPU - the Box refused that change: CPU budget exceeded. Remove or turn off an effect and try again."
         : r.status === ST.FULL ? "CHAIN FULL - the chain already holds the maximum of 8 effects. Remove one before adding another."
+        : r.status === ST.OLD ? "OLD VERSION - older versions cannot be added. Use the newest installed version."
         : "The Box could not do that (see the Box screen).");
       e.status = r.status;
       throw e;

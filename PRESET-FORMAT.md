@@ -1,9 +1,9 @@
-# Preset Record Format v3 (Greenfield Section Envelope)
+# Preset Record Format v4 (Greenfield Section Envelope)
 
 Status: **implemented in 0.2.157; field-range validation tightened in 0.2.158; `PST1` preset settings added in 0.2.160 (typed TLV payload v2 in 0.2.163)** (`src/chain_store.c` / `src/chain_store.h`).
 Applies to the preset slot records stored in the App's 4 KiB `app_store`.
 The settings region, slot directory and auxiliary blobs keep their existing
-format below (they are not part of the v3 preset-record change).
+format below (they are not part of the preset-record format change).
 
 This is a fresh preset record format. There is no migration from v2
 (`RCS1`): an old preset record is ignored and reads as a blank/empty slot
@@ -44,7 +44,7 @@ section and optional `SCENES` section are wrapped by this envelope.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `RCS2` (bytes `52 43 53 32`) |
-| 4 | 1 | Record version: `3` |
+| 4 | 1 | Record version: `4` |
 | 5 | 1 | Whole-chain bypass (`0`/`1`) |
 | 6 | 1 | `name_len` (0–15 bytes) |
 | 7 | 1 | Reserved flags, must be `0` |
@@ -86,7 +86,7 @@ Current section types and versions:
 
 Parser rules for the envelope and sections:
 
-- `magic`, `version` (3), bypass (`0`/`1`), reserved flag (`0`),
+- `magic`, `version` (4), bypass (`0`/`1`), reserved flag (`0`),
   `total_len == record length` and the CRC32 must all match.
 - `name_len <= 15` and the name must fit before the CRC.
 - Every section header must fit before the CRC and
@@ -129,7 +129,7 @@ Each effect block:
 | 5 | 1 | `enabled` (`0`/`1`) |
 | 6 | 1 | `model` (model index, or `255` = AUTO) |
 | 7 | 1 | `param_count` (0–16) |
-| 8 | … | Pack identity only when `kind == 2`: `u8 id_len`, `id_len` ASCII bytes of pack ID, `u32 pack_crc32` |
+| 8 | … | Pack identity only when `kind == 2`: `u8 id_len`, `id_len` ASCII bytes of pack ID |
 | … | `2 × param_count` | Normalized parameter values `q[]` (`u16` each, 0–65535) |
 
 `block_len` includes the 2-byte length field plus all fields through the
@@ -207,7 +207,7 @@ bytes; plus 8-byte section header = 55 bytes.
   still `RCH3` version 2. Existing device settings, user catalog entries and
   custom MIDI map entries continue to load unchanged.
 - Slot records written by older builds use the old `RCS1` (v2) magic/version.
-  The v3 parser rejects them, so **every old preset slot reads as an empty
+  The current parser rejects them, so **every old preset slot reads as an empty
   (blank) slot**; no old preset is migrated or converted.
 - On boot/load, an old record is never rewritten just because it was not
   understood. The old bytes stay on flash, and the slot directory entries
@@ -216,7 +216,7 @@ bytes; plus 8-byte section header = 55 bytes.
   updated at the usual commit point). Old records in other slots remain
   untouched until each of those slots is saved or compacted away.
 - Because this build treats an old slot as empty, it starts with a blank
-  preset in the active slot; saving then creates the first v3 record.
+  preset in the active slot; saving then creates the first v4 record.
 
 ## Human-readable representation
 
@@ -229,7 +229,7 @@ Preset without scenes (the lean case):
 ```json
 {
   "record": "RCS2",
-  "version": 3,
+  "version": 4,
   "name": "Clean Lead",
   "bypass": false,
   "sections": [
@@ -248,7 +248,6 @@ Preset without scenes (the lean case):
         {
           "kind": 2,
           "packId": "org.example.delay",
-          "packCrc32": "0x12345678",
           "enabled": true,
           "model": 255,
           "parameters": [0, 65535]
@@ -267,7 +266,7 @@ each present scene):
 ```json
 {
   "record": "RCS2",
-  "version": 3,
+  "version": 4,
   "name": "Ambient Pad",
   "bypass": false,
   "sections": [
@@ -329,6 +328,9 @@ The framework is intentionally generic:
 
 ## Version history
 
+- **1.0.30** — Record format v4 (`RCS2`): removed `pack_crc32` from the
+  `RFX1` pack effect block; an RPK effect is identified by `pack_id` only.
+  Starting clean (no old slot records; old records read as blank).
 - **1.0.25** — Temporary preset migration removed; old `RCS1` records remain
   blank and untouched on flash.
 - **1.0.14** — Migration resumed/verified per committed slot, `CS_RECORD_BUF`

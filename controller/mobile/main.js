@@ -132,8 +132,13 @@ function fxHtml(idx, x) {
 
 function addHtml() {
   if (!state.packs.length) return '';
-  const opts = state.packs.map((p, i) =>
-    `<option value="${i}" ${p.state === 0 ? '' : 'disabled'}>${esc(p.label)}${p.state === 3 ? ' (in chain)' : p.state === 0 ? '' : ' (unavailable)'}</option>`).join('');
+  const firstAddable = state.packs.findIndex(p => p.state === 0);
+  const opts = state.packs.map((p, i) => {
+    const old = p.state === 4;
+    const tag = old ? ' (OLD)' : p.state === 3 ? ' (in chain)' : p.state === 0 ? '' : ' (unavailable)';
+    const sel = i === firstAddable ? ' selected' : '';
+    return `<option value="${i}" ${p.state === 0 || old ? '' : 'disabled'}${sel}>${esc(p.label)}${tag}</option>`;
+  }).join('');
   return `<h2>Add an Effect</h2>
     <div class="row"><label>Effect <select id="addPack">${opts}</select></label></div>
     <div class="row"><button type="button" data-act="addfx">Add Effect</button></div>`;

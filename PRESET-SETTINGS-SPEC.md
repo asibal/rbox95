@@ -2,7 +2,7 @@
 
 Status: **implemented in 0.2.160; typed TLV storage in 0.2.163**.
 
-Applies to: preset record format v3 (`src/chain_store.c` / `src/chain_store.h`),
+Applies to: preset record format v4 (`src/chain_store.c` / `src/chain_store.h`),
 web-editor protocol handling (`src/chain.c`) and the web editor
 (`editor/index.html`, including its `?demo=1` fake).
 
@@ -10,7 +10,7 @@ web-editor protocol handling (`src/chain.c`) and the web editor
 
 Preset Settings are optional, per-preset-slot settings edited **only in the
 web editor**. They are stored as a compact typed TLV payload in the `PST1`
-section of the v3 preset record. The box validates the generic TLV structure
+section of the v4 preset record. The box validates the generic TLV structure
 and interprets only the keys it recognizes (`SCENE_FADE_SPEED`, `PARALLEL`,
 `PARALLEL_MIX`); unknown key
 IDs are preserved in the payload but ignored when the preset loads.

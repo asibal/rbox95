@@ -391,6 +391,9 @@ void cg_refresh(fx_t *fx)
     }
     memcpy(fx->name, info.name, sizeof(fx->name) - 1U);
     fx->name[sizeof(fx->name) - 1U] = '\0';
+    memcpy(fx->pack_version, info.package_version, sizeof(fx->pack_version) - 1U);
+    fx->pack_version[sizeof(fx->pack_version) - 1U] = '\0';
+    fx->pack_entry = info.entry;
     fx->param_count = (uint8_t)(info.param_count < CG_MAX_PARAMS ? info.param_count : CG_MAX_PARAMS);
     fx->fault = (uint8_t)(info.fault != 0U ? 1U : 0U);
     /* The firmware-resolved model is the truth for AMP/NAM/Cab: an AUTO create
@@ -443,7 +446,7 @@ int cg_create_factory(fx_t *fx, uint32_t engine, uint32_t model, uint32_t varian
     return RESONA_OK;
 }
 
-int cg_create_pack(fx_t *fx, const char *id, uint32_t crc)
+int cg_create_pack_version(fx_t *fx, const char *id, const char *version, uint32_t crc)
 {
     resona_effect_source source;
     resona_effect_handle handle = 0U;
@@ -459,6 +462,10 @@ int cg_create_pack(fx_t *fx, const char *id, uint32_t crc)
     resona_effect_source_init(&source, RESONA_EFFECT_PACK);
     strncpy(source.id, id, sizeof(source.id) - 1U);
     source.id[sizeof(source.id) - 1U] = '\0';
+    if (version && version[0]) {
+        strncpy(source.package_version, version, sizeof(source.package_version) - 1U);
+        source.package_version[sizeof(source.package_version) - 1U] = '\0';
+    }
     source.crc32 = crc;
     rc = P->effect_create(&source, &handle);
     if (rc != RESONA_OK || handle == 0U) {
@@ -468,12 +475,16 @@ int cg_create_pack(fx_t *fx, const char *id, uint32_t crc)
     fx->handle = handle;
     fx->kind = FX_KIND_PACK;
     fx->enabled = 1U;
-    fx->pack_crc32 = crc;
     strncpy(fx->pack_id, id, CG_PACK_ID_BYTES);
     fx->pack_id[CG_PACK_ID_BYTES] = '\0';
     cg_refresh(fx);
     cg_seed_values(fx);
     return RESONA_OK;
+}
+
+int cg_create_pack(fx_t *fx, const char *id, uint32_t crc)
+{
+    return cg_create_pack_version(fx, id, NULL, crc);
 }
 
 int cg_destroy_item(fx_t *fx)

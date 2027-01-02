@@ -32,8 +32,9 @@ typedef struct fx_t {
     uint8_t fault;                    /* effect_info.fault, 0 = healthy */
     float values[CG_MAX_PARAMS];      /* App-owned cache, seeded from .def */
     char name[61];                    /* stable copy of effect_info.name */
+    char pack_version[24];            /* effect_info.package_version (RPK) */
     char pack_id[CG_PACK_ID_BYTES + 1U]; /* persistence identity for packs */
-    uint32_t pack_crc32;
+    uint32_t pack_entry;              /* effect_info.entry (pool entry used) */
     /* Stored Q values kept while the effect is a missing placeholder
      * (handle 0, no metadata to convert with): reapplied verbatim when
      * the effect can be created again, and written back on save. */
@@ -52,6 +53,7 @@ int cg_entry_pack_id(uint32_t entry, char *id, uint32_t cap);
  * On failure *fx is left zeroed (handle 0), never aliased to a live handle. */
 int cg_create_factory(fx_t *fx, uint32_t engine, uint32_t model, uint32_t variant);
 int cg_create_pack(fx_t *fx, const char *id, uint32_t crc);
+int cg_create_pack_version(fx_t *fx, const char *id, const char *version, uint32_t crc);
 /* Destroys the instance; the handle is cleared only on success (a refused
  * destroy leaves it set so the caller can retry after unrouting). */
 int cg_destroy_item(fx_t *fx);

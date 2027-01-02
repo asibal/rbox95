@@ -14,7 +14,7 @@ Decision I confirmed by the requester; decisions A–H are implemented as
 assumed below.
 Applies to: rbox95 preset handling in `src/chain.c`, header rendering in
 `src/renderer.c`, and storage in `src/chain_store.c` / `src/chain_store.h`.
-Since 0.2.157 the preset record envelope is format v3 (`RCS2`): scene data
+Since 1.0.30 the preset record envelope is format v4 (`RCS2`): scene data
 lives in the payload of an optional `RSN1` section (see `PRESET-FORMAT.md`);
 all scene semantics and validation rules below are unchanged. The legacy
 on-flash offsets in §4 describe the pre-0.2.157 `RSC1` section layout; the

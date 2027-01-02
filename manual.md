@@ -78,7 +78,13 @@ backup/restore.
 - **Add an effect**: turn all the way to the **+ ADD** tile at the end of the chain and click it.
   On the ADD EFFECT page:
   - **EFFECT** — click to open the list of the five factory engines (one already in the chain
-    shows **IN CHAIN** and cannot be added again) and the installed RPK effects, and pick one;
+    shows **IN CHAIN** and cannot be added again) and the installed RPK effects, and pick one.
+    When two installed versions of the same effect are present (same pack ID), the newest
+    version is shown normally and older versions are shown as **EFFECT NAME (OLD)**; trying to
+    add an old version shows the flash message **OLD VERSION** and adds nothing. Presets use
+    the newest installed version when it can be identified (App-owned/bundled effects are
+    matched by their current version; for third-party duplicates sharing an ID the Box firmware
+    must resolve the newest copy);
   - **ADD EFFECT** — append the effect at the end of the chain (move it afterwards with the
     long-press gesture if you want it elsewhere).
 - **Save**: click **SAVE** in the header or double-click the left encoder. A small yellow dot next to the preset number means the chain
@@ -114,7 +120,9 @@ backup/restore.
   button after **Save As** reveals **Export Preset** and **Import Preset**: Export downloads the
   current preset as readable JSON (base chain plus changed effect blocks for each scene), and
   Import recreates the chain and scenes step by step and saves the current preset automatically
-  (installed effects and models must be present on the Box). Device Settings and Global EQ are
+  (installed effects and models must be present on the Box). If an effect cannot be found, Import
+  skips it, continues with the remaining effects, and reports the missing effects in one alert;
+  when any effect is missing, scenes and Preset Settings are not imported. Device Settings and Global EQ are
   currently not supported in the web editor — use the Box's own Settings page for those.
   Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
   of the current one) or delete the active scene — the same rules as on the Box, including
@@ -205,10 +213,46 @@ plays the guitar dry around the whole chain.
   installed RPK effects.
 - The ADD EFFECT picker lists the factory engines first, then every installed RPK effect on
   current firmware. On older firmware some packs may show as `ID ?` and cannot be added until
-  the firmware is updated.
+  the firmware is updated. Older versions of an effect (same pack ID as a newer installed
+  version) show as **EFFECT NAME (OLD)** and cannot be added to the chain (they can still be
+  auditioned with Settings > SOLO EFFECT); the newest version shows normally and is preferred
+  when loading presets. For third-party duplicates sharing an ID, whether the newest version
+  can be selected depends on the Box firmware; removing the old copy is safest.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.32
+
+- Version detection fixes: duplicate versions are grouped by pack ID only and only
+  among valid addable entries; App-owned newest versions are pinned before the ID-only
+  lookup; old-version refusal from the web editor no longer marks the Box dirty; SOLO
+  can still audition an old version (adding an old version remains blocked).
+- Web editor import (Editor 1.0.4): phase-2 add/parameter failures skip only that
+  effect, and an import where no effect can be found is cancelled before clearing the
+  current preset.
+
+### 1.0.31
+
+- Web editor import (Editor 1.0.3): effects that cannot be mapped are skipped and
+  the remaining effects are imported; one alert afterwards lists the effects that
+  could not be found. When any effect is missing, scenes and Preset Settings are
+  skipped.
+
+### 1.0.30
+
+- Saved preset records no longer store `pack_crc32`; RPK effects are identified
+  by their pack ID only. Existing JSON preset export/import is unchanged and
+  compatible.
+
+### 1.0.29
+
+- Installed effect versions: when two versions of the same effect are installed (matched by
+  name or effect ID), the newest version is shown normally and older versions are listed as
+  **EFFECT NAME (OLD)**. Adding an old version is refused with the flash message **OLD VERSION**,
+  and presets always load the newest installed version instead of an older one. The web editor
+  (Editor 1.0.2) lists old versions as `(OLD)`, refuses them with the same message, and import
+  picks the newest entry.
 
 ### 1.0.28
 

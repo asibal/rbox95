@@ -1053,6 +1053,8 @@ static void render_settings(uint16_t *fb, const box_ui_render_state_t *state)
         uint32_t fg = UI_INK;
         uint32_t value_fg = mutable ? UI_INK : UI_YELLOW;
         int row_value_scale = value_scale;
+        int row_label_scale = label_scale;
+        int value_w;
 
         if (selected) {
             fill(fb, 8, y, 304, row_h, UI_CYAN_DIM);
@@ -1065,13 +1067,19 @@ static void render_settings(uint16_t *fb, const box_ui_render_state_t *state)
         if (text_width(state->rows[i].value, row_value_scale, 1) > 130) {
             row_value_scale = 1;
         }
-        text(fb, 18, y + (row_h - 7 * label_scale) / 2,
-             state->rows[i].label, fg, label_scale, 1);
+        value_w = text_width(state->rows[i].value, row_value_scale, 1);
+        if (state->rows[i].label != NULL &&
+            text_width(state->rows[i].label, row_label_scale, 1) >
+                302 - 18 - value_w - 8) {
+            row_label_scale = 1;
+        }
+        text(fb, 18, y + (row_h - 7 * row_label_scale) / 2,
+             state->rows[i].label, fg, row_label_scale, 1);
         if (state->rows != NULL && state->rows[i].label != NULL &&
             state->global_eq_enabled &&
             strcmp(state->rows[i].label, "GLOBAL EQ") == 0) {
             int dot_x = 18 + text_width(state->rows[i].label,
-                                        label_scale, 1) + 6;
+                                        row_label_scale, 1) + 6;
 
             /* A custom dot stays vertically centered; the font period sits
              * on the baseline and does not produce the requested mark. */

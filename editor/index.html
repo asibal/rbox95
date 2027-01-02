@@ -303,7 +303,7 @@ slot afterwards to hear it.</p>
  * ====================================================================== */
 const HEAD = [0xf0, 0x7d, 0x42, 0x33];
 /* Web editor version, shown after the Box app version once connected. */
-const EDITOR_VERSION = "1.0.1";
+const EDITOR_VERSION = "1.0.4";
 const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04,
   SET_ENABLED: 0x05, SET_MODEL: 0x06, GET_MODELS: 0x07, SET_VARIANT: 0x08,
   GET_PACKS: 0x09, ADD_PACK: 0x0a, REMOVE_FX: 0x0b, MOVE_FX: 0x0c,
@@ -324,7 +324,7 @@ const PACKS_PAGE = 6;
 const CATALOG_PAGE = 2;
 const MIDI_MAP_PAGE = 4;
 const MIDI_TOGGLE_EFFECT = 0xff; /* param_index sentinel: toggle effect on/off */
-const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3, NO_MEM: 4, CPU: 5, FULL: 6 };
+const ST = { OK: 0, ARG: 1, CONFIRM: 2, FAILED: 3, NO_MEM: 4, CPU: 5, FULL: 6, OLD: 7 };
 const FLAG = { STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 };
 /* Setting ids for SET_SETTING (mirror WX_SET_* in chain.c). */
 const SET = { VOLUME: 0, INPUT_GAIN: 1, LOOPBACK: 2, BT_ENABLE: 3, BT_VOLUME: 4,
@@ -760,6 +760,7 @@ class Client {
         : r.status === ST.NO_MEM ? "NO MEMORY — the Box ran out of memory for that change, so nothing was added. Remove an effect (or switch to a smaller model) and try again."
         : r.status === ST.CPU ? "NOT ENOUGH CPU — the Box refused that change: CPU budget exceeded. Remove or turn off an effect and try again."
         : r.status === ST.FULL ? "FULL — the Box reported that the chain or the data is full."
+        : r.status === ST.OLD ? "OLD VERSION — older versions cannot be added. Use the newest installed version."
         : "The Box could not do that (see the Box screen).");
       e.status = r.status;
       throw e;
@@ -1071,6 +1072,7 @@ const FAKE_MODELS = [
 ];
 const FAKE_PACKS = [
   { state: 0, label: "digital delay" }, { state: 0, label: "spring reverb" },
+  { state: 4, label: "spring reverb" },
   { state: 0, label: "velvet comb" },
   { state: 1, label: "mystery rpk" },
 ];
@@ -1136,7 +1138,8 @@ class FakeBox {
     return [1, 2, 3, 4, 5].map(engine => ({
       state: this.fx.some(x => x.kind === 1 && x.engine === engine) ? 3 : 0,
       label: ENGINE_TITLES[engine] }))
-      .concat(FAKE_PACKS.map(p => this.resolvedPacks.has(p.label.toLowerCase()) ? { ...p, state: 0 } : p));
+      .concat(FAKE_PACKS.map(p => p.state === 1 && this.resolvedPacks.has(p.label.toLowerCase())
+        ? { ...p, state: 0 } : p));
   }
   snapshot() {
     return JSON.stringify({ fx: this.fx, bypass: this.bypass, scene: this.scene,
@@ -1287,6 +1290,7 @@ class FakeBox {
           const pack = r.u32(), pos = r.u32();
           const pk = this.catalog()[pack];
           if (this.scenesLocked()) return this.reply(cmd, seq, ST.FAILED, null);
+          if (pk && pk.state === 4) { w.u8(this.fx.length); return this.reply(cmd, seq, ST.OLD, w); }
           if (!pk || pk.state !== 0) return this.reply(cmd, seq, ST.FAILED, null);
           /* Mirror the Box refusals (status + count payload): chain full at
            * CG_MAX_FX=8, then fast-RAM budget. */
@@ -1907,7 +1911,8 @@ if (typeof document !== "undefined") {
   function resourceErrorShort(status) {
     return status === ST.NO_MEM ? "No memory"
       : status === ST.CPU ? "CPU max"
-      : status === ST.FULL ? "Chain full" : null;
+      : status === ST.FULL ? "Chain full"
+      : status === ST.OLD ? "OLD VERSION" : null;
   }
   function showAddError(short, detail) {
     addErrorDetail = detail || "";
@@ -2630,7 +2635,9 @@ if (typeof document !== "undefined") {
                 ? (models[fx.modelPos].name || `Slot ${fx.modelPos + 1}`) : "Auto";
             }
             const packHit = fx.kind === 1 ? null :
-              (packs.find(p => p.label.toLowerCase() === String(fx.title || "").toLowerCase())
+              (packs.find(p => p.state !== 4 && p.label.toLowerCase() === String(fx.title || "").toLowerCase())
+                || packs.find(p => p.state !== 4 && normEffectName(p.label) === normEffectName(fx.title))
+                || packs.find(p => p.label.toLowerCase() === String(fx.title || "").toLowerCase())
                 || packs.find(p => normEffectName(p.label) === normEffectName(fx.title)));
             fxStates.push({
               fx, rows, modelName,
@@ -2856,20 +2863,20 @@ if (typeof document !== "undefined") {
       alert("Could not import preset: the chain can hold at most 8 effects.");
       return;
     }
-    let importedSettingsBytes = null;
-    const hasDocSettings = doc.settings !== undefined;
-    if (hasDocSettings) {
-      try {
-        importedSettingsBytes = presetSettingsBytesFromObject(doc.settings);
-      } catch (e) {
-        alert("Could not import preset: " + (e.message || "invalid Preset Settings."));
-        return;
+    const missingEffects = [];
+    let imported = false;
+    let abortedAllMissing = false;
+    function missingEffectLabel(raw, idx) {
+      if (raw && typeof raw === "object") {
+        const m = raw.machine && typeof raw.machine === "object" ? raw.machine : {};
+        const title = String(m.title || raw.title || raw.name || raw.packLabel || raw.id || "").trim();
+        const id = raw.id ? String(raw.id) : "";
+        if (title) return id && id !== title ? `${title} (${id})` : title;
+        if (id) return id;
       }
+      return `effect #${idx + 1}`;
     }
-    /* A file without a settings object means "no preset settings": clear
-     * any settings the overwritten slot had (export omits empty settings). */
-    const clearSettings = !hasDocSettings;
-    const settingsSupported = !!(S.presetSettings && S.presetSettings.supported);
+    const reasonText = e => String((e && e.message) || e || "not found");
     try {
       await runBleAction(async () => {
         const packs = await S.client.getPacks();
@@ -2881,46 +2888,77 @@ if (typeof document !== "undefined") {
           return modelCache.get(bank);
         }
         const plan = [];
-        for (const raw of doc.effects) {
-          const item = parseImportedEffect(raw);
-          if (item.kind === 1 && item.engine in ENGINE_BANK) {
-            const models = await bankModels(ENGINE_BANK[item.engine]);
-            let target = item.modelPos;
-            const name = item.modelName;
-            if (typeof name === "string" && name && name.toLowerCase() !== "auto") {
-              const hit = models.findIndex(m => String(m.name || "").toLowerCase() === name.toLowerCase());
-              if (hit >= 0) target = hit;
-              else throw new Error(`model "${name}" for ${item.title || ENGINE_TITLES[item.engine]} is not installed on this Box`);
-            } else if (typeof name === "string" && name.toLowerCase() === "auto") {
-              target = -1;
+        for (let rawIdx = 0; rawIdx < doc.effects.length; rawIdx++) {
+          const raw = doc.effects[rawIdx];
+          const label = missingEffectLabel(raw, rawIdx);
+          try {
+            const item = parseImportedEffect(raw);
+            if (item.kind === 1 && item.engine in ENGINE_BANK) {
+              const models = await bankModels(ENGINE_BANK[item.engine]);
+              let target = item.modelPos;
+              const name = item.modelName;
+              if (typeof name === "string" && name && name.toLowerCase() !== "auto") {
+                const hit = models.findIndex(m => String(m.name || "").toLowerCase() === name.toLowerCase());
+                if (hit >= 0) target = hit;
+                else throw new Error(`model "${name}" is not installed on this Box`);
+              } else if (typeof name === "string" && name.toLowerCase() === "auto") {
+                target = -1;
+              }
+              if (target === null) target = -1;
+              if (target >= 0 && target >= models.length) {
+                throw new Error(`model slot ${target + 1} for this effect is not available on this Box`);
+              }
+              item.resolvedModel = target;
             }
-            if (target === null) target = -1;
-            if (target >= 0 && target >= models.length) {
-              throw new Error(`model slot ${target + 1} for ${item.title || "effect"} is not available on this Box`);
+            if (item.kind === 1) {
+              item.matchLabel = ENGINE_TITLES[item.engine] || item.title || "";
+            } else {
+              const candidates = [item.packLabel, item.title, item.id].filter(Boolean).map(String);
+              if (item.id) {
+                const byId = catalog.find(c => String(c.id).toLowerCase() === String(item.id).toLowerCase());
+                if (byId) candidates.unshift(byId.name);
+              }
+              let fallbackIdx = -1;
+              for (const cand of candidates) {
+                const exact = p => p.label.toLowerCase() === cand.toLowerCase();
+                const norm = p => normEffectName(p.label) === normEffectName(cand);
+                let idx = packs.findIndex(p => p.state === 0 && exact(p));
+                if (idx < 0) idx = packs.findIndex(p => p.state === 0 && norm(p));
+                if (idx < 0) idx = packs.findIndex(p => p.state !== 4 && exact(p));
+                if (idx < 0) idx = packs.findIndex(p => p.state !== 4 && norm(p));
+                if (idx < 0) idx = packs.findIndex(exact);
+                if (idx < 0) idx = packs.findIndex(norm);
+                if (idx >= 0) {
+                  if (packs[idx].state === 0) { item.matchLabel = packs[idx].label; break; }
+                  if (fallbackIdx < 0) fallbackIdx = idx;
+                }
+              }
+              if (!item.matchLabel && fallbackIdx >= 0) {
+                if (packs[fallbackIdx].state === 4) throw new Error("old version cannot be added");
+                throw new Error("not addable (save its Effect ID in Device Manager first)");
+              }
+              if (!item.matchLabel) throw new Error("not installed on this Box");
             }
-            item.resolvedModel = target;
+            item.importLabel = label;
+            plan.push(item);
+          } catch (e) {
+            missingEffects.push(`${label} — ${reasonText(e)}`);
           }
-          if (item.kind === 1) {
-            item.matchLabel = ENGINE_TITLES[item.engine] || item.title || "";
-          } else {
-            const candidates = [item.packLabel, item.title, item.id].filter(Boolean).map(String);
-            if (item.id) {
-              const byId = catalog.find(c => String(c.id).toLowerCase() === String(item.id).toLowerCase());
-              if (byId) candidates.unshift(byId.name);
-            }
-            for (const cand of candidates) {
-              let idx = packs.findIndex(p => p.label.toLowerCase() === cand.toLowerCase());
-              if (idx < 0) idx = packs.findIndex(p => normEffectName(p.label) === normEffectName(cand));
-              if (idx >= 0) { item.matchLabel = packs[idx].label; break; }
-            }
-            if (!item.matchLabel) {
-              throw new Error(`effect "${item.title || item.id || item.packLabel || "RPK"}" is not installed on this Box`);
-            }
-          }
-          plan.push(item);
+        }
+        if (doc.effects.length > 0 && plan.length === 0) {
+          abortedAllMissing = true;
+          return;
+        }
+        let importedSettingsBytes = null;
+        const hasDocSettings = doc.settings !== undefined;
+        const clearSettings = !hasDocSettings;
+        const settingsSupported = !!(S.presetSettings && S.presetSettings.supported);
+        if (!missingEffects.length && hasDocSettings) {
+          try { importedSettingsBytes = presetSettingsBytesFromObject(doc.settings); }
+          catch (e) { throw new Error(e.message || "invalid Preset Settings."); }
         }
         const scenePlans = [];
-        if (Array.isArray(doc.scenes)) {
+        if (!missingEffects.length && Array.isArray(doc.scenes)) {
           const seenScenes = new Set();
           for (const rawScene of doc.scenes) {
             const sp = parseImportedScene(rawScene, plan);
@@ -2967,69 +3005,101 @@ if (typeof document !== "undefined") {
         current = await S.client.getChain();
         for (let i = current.fx.length - 1; i >= 0; i--) await S.client.removeFx(i);
         const freshPacks = await S.client.getPacks();
-        for (let i = 0; i < plan.length; i++) {
-          const item = plan[i];
+        let dest = 0;
+        for (const item of plan) {
           let packIdx = -1;
           if (item.matchLabel) {
-            packIdx = freshPacks.findIndex(p => p.label.toLowerCase() === item.matchLabel.toLowerCase());
-            if (packIdx < 0) packIdx = freshPacks.findIndex(p => normEffectName(p.label) === normEffectName(item.matchLabel));
+            const exact = p => p.label.toLowerCase() === item.matchLabel.toLowerCase();
+            const norm = p => normEffectName(p.label) === normEffectName(item.matchLabel);
+            packIdx = freshPacks.findIndex(p => p.state === 0 && exact(p));
+            if (packIdx < 0) packIdx = freshPacks.findIndex(p => p.state === 0 && norm(p));
+            if (packIdx < 0) packIdx = freshPacks.findIndex(p => p.state !== 4 && exact(p));
+            if (packIdx < 0) packIdx = freshPacks.findIndex(p => p.state !== 4 && norm(p));
           }
-          if (packIdx < 0) throw new Error(`effect "${item.title || item.matchLabel || "RPK"}" is no longer available`);
-          if (freshPacks[packIdx].state !== 0) {
-            throw new Error(`effect "${freshPacks[packIdx].label}" is not addable (save its Effect ID in Device Manager first)`);
+          let skipReason = null;
+          if (packIdx < 0) skipReason = "no longer available";
+          else if (freshPacks[packIdx].state === 4) skipReason = "old version cannot be added";
+          else if (freshPacks[packIdx].state !== 0) {
+            skipReason = "not addable (save its Effect ID in Device Manager first)";
           }
-          await S.client.addPack(packIdx, i);
-          if (item.kind === 1 && item.engine in ENGINE_BANK) {
-            await S.client.setModel(i, item.resolvedModel === undefined ? -1 : item.resolvedModel);
+          if (skipReason) {
+            missingEffects.push(`${item.importLabel || item.title || item.id || "RPK"} — ${skipReason}`);
+            continue;
           }
-          if (item.kind === 1 && item.engine === 1 && item.variant === 1) {
-            await S.client.setVariant(i, 1);
+          let added = false;
+          try {
+            await S.client.addPack(packIdx, dest);
+            added = true;
+            if (item.kind === 1 && item.engine in ENGINE_BANK) {
+              await S.client.setModel(dest, item.resolvedModel === undefined ? -1 : item.resolvedModel);
+            }
+            if (item.kind === 1 && item.engine === 1 && item.variant === 1) {
+              await S.client.setVariant(dest, 1);
+            }
+            if (item.enabled === false) await S.client.setEnabled(dest, false);
+            await applyParamList(dest, item, item.params);
+            dest++;
+          } catch (e) {
+            if (added) await S.client.removeFx(dest);
+            missingEffects.push(`${item.importLabel || item.title || item.id || "RPK"} — ${reasonText(e)}`);
           }
-          if (item.enabled === false) await S.client.setEnabled(i, false);
-          await applyParamList(i, item, item.params);
         }
         if (typeof doc.bypass === "boolean") await S.client.setBypass(doc.bypass);
         await S.client.savePreset(slot, true);
-        const sceneByNo = new Map(scenePlans.map(sp => [sp.scene, sp]));
-        const maxScene = scenePlans.length ? scenePlans[scenePlans.length - 1].scene : 0;
-        const holeScenes = [];
-        for (let no = 2; no <= maxScene; no++) {
-          await S.client.setScene(1);
-          const added = await S.client.addScene();
-          if (added.scene !== no) throw new Error(`could not create scene S${no} (the Box created S${added.scene})`);
-          const sp = sceneByNo.get(no);
-          if (sp) {
-            for (const ch of sp.changes) {
-              if (ch.enabled !== null) await S.client.setEnabled(ch.idx, ch.enabled);
-              await applyParamList(ch.idx, plan[ch.idx], ch.params);
-            }
-          } else {
-            holeScenes.push(no);
-          }
-          await S.client.savePreset(slot, true);
-        }
-        for (const hole of holeScenes.reverse()) {
-          await S.client.setScene(hole);
-          await S.client.deleteScene();
-        }
-        if (holeScenes.length) await S.client.savePreset(slot, true);
-        if (maxScene) await S.client.setScene(1);
+        imported = true;
+        const skipExtras = missingEffects.length > 0;
         let settingsWarning = null;
-        if (settingsSupported) {
-          const settingsBytes = clearSettings ? [] : importedSettingsBytes;
-          try { await setPresetSettingsWithRetry(slot, settingsBytes); }
-          catch (e) {
-            /* The chain is already replaced and saved: report the partial
-             * result instead of claiming the whole import failed. */
-            settingsWarning = "Preset imported and saved, but its Preset Settings could not be saved: " + (e.message || e);
+        if (!skipExtras) {
+          const sceneByNo = new Map(scenePlans.map(sp => [sp.scene, sp]));
+          const maxScene = scenePlans.length ? scenePlans[scenePlans.length - 1].scene : 0;
+          const holeScenes = [];
+          for (let no = 2; no <= maxScene; no++) {
+            await S.client.setScene(1);
+            const added = await S.client.addScene();
+            if (added.scene !== no) throw new Error(`could not create scene S${no} (the Box created S${added.scene})`);
+            const sp = sceneByNo.get(no);
+            if (sp) {
+              for (const ch of sp.changes) {
+                if (ch.enabled !== null) await S.client.setEnabled(ch.idx, ch.enabled);
+                await applyParamList(ch.idx, plan[ch.idx], ch.params);
+              }
+            } else {
+              holeScenes.push(no);
+            }
+            await S.client.savePreset(slot, true);
           }
-        } else if (hasDocSettings) {
-          settingsWarning = "Preset imported and saved, but this Box app version does not support Preset Settings; they were not applied.";
+          for (const hole of holeScenes.reverse()) {
+            await S.client.setScene(hole);
+            await S.client.deleteScene();
+          }
+          if (holeScenes.length) await S.client.savePreset(slot, true);
+          if (maxScene) await S.client.setScene(1);
+          if (settingsSupported) {
+            const settingsBytes = clearSettings ? [] : importedSettingsBytes;
+            try { await setPresetSettingsWithRetry(slot, settingsBytes); }
+            catch (e) {
+              /* The chain is already replaced and saved: report the partial
+               * result instead of claiming the whole import failed. */
+              settingsWarning = "Preset imported and saved, but its Preset Settings could not be saved: " + (e.message || e);
+            }
+          } else if (hasDocSettings) {
+            settingsWarning = "Preset imported and saved, but this Box app version does not support Preset Settings; they were not applied.";
+          }
         }
         await refreshAll();
-        if (settingsWarning) setStatus(settingsWarning, true);
+        if (missingEffects.length) setStatus("Preset imported with missing effects.", true);
+        else if (settingsWarning) setStatus(settingsWarning, true);
         else setStatus("Preset imported and saved.");
       });
+      if (abortedAllMissing) {
+        setStatus("Import cancelled: no effects could be found.", true);
+        alert("Preset was not imported: these effects could not be found:\n\n- " +
+          missingEffects.join("\n- "));
+      } else if (imported && missingEffects.length) {
+        alert("Preset imported, but these effects could not be found and were skipped:\n\n- " +
+          missingEffects.join("\n- ") +
+          "\n\nScenes and preset settings were skipped.");
+      }
     } catch (e) {
       alert("Could not import preset: " + (e.message || e));
       await refreshAll().catch(() => undefined);
@@ -3065,8 +3135,15 @@ if (typeof document !== "undefined") {
 
   function addHtml() {
     if (!S.packs.length || !S.chain) return "";
-    const opts = S.packs.map((p, i) =>
-      `<option value="${i}" ${p.state === 0 ? "" : "disabled"}>${esc(p.label)}${p.state === 3 ? " (in chain)" : p.state === 0 ? "" : " (unavailable)"}</option>`).join("");
+    const firstAddable = S.packs.findIndex(p => p.state === 0);
+    const opts = S.packs.map((p, i) => {
+      const old = p.state === 4;
+      const disabled = p.state === 0 || old ? "" : "disabled";
+      const tag = old ? " (OLD)" : p.state === 3 ? " (in chain)"
+        : p.state === 0 ? "" : " (unavailable)";
+      const selected = i === firstAddable ? " selected" : "";
+      return `<option value="${i}" ${disabled}${selected}>${esc(p.label)}${tag}</option>`;
+    }).join("");
     return `<h2>Add an effect</h2><div class="row">
       <label>Effect <select id="addPack">${opts}</select></label>
       <button data-act="addfx" ${S.chain.fx.length >= 9 ? "disabled" : ""}>Add effect</button></div>

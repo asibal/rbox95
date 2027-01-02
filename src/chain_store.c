@@ -959,8 +959,8 @@ static bool section_close(uint8_t *buf, uint32_t *pos, uint32_t hdr_pos)
 }
 
 /* FX section payload v1: u8 count, u8 reserved, then count effect blocks
- * (the compact block layout used before: u16 rec_len, fields, pack identity
- * + crc for packs only, u16 q[param_count]). */
+ * (the compact block layout used before: u16 rec_len, fields, pack ID for
+ * packs only, u16 q[param_count]). */
 static bool serialize_fx_section(const cs_slot_t *in, uint8_t *buf, uint32_t cap,
                                  uint32_t *pos, uint32_t count)
 {
@@ -999,14 +999,12 @@ static bool serialize_fx_section(const cs_slot_t *in, uint8_t *buf, uint32_t cap
             while (id_len < CG_PACK_ID_BYTES && r->pack_id[id_len] != '\0') {
                 ++id_len;
             }
-            if (*pos + 1U + id_len + 4U > cap) {
+            if (*pos + 1U + id_len > cap) {
                 return false;
             }
             buf[(*pos)++] = (uint8_t)id_len;
             memcpy(buf + *pos, r->pack_id, id_len);
             *pos += id_len;
-            put32(buf, *pos, r->pack_crc32);
-            *pos += 4U;
         }
         if (*pos + pc * 2U > cap) {
             return false;
@@ -1228,14 +1226,12 @@ static bool parse_fx_section(const uint8_t *buf, uint32_t len, cs_slot_t *out)
                 return false;
             }
             id_len = buf[o++];
-            if (id_len > CG_PACK_ID_BYTES || o + id_len + 4U > rest) {
+            if (id_len > CG_PACK_ID_BYTES || o + id_len > rest) {
                 return false;
             }
             memcpy(r->pack_id, buf + o, id_len);
             r->pack_id[id_len] = '\0';
             o += id_len;
-            r->pack_crc32 = get32(buf, o);
-            o += 4U;
         } else if (r->kind == FX_KIND_FACTORY) {
             if (r->engine < RESONA_ENGINE_GATE || r->engine > RESONA_ENGINE_CAB) {
                 return false;
