@@ -71,7 +71,7 @@ If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled
 
 ## Complete Manual
 Read the complete manual:
-[https://github.com/asibal/rbox95/blob/main/manual.md](https://github.com/asibal/rbox95/blob/main/manual.md)
+[https://github.com/asibal/rbox95/blob/HEAD/manual.md](https://github.com/asibal/rbox95/blob/HEAD/manual.md)
 
 ## Developer
 RBOX95 is developed by [The Tonio Method](https://www.thetoniomethod.com/) [(YouTube)](https://www.youtube.com/@thetoniomethod)
