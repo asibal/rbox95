@@ -71,7 +71,7 @@ You can play single effects using its own UI by going to Settings > Solo effect.
 ## CPU/DSP/memory limit
 If you hit the CPU/DSP limit, the effect that uses the most CPU will be disabled from the chain. To re-enable it, free up CPU resources by removing some effects from the chain then go to Settings > Reload Effects. You can monitor the current CPU/memory usage in the CPU/MEM row near the bottom of Settings.
 
-## Migration
+## Preset migration to v1.0.x
 Version 1.0.* requires a clean install. It will erase your existing presets. Please follow these steps to migrate your presets on the new version:
 - Export each preset via the Web Editor: go to Web Editor > Presets > More > Export Preset
 - This will export a single file for each preset. Double check the exported file by opening the file on a text editor. The exported file is a human readable text file. It will show the preset effects and each parameter setting. In case importing fails, you can just manually re-create them on the new version.
@@ -79,7 +79,6 @@ Version 1.0.* requires a clean install. It will erase your existing presets. Ple
 - Install the latest version of RBOX95
 - Install the other RPK effects you use, then restart the device (no need to install the bundled micro effects separately)
 - Import each of your presets, then restart the device
-- If import fails, try to go to Settings > Migrate Presets (if this option is available)
 
 ## Developer
 RBOX95 is developed by [The Tonio Method](https://www.thetoniomethod.com/) [(YouTube)](https://www.youtube.com/@thetoniomethod)
