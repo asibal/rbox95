@@ -30,7 +30,8 @@ the preset and saved with **SAVE**.
 key/value settings stored with the preset. The editor lists them with **Edit** and **Delete**
 buttons and an **Add Preset Setting** button; the name is chosen from a predefined dropdown
 (currently **Scene Fade Speed**, stored as `SCENE_FADE_SPEED`) and the value is entered next to it, with
-key-specific help and validation in the page. The **SCENE_FADE_SPEED** key takes a whole number from 0 to 3000 (milliseconds):
+key-specific help and validation in the page. The **Scene Fade Speed** value is pre-filled with
+1500 when its key is selected. The **SCENE_FADE_SPEED** key takes a whole number from 0 to 3000 (milliseconds):
 when scenes are switched on a preset that has it, the changed parameter values fade smoothly
 over that time instead of jumping; absent or 0 keeps the normal instant switch. The same key
 cannot be used twice on one preset. Settings are saved immediately on the box from the editor
@@ -93,7 +94,7 @@ backup/restore.
   a phone use Chrome on Android over HTTPS). Changes are
   live as you move them; use a slot's **Save** to store them. The **Rename** button next to the
   preset dropdown renames the selected preset on the Box (web only, up to 5 characters), and
-  **Save As** asks for a preset number and stores the playing chain in that slot. The **...**
+  **Save As** asks for a preset number and stores the playing chain in that slot. The **More..**
   button after **Save As** reveals **Export Preset** and **Import Preset**: Export downloads the
   current preset as readable JSON (base chain plus changed effect blocks for each scene), and
   Import recreates the chain and scenes step by step and saves the current preset automatically
@@ -196,6 +197,14 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.167
+
+- Web editor: toggle and choice parameter controls are now dropdowns with the parameter name
+  inside each option (for example **ENABLE: ON** / **ENABLE: OFF**), with no separate label.
+  The NAM, Resona and Cab model dropdowns also lost their **Model** label, with **MODEL: AUTO**
+  shown in the first option. The Presets **...** button is now labelled **More..**. Add Preset
+  Setting now pre-fills **Scene Fade Speed** with 1500.
 
 ### 0.2.166
 

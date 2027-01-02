@@ -49,6 +49,7 @@
   .fx-tools { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: 1rem 0 .5rem; font-size: .92rem; }
   .fx-tools .fx-remove { margin-left: auto; }
   .fx-model, .fx-type { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: .3rem 0 0; font-size: .92rem; }
+  .fx-model select { width: 100%; }
   .param { display: grid; grid-template-columns: 9rem 1fr 10.5rem; gap: .4rem; align-items: center; margin: .15rem 0; }
   .param .val { white-space: nowrap; }
   .param .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -57,6 +58,8 @@
   .param input[type="range"] { width: 100%; }
   /* Parameter bars: swipe left/right to change, label left, value right. */
   .param.ctl { display: block; margin: .35rem 0; }
+  .param.pick { display: block; margin: .35rem 0; }
+  .param.pick select { width: 100%; }
   .swipeCtl { position: relative; height: var(--ctl-height, 64px); border-radius: 8px;
     --ctl-btn-w: 44px;
     background: var(--ctl-color, #333); color: #fff;
@@ -325,6 +328,7 @@ const PRESET_SETTING_KEYS = {
   SCENE_FADE_SPEED: {
     id: 1,
     label: "Scene Fade Speed",
+    defaultValue: "1500",
     description: "Scene Fade Speed: when scene is changed, this fades the changed scene parameters. Enter value in ms (0-3000).",
     validate: v => /^\d+$/.test(v) && Number(v) >= 0 && Number(v) <= 3000
       ? null : "Scene Fade Speed must be a whole number from 0 to 3000.",
@@ -337,6 +341,10 @@ for (const [k, def] of Object.entries(PRESET_SETTING_KEYS)) PRESET_SETTING_KEY_B
 function presetSettingDisplayLabel(key) {
   const def = PRESET_SETTING_KEYS[key];
   return def && def.label ? def.label : key;
+}
+function presetSettingDefaultValue(key) {
+  const def = PRESET_SETTING_KEYS[key];
+  return def && def.defaultValue != null ? String(def.defaultValue) : "";
 }
 function normalizePresetSettingKey(raw) {
   return String(raw == null ? "" : raw).toUpperCase()
@@ -2018,6 +2026,7 @@ if (typeof document !== "undefined") {
     const read = document.getElementById(`pv-${idx}-${pidx}`);
     const num = document.getElementById(`pn-${idx}-${pidx}`);
     const ctl = document.getElementById(`pc-${idx}-${pidx}`);
+    const pick = document.getElementById(`pt-${idx}-${pidx}`) || document.getElementById(`ps-${idx}-${pidx}`);
     if (!row) return;
     const key = idx + ":" + pidx;
     if (dir !== undefined) {
@@ -2050,6 +2059,10 @@ if (typeof document !== "undefined") {
     }
     if (range && document.activeElement !== range) range.value = toPos(row, row.value);
     if (num && document.activeElement !== num) num.value = fmtVal(row, row.value);
+    if (pick && document.activeElement !== pick) {
+      if (row.flags & FLAG.TOGGLE) pick.value = String(row.value >= (row.min + row.max) / 2 ? row.max : row.min);
+      else pick.value = String(row.value);
+    }
   }
 
   /* ---- swipe bars: a horizontal drag moves one parameter ----
@@ -2311,19 +2324,20 @@ if (typeof document !== "undefined") {
     }
     if (p.flags & FLAG.TOGGLE) {
       const on = p.value >= (p.min + p.max) / 2;
-      return `<div class="param"><span class="name">${name}</span>
-        <label><input type="checkbox" data-act="toggle" data-fx="${idx}" data-p="${pidx}" ${on ? "checked" : ""}> On</label>
-        <span class="val" id="pv-${idx}-${pidx}">${on ? "On" : "Off"}</span></div>`;
+      return `<div class="param pick">
+        <select id="pt-${idx}-${pidx}" data-act="toggle" data-fx="${idx}" data-p="${pidx}" aria-label="${name}">
+          <option value="${p.min}" ${on ? "" : "selected"}>${name}: OFF</option>
+          <option value="${p.max}" ${on ? "selected" : ""}>${name}: ON</option>
+        </select></div>`;
     }
     if (p.flags & FLAG.CHOICE) {
       const step = p.step > 0 ? p.step : 1;
       let opts = "", i = 0;
       for (let v = p.min; v <= p.max + 1e-6 && i < 64; v += step, i++) {
-        opts += `<option value="${v}" ${Math.abs(v - p.value) < 1e-6 ? "selected" : ""}>${i + 1}</option>`;
+        opts += `<option value="${v}" ${Math.abs(v - p.value) < 1e-6 ? "selected" : ""}>${name}: ${i + 1}</option>`;
       }
-      return `<div class="param"><span class="name">${name}</span>
-        <select data-act="choice" data-fx="${idx}" data-p="${pidx}" aria-label="${name}">${opts}</select>
-        <span class="val"></span></div>`;
+      return `<div class="param pick">
+        <select id="ps-${idx}-${pidx}" data-act="choice" data-fx="${idx}" data-p="${pidx}" aria-label="${name}">${opts}</select></div>`;
     }
     const unit = p.unit ? " " + esc(p.unit) : "";
     const shown = esc(fmtVal(p, p.value)) + unit;
@@ -2356,10 +2370,10 @@ if (typeof document !== "undefined") {
      * on its own line below the reorder/remove tools row. */
     let modelHtml = "";
     if (bank >= 0) {
-      const opts = [`<option value="-1" ${x.modelPos < 0 ? "selected" : ""}>AUTO</option>`]
+      const opts = [`<option value="-1" ${x.modelPos < 0 ? "selected" : ""}>MODEL: AUTO</option>`]
         .concat(models.map((m, i) =>
           `<option value="${i}" ${x.modelPos === i ? "selected" : ""}>${esc(m.name || `Slot ${i + 1}`)}</option>`)).join("");
-      modelHtml = `<label>Model <select data-act="model" data-fx="${idx}">${opts}</select></label>`;
+      modelHtml = `<select data-act="model" data-fx="${idx}" aria-label="Model">${opts}</select>`;
     }
     /* GATE gets its Type field on its own line below the tools row too. */
     let typeHtml = "";
@@ -2398,7 +2412,7 @@ if (typeof document !== "undefined") {
   let presetIoVisible = false;
   let presetSettingsAddOpen = false;
   let presetSettingsNewKey = "SCENE_FADE_SPEED";
-  let presetSettingsNewValue = "";
+  let presetSettingsNewValue = presetSettingDefaultValue(presetSettingsNewKey);
   function presetsHtml() {
     if (!S.presets) return "";
     const dirty = S.presets.dirty;
@@ -2415,7 +2429,7 @@ if (typeof document !== "undefined") {
       <div class="row">
         <button data-act="renamepreset" ${activeInfo && activeInfo.used ? "" : "disabled"}>Rename</button>
         <button data-act="saveaspreset">Save As</button>
-        <button data-act="presetio" aria-expanded="${presetIoVisible}">...</button>
+        <button data-act="presetio" aria-expanded="${presetIoVisible}">More..</button>
       </div>
       ${presetIoVisible ? `<div class="row">
         <button data-act="exportpreset">Export Preset</button>
@@ -3241,9 +3255,12 @@ if (typeof document !== "undefined") {
     const row = () => S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
     if (act === "pskey") {
       presetSettingsNewKey = el.value;
+      presetSettingsNewValue = presetSettingDefaultValue(el.value);
       const info = PRESET_SETTING_KEYS[el.value];
       const infoEl = document.getElementById("presetSettingKeyInfo");
       if (infoEl) infoEl.textContent = info ? info.description : "";
+      const valEl = document.getElementById("presetSettingValue");
+      if (valEl) valEl.value = presetSettingsNewValue;
       return;
     }
     if (act === "number") {
@@ -3255,12 +3272,13 @@ if (typeof document !== "undefined") {
       queueParam(fx, pidx);
     } else if (act === "toggle") {
       const r = row(); if (!r) return;
-      r.value = el.checked ? r.max : r.min;
+      r.value = Number(el.value);
       paintParam(fx, pidx);
       queueParam(fx, pidx);
     } else if (act === "choice") {
       const r = row(); if (!r) return;
       r.value = Number(el.value);
+      paintParam(fx, pidx);
       queueParam(fx, pidx);
     } else if (act === "bypass") {
       act2(() => S.client.setBypass(el.checked));
@@ -3413,7 +3431,7 @@ if (typeof document !== "undefined") {
       const avail = Object.keys(PRESET_SETTING_KEYS).filter(k => !used.has(k));
       presetSettingsAddOpen = true;
       presetSettingsNewKey = avail[0] || "";
-      presetSettingsNewValue = "";
+      presetSettingsNewValue = presetSettingDefaultValue(presetSettingsNewKey);
       render();
     } else if (act === "addpscancel") {
       presetSettingsAddOpen = false;
