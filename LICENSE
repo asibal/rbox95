@@ -17,6 +17,14 @@ PARTICULAR PURPOSE. See the GNU General Public License for more details.
 You should have received a copy of the GNU General Public License along with
 this program. If not, see <https://www.gnu.org/licenses/>.
 
+Third-party fonts
+-----------------
+The web editor (editor/) bundles Google Sans Code
+(editor/fonts/GoogleSansCode-Variable.ttf), Copyright 2025 The Google Sans
+Code Project Authors (github.com/googlefonts/googlesans-code), licensed under
+the SIL Open Font License, Version 1.1. The font's full license text is
+included at editor/fonts/OFL.txt.
+
 The full text of the GNU General Public License version 3 follows.
 
 -------------------------------------------------------------------------------

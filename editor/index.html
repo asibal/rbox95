@@ -10,9 +10,16 @@
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
+  @font-face {
+    font-family: "Google Sans Code";
+    src: url("fonts/GoogleSansCode-Variable.ttf") format("truetype");
+    font-weight: 300 800;
+    font-style: normal;
+    font-display: swap;
+  }
   :root { color-scheme: dark; }
   html { overflow-x: hidden; }
-  body { font-family: system-ui, sans-serif; margin: 1rem auto; max-width: 880px; padding: 0 1rem 3rem; line-height: 1.35; overflow-x: hidden;
+  body { font-family: "Google Sans Code", system-ui, sans-serif; margin: 1rem auto; max-width: 880px; padding: 0 1rem 3rem; line-height: 1.35; overflow-x: hidden;
     background: #121212; color: #e8e8e8; }
   @keyframes loadingEmojiFade { from { opacity: var(--loading-emoji-opacity, 0.3); } to { opacity: 1; } }
   #loadingEmojiOverlay { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
@@ -27,7 +34,7 @@
   #topbar { position: fixed; top: 0; left: 0; right: 0; max-width: 880px; margin: 0 auto; z-index: 30; display: flex; align-items: center; gap: .6rem;
     padding: .45rem .8rem; background: #1b1b1b; border-bottom: 1px solid #8886; }
   #topbar .spacer { flex: 1; }
-  #topSaveBtn { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre;
+  #topSaveBtn { font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre;
     padding: var(--ctl-top-save-pad, 8px); }
   #topSaveBtn.arming { background: var(--ctl-pop-bg, #3000e0); color: #fff; border-color: var(--ctl-pop-bg, #3000e0); }
   button { font: inherit; padding: .25rem .7rem; cursor: pointer; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
@@ -136,7 +143,7 @@
   .row label { display: inline-flex; gap: .35rem; align-items: center; }
   .hint { font-size: .88rem; opacity: .75; }
   #managerSection label { display: block; margin-top: 1em; }
-  #managerSection textarea { display: block; width: 34em; max-width: 90vw; font-family: monospace;
+  #managerSection textarea { display: block; width: 34em; max-width: 90vw; font-family: "Google Sans Code", monospace;
     background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
   #managerSection li { margin: .4em 0; }
   #managerSection li button { margin-left: .8em; }
@@ -4123,7 +4130,15 @@ if (typeof document !== "undefined") {
       }
       throw new Error(`Could not connect over Bluetooth LE (${e.message || e}). Make sure Bluetooth is enabled on the Box (Settings), pick its MIDI device (not its Audio device), and disconnect any other Bluetooth MIDI host first.`);
     }
-    await tryConnectTransport(transport, `Bluetooth LE · ${label}`);
+    /* Keep the Bluetooth loading state up through the handshake and the
+     * first full refresh, until the preset data is rendered. */
+    bleActionDepth++;
+    syncLoadingState();
+    try {
+      await tryConnectTransport(transport, `Bluetooth LE · ${label}`);
+    } finally {
+      if (--bleActionDepth === 0) syncLoadingState();
+    }
   }
 
   function startPolling() {

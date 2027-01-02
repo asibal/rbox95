@@ -85,7 +85,8 @@ backup/restore.
   it steps to the next preset — on press-down by default, because **ENC2 LONG** defaults to
   **NONE** in Settings (assign it an action there to go back to acting on release).
 - **Web editor**: (EXPERIMENTAL) the project includes `editor/index.html`, a single-page browser editor for
-  everything above. Plug the Box in over USB-C, open the page in Chrome or Edge (browsers only
+  everything above. The editor uses the bundled Google Sans Code font, cached with the installed app
+  for offline use. Plug the Box in over USB-C, open the page in Chrome or Edge (browsers only
   allow MIDI/Bluetooth on secure pages, so serve the folder with any static server such as
   `python3 -m http.server`, or open it over https), press **Connect**, and every effect's
   parameters, on/off, model and order, and the twelve preset slots are on one page. Choose
@@ -197,6 +198,16 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.5
+
+- Web editor: connecting over Bluetooth LE now keeps the Bluetooth loading state visible until
+  the preset data has loaded.
+
+### 1.0.4
+
+- Web editor: uses the self-hosted Google Sans Code font, cached with the installed PWA for
+  offline use.
 
 ### 1.0.3
 
