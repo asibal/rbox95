@@ -101,7 +101,7 @@ static const char *const g_action_names[ACTION_COUNT] = {
 static const uint8_t g_default_actions[GESTURE_COUNT] = {ACTION_PRESET_UP, ACTION_NONE};
 
 _Static_assert(SETTING_COUNT <= BOX_UI_MAX_ROWS, "settings rows must fit the renderer buffers");
-_Static_assert(CG_MAX_FX + 1U <= BOX_UI_MAX_EFFECTS, "the chain and ADD tile must fit the renderer");
+_Static_assert(CG_MAX_FX <= BOX_UI_MAX_EFFECTS, "the chain tiles must fit the renderer");
 _Static_assert(CG_MAX_PARAMS <= BOX_UI_MAX_ROWS, "parameter rows must fit the renderer");
 
 static const resona_platform *P;
@@ -187,7 +187,6 @@ static uint8_t g_custom_midi_count;
 static box_view_t g_view;
 static uint8_t g_selected_main_item;
 static uint8_t g_selected_effect;
-static uint8_t g_tile_first;
 static uint8_t g_selected_row;
 static box_editor_focus_t g_editor_focus;
 static uint8_t g_editor_page;
@@ -494,8 +493,9 @@ static uint8_t effect_row_count(uint8_t e)
 
 static uint8_t main_tile_count(void)
 {
-    /* Pedals and the ADD tile; the ADD tile is hidden outside S1 (§3.5). */
-    return (uint8_t)(g_fx_count + (g_scene_index == 1U ? 1U : 0U));
+    /* Pedals and the ADD tile; the ADD tile is hidden outside S1 (§3.5) and
+     * when the full chain already fills the 2x4 grid. */
+    return (uint8_t)(g_fx_count + ((g_scene_index == 1U && g_fx_count < CG_MAX_FX) ? 1U : 0U));
 }
 
 static bool effect_slot_selected(void)
@@ -4131,28 +4131,6 @@ static void adjust_master_volume(int delta)
     }
 }
 
-static void update_tile_window(void)
-{
-    uint8_t count = main_tile_count();
-
-    if (count <= BOX_UI_VISIBLE_EFFECTS) {
-        g_tile_first = 0U;
-        return;
-    }
-    if (g_selected_main_item >= MAIN_EFFECT0) {
-        uint8_t sel = (uint8_t)(g_selected_main_item - MAIN_EFFECT0);
-
-        if (sel < g_tile_first) {
-            g_tile_first = sel;
-        } else if (sel >= g_tile_first + BOX_UI_VISIBLE_EFFECTS) {
-            g_tile_first = (uint8_t)(sel - BOX_UI_VISIBLE_EFFECTS + 1U);
-        }
-    }
-    if (g_tile_first > count - BOX_UI_VISIBLE_EFFECTS) {
-        g_tile_first = (uint8_t)(count - BOX_UI_VISIBLE_EFFECTS);
-    }
-}
-
 /* Manual S scroll while the S box is clicked (browsing): steps the
  * *target* through present scenes only; click applies it (§3.2). */
 static void move_scene(int delta)
@@ -5213,7 +5191,6 @@ static void render_ui(void)
     int shown_slot;
 
     sync_platform();
-    update_tile_window();
     count = effect_count();
     memset(&state, 0, sizeof(state));
     memset(rows, 0, sizeof(rows));
@@ -5222,8 +5199,7 @@ static void render_ui(void)
     state.selected_main_item = g_selected_main_item;
     state.selected_effect = g_selected_effect;
     state.effect_count = count;
-    state.effect_first = g_tile_first;
-    state.effect_slot = g_view == BOX_VIEW_MAIN && g_scene_index == 1U;
+    state.effect_slot = g_view == BOX_VIEW_MAIN && g_scene_index == 1U && g_fx_count < CG_MAX_FX;
     state.reorder_mode = g_reorder_mode;
     state.preset_browse = g_preset_browse;
     state.preset_save = g_preset_browse || g_preset_conflict || g_preset_save_as;

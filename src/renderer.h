@@ -7,8 +7,8 @@
 #define BOX_UI_WIDTH       320U
 #define BOX_UI_HEIGHT      172U
 #define BOX_UI_ROLE_COUNT  5U  /* built-in pedal artworks */
-#define BOX_UI_MAX_EFFECTS 9U  /* the eight chain tiles plus the ADD tile */
-#define BOX_UI_VISIBLE_EFFECTS 5U
+#define BOX_UI_MAX_EFFECTS 8U  /* the two-row grid: eight tiles total, including ADD */
+#define BOX_UI_VISIBLE_EFFECTS 4U
 #define BOX_UI_MAX_ROWS    20U
 
 #define BOX_UI_GLOBAL_EQ_BANDS 5U
@@ -60,10 +60,9 @@ typedef struct {
     box_view_t view;
     uint8_t selected_main_item; /* preset, scene, volume, settings, SAVE, then effects */
     uint8_t selected_effect;
-    /* The chain: one tile per effect, BOX_UI_VISIBLE_EFFECTS at a time from
-     * effect_first. Five effects give the classic five-pedal layout. */
+    /* The chain: one tile per effect in a 2x4 grid (BOX_UI_VISIBLE_EFFECTS
+     * tiles per row); no horizontal scrolling. */
     uint8_t effect_count;
-    uint8_t effect_first; /* first tile shown; tiles = effect_count + effect_slot */
     bool effect_slot;     /* the ADD tile after the last pedal (item BOX_UI_MAIN_EFFECT0 + effect_count) */
     bool effect_enabled[BOX_UI_MAX_EFFECTS];
     bool effect_tripped[BOX_UI_MAX_EFFECTS]; /* bypassed by its time guard */

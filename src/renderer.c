@@ -210,12 +210,12 @@ static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
     char line[2][5];
     size_t n = 0U;
 
-    fill_rounded_rect(fb, x + 2, y + 1, 52, 62, 8,
+    fill_rounded_rect(fb, x + 2, y + 1, 68, 37, 6,
                       enabled ? pixel : dim_rgb565(pixel));
     if (parallel) {
         /* White markers above and below the name, symmetric in the tile. */
-        fill(fb, x + 8, y + 6, 42, 2, text_rgb);
-        fill(fb, x + 8, y + 56, 42, 2, text_rgb);
+        fill(fb, x + 10, y + 3, 52, 2, text_rgb);
+        fill(fb, x + 10, y + 34, 52, 2, text_rgb);
     }
     /* NAM-size text (scale 2, spacing 1): at most 4 characters per line,
      * two lines, everything beyond the first 8 characters is truncated. */
@@ -225,7 +225,7 @@ static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
     }
     shown[n] = '\0';
     if (n <= 4U) {
-        text(fb, x + 8, y + 19, shown, text_rgb, 2, 1);
+        text(fb, x + 8, y + 5, shown, text_rgb, 2, 1);
     } else {
         size_t first = (n + 1U) / 2U;
         size_t i;
@@ -234,8 +234,8 @@ static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
         line[0][first] = '\0';
         for (i = first; i < n; ++i) line[1][i - first] = shown[i];
         line[1][n - first] = '\0';
-        text(fb, x + 8, y + 19, line[0], text_rgb, 2, 1);
-        text(fb, x + 8, y + 34, line[1], text_rgb, 2, 1);
+        text(fb, x + 8, y + 5, line[0], text_rgb, 2, 1);
+        text(fb, x + 8, y + 20, line[1], text_rgb, 2, 1);
     }
 }
 
@@ -250,7 +250,7 @@ static void draw_effect_art(uint16_t *fb, uint8_t role, int x, int y,
                          factory_tile_color(role), enabled, parallel);
     }
     if (selected) {
-        fill(fb, x + 8, y + 68, 42, 2, UI_CYAN);
+        fill(fb, x + 16, y + 43, 42, 2, UI_CYAN);
     }
 }
 
@@ -671,18 +671,18 @@ static void draw_effect_slot(uint16_t *fb, int x, int y, bool selected)
     uint32_t glyph = selected ? UI_CYAN : UI_LABEL;
     int i;
 
-    for (i = 0; i < 52; i += 4) {
+    for (i = 0; i < 68; i += 4) {
         fill(fb, x + 3 + i, y + 2, 2, 1, edge);
-        fill(fb, x + 3 + i, y + 61, 2, 1, edge);
+        fill(fb, x + 3 + i, y + 36, 2, 1, edge);
     }
-    for (i = 0; i < 60; i += 4) {
+    for (i = 0; i < 35; i += 4) {
         fill(fb, x + 3, y + 2 + i, 1, 2, edge);
-        fill(fb, x + 54, y + 2 + i, 1, 2, edge);
+        fill(fb, x + 70, y + 2 + i, 1, 2, edge);
     }
-    draw_plus_glyph(fb, x + 29, y + 27, 12, glyph);
-    text_center(fb, x + 29, y + 50, "ADD", selected ? UI_CYAN : UI_MUTED, 1, 1);
+    draw_plus_glyph(fb, x + 36, y + 13, 7, glyph);
+    text_center(fb, x + 36, y + 25, "ADD", selected ? UI_CYAN : UI_MUTED, 1, 1);
     if (selected) {
-        fill(fb, x + 8, y + 68, 42, 2, UI_CYAN);
+        fill(fb, x + 15, y + 43, 42, 2, UI_CYAN);
     }
 }
 
@@ -691,22 +691,7 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
     uint8_t count = state->effect_count > BOX_UI_MAX_EFFECTS ?
                     BOX_UI_MAX_EFFECTS : state->effect_count;
     uint8_t tiles = (uint8_t)(count + (state->effect_slot && count < BOX_UI_MAX_EFFECTS ? 1U : 0U));
-    uint8_t first = state->effect_first;
-    uint8_t shown;
-    int first_x;
     uint8_t i;
-
-    if (tiles <= BOX_UI_VISIBLE_EFFECTS) {
-        first = 0U;
-    } else if (first > tiles - BOX_UI_VISIBLE_EFFECTS) {
-        first = (uint8_t)(tiles - BOX_UI_VISIBLE_EFFECTS);
-    }
-    shown = (uint8_t)(tiles - first);
-    if (shown > BOX_UI_VISIBLE_EFFECTS) {
-        shown = BOX_UI_VISIBLE_EFFECTS;
-    }
-    /* Five tiles sit at x = 5 (the original layout); fewer are centred at the same pitch. */
-    first_x = shown ? ((int)BOX_UI_WIDTH - ((int)(shown - 1U) * 63 + 56)) / 2 - 1 : 0;
 
     box_ui_render_meter_header(fb, state->input_level, state->output_level);
     dotted_rule_color(fb, 13,
@@ -716,37 +701,51 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
     if (count == 0U) {
         text_center(fb, 160, 47, "EMPTY CHAIN", UI_MUTED, 1, 1);
     }
-    for (i = 0U; i < shown; ++i) {
-        uint8_t e = (uint8_t)(first + i);
-        int x = first_x + (int)i * 63;
-        bool selected = state->selected_main_item == (uint8_t)(BOX_UI_MAIN_EFFECT0 + e);
+    /* Two rows of up to four tiles, row-major, each row centred. */
+    for (i = 0U; i < tiles; ++i) {
+        uint8_t row = (uint8_t)(i / 4U);
+        uint8_t col = (uint8_t)(i % 4U);
+        uint8_t row_first = (uint8_t)(row * 4U);
+        uint8_t row_tiles = (uint8_t)(tiles - row_first);
+        int row_x;
+        int x;
+        int y = 55 + (int)row * 50;
+        bool selected = state->selected_main_item == (uint8_t)(BOX_UI_MAIN_EFFECT0 + i);
         bool enabled;
         uint8_t art;
         const char *pack = NULL;
 
-        if (e >= count) {
-            draw_effect_slot(fb, x + 1, 55, selected);
+        if (row_tiles > 4U) {
+            row_tiles = 4U;
+        }
+        row_x = ((int)BOX_UI_WIDTH - ((int)(row_tiles - 1U) * 78 + 72)) / 2 - 1;
+        x = row_x + (int)col * 78;
+        if (i >= count) {
+            draw_effect_slot(fb, x + 1, y, selected);
             continue;
         }
-        enabled = state->effect_enabled[e] && !state->effects_bypass;
-        art = state->effect_art[e];
-        if (art >= BOX_UI_ROLE_COUNT || state->effect_pack_name[e]) {
-            pack = state->effect_pack_name[e] && state->effect_pack_name[e][0] ?
-                   state->effect_pack_name[e] : "RPK";
+        enabled = state->effect_enabled[i] && !state->effects_bypass;
+        art = state->effect_art[i];
+        if (art >= BOX_UI_ROLE_COUNT || state->effect_pack_name[i]) {
+            pack = state->effect_pack_name[i] && state->effect_pack_name[i][0] ?
+                   state->effect_pack_name[i] : "RPK";
             art = 0U;
         }
-        draw_effect_art(fb, art, x, 55, selected, enabled, pack,
-                        state->effect_parallel[e]);
-        if (state->effect_tripped[e]) {
+        draw_effect_art(fb, art, x, y, selected, enabled, pack,
+                        state->effect_parallel[i]);
+        if (state->effect_tripped[i]) {
             /* Bypassed by its time guard: a red mark in the corner. */
-            fill(fb, x + 47, 56, 6, 6, UI_RED);
+            fill(fb, x + 63, y + 1, 6, 6, UI_RED);
         }
         if (selected && state->reorder_mode) {
-            fill(fb, x + 8, 123, 42, 2, UI_YELLOW);
+            fill(fb, x + 16, y + 43, 42, 2, UI_YELLOW);
         }
     }
     if (state->reorder_mode) {
-        text_center(fb, 160, 137, "TURN MOVE  PUSH DONE  HOLD REMOVE", UI_YELLOW, 1, 1);
+        text_center(fb, 160, 156, "TURN MOVE  PUSH DONE  HOLD REMOVE", UI_YELLOW, 1, 1);
+    } else {
+        /* Scale 2 (14 px), 10 px from the right and 5 px from the bottom. */
+        text(fb, 234, 153, "CPU:99%", 0xFFFFFFU, 2, 1);
     }
     box_ui_render_main_overlay(fb,state);
 }

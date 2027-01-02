@@ -236,6 +236,42 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.91
+
+- Main screen: **CPU:99%** is a single pure-white text element.
+
+### 1.0.90
+
+- Main screen: **CPU:99%** sits 5 pixels from the bottom edge.
+
+### 1.0.89
+
+- Main screen: **CPU:99%** sits 10 pixels from the right edge.
+
+### 1.0.88
+
+- Main screen: **CPU:99%** sits 5 pixels from the right edge with **99** in pure white.
+
+### 1.0.87
+
+- Main screen: the **CPU:99%** readout uses the smaller scale 2 size.
+
+### 1.0.86
+
+- Main screen: the **CPU:99%** text is larger, filling the space below the second tile row.
+
+### 1.0.85
+
+- Main screen: effect tiles now form a 2x4 grid (eight tiles max including **+ ADD**)
+  instead of scrolling horizontally; the **+ ADD** tile is hidden when eight effects fill
+  the grid, and reordering works across both rows.
+
+### 1.0.84
+
+- Main screen: effect tiles are 60% as tall, four fit across the screen (up from five), and
+  tile text is top-aligned inside the shorter tiles.
+- Main screen: static **CPU:99%** readout added at the bottom right.
+
 ### 1.0.83
 
 - Main screen: the effect and **+ ADD** tiles moved up so the row sits 10 pixels below
