@@ -236,6 +236,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.75
+
+- The duplicate-RPK error message now reads **ERR: DUPLICATE RPK** instead of
+  **PACK AMBIGUOUS**.
+
 ### 1.0.74
 
 - Duplicate/OLD handling is now only applied to App-owned bundled Micro effects

@@ -354,7 +354,7 @@ static const char *error_label(int rc, bool move)
     case RESONA_ERR_PACK_ID: return "PACK NOT FOUND";
     case RESONA_ERR_PACK_VERSION: return "PACK VERSION";
     case RESONA_ERR_PACK_CRC: return "PACK CHANGED";
-    case RESONA_ERR_PACK_AMBIGUOUS: return "PACK AMBIGUOUS";
+    case RESONA_ERR_PACK_AMBIGUOUS: return "ERR: DUPLICATE RPK";
     case RESONA_ERR_PACK_FORMAT: return "INVALID PACK";
     case RESONA_ERR_PACK_TARGET: return "PACK TARGET";
     case RESONA_ERR_NO_MEMORY: return "NO MEMORY";
