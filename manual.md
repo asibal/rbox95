@@ -235,6 +235,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.73
+
+- Micro Room version bumped to 0.3.4 (no functional change).
+
 ### 1.0.72
 
 - Bundled Micro effects: when a newer bundled version is installed alongside an older
