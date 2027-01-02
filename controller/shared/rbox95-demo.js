@@ -371,7 +371,7 @@ export class DemoBox {
         case CMD.RENAME_PRESET: {
           const slot = r.i32(), name = r.str();
           if (slot < 0 || slot > 3 || !this.presets[slot].used ||
-              !/^[\x20-\x7e]{1,5}$/.test(name)) {
+              !/^[\x20-\x7e]{1,8}$/.test(name)) {
             return this.reply(cmd, seq, ST.ARG, null);
           }
           this.presets[slot].name = name;

@@ -490,9 +490,10 @@ static void draw_param_overlay(uint16_t *fb, const char *title,
     text_right(fb, 302, 118, value ? value : "", UI_YELLOW, 3, 2);
 }
 
-/* Header row (y=32, h=27): preset | S box | volume | settings | SAVE.
+/* Header row (y=18, h=27): preset | S box | volume | settings.
  * The preset box keeps its full number + name; the S box is the next
- * selectable item and follows the preset box's highlight/browsing colours. */
+ * selectable item and follows the preset box's highlight/browsing colours.
+ * SAVE is not in the header: it sits at the bottom left, last in cursor order. */
 #define HEADER_Y          18
 #define HEADER_H          27
 #define HEADER_PRESET_X   0
@@ -582,8 +583,8 @@ static void render_main_controls(uint16_t *fb,
         char line[24];
         const char *name = preset_name; /* may be blank: shown as-is */
         const int scale = 3;
-        const int text_x = (int)HEADER_PRESET_X + 10;
-        const int max_w = (int)HEADER_PRESET_X + (int)HEADER_PRESET_W - text_x - 4;
+        const int text_x = (int)HEADER_PRESET_X + 5;
+        const int max_w = (int)HEADER_PRESET_X + (int)HEADER_PRESET_W - text_x - 2;
         int max_chars = (max_w + 1) / (5 * scale + 1);
         int text_y;
 
@@ -765,7 +766,7 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
 
         format_preset_index(index, state->preset_index, state->preset_valid);
         if (save_selected) {
-            fill(fb, 4, 151, 50, 18, UI_CYAN_DIM);
+            fill(fb, 1, 151, 56, 18, UI_CYAN_DIM);
         }
         text_center(fb, 29, 153,
                     state->preset_save_as ? index :

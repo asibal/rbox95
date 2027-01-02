@@ -416,7 +416,7 @@ $('content').addEventListener('click', e => {
   }
 });
 
-// A preset name is 1-5 printable ASCII (the rename input cap); stored slots
+// A preset name is 1-8 printable ASCII (the rename input cap); stored slots
 // may still hold older longer names, which load as before.
 function renameActivePreset() {
   if (!state.presets) return;
@@ -428,12 +428,12 @@ function renameActivePreset() {
     return;
   }
   const current = presetDisplayName(slot, info) || `PRESET ${slot + 1}`;
-  const entered = prompt(`New name for preset ${slot + 1} (up to 5 characters):`, current);
+  const entered = prompt(`New name for preset ${slot + 1} (up to 8 characters):`, current);
   if (entered === null) return;
   const name = entered.trim();
   if (name === current) return;
-  if (!/^[\x20-\x7e]{1,5}$/.test(name)) {
-    alert('Preset names must be 1-5 printable ASCII characters. Rename cancelled.');
+  if (!/^[\x20-\x7e]{1,8}$/.test(name)) {
+    alert('Preset names must be 1-8 printable ASCII characters. Rename cancelled.');
     return;
   }
   state.renamePreset(slot, name);

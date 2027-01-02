@@ -237,6 +237,12 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.109
+
+- Preset rename limit (8 characters) now synced to the mobile controller and shared demo fake;
+  the Box header fits an 8-character name on slots 10–12 too, and the **SAVE?** label fits
+  its highlight box.
+
 ### 1.0.108
 
 - Main screen: the **SAVE** button no longer shows the left cursor line when selected.

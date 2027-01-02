@@ -2574,7 +2574,7 @@ static void begin_preset_browse(void)
     preset_blink_stop();
 }
 
-/* Save As (long-press on the SAVE header tile): the SAVE tile shows the target
+/* Save As (long-press on the SAVE button): the SAVE button shows the target
  * slot number instead of "SAVE"; Encoder 1 turn changes it, click saves there. */
 static void begin_save_as(void)
 {
