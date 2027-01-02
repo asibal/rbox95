@@ -79,14 +79,15 @@ backup/restore.
   On the ADD EFFECT page:
   - **EFFECT** — click to open the list of the five factory engines (one already in the chain
     shows **IN CHAIN** and cannot be added again) and the installed RPK effects, and pick one.
-    When two installed versions of the same effect are present (same pack ID), the newest
-    version is shown normally and older versions are shown as **EFFECT NAME (OLD)**; trying to
-    add an old version shows the flash message **OLD VERSION** and adds nothing. For the
-    bundled Micro effects, an older duplicate is removed automatically on startup or catalog
-    refresh once the current bundled version is installed, leaving one clean entry. Presets use
-    the newest installed version when it can be identified (App-owned/bundled effects are
-    matched by their current version; for third-party duplicates sharing an ID the Box firmware
-    must resolve the newest copy);
+    For the bundled Micro effects, an older duplicate is removed automatically on startup or
+    catalog refresh once the current bundled version is installed, leaving one clean entry.
+    If a bundled duplicate cannot be removed yet (for example while still in the live chain),
+    it is shown as **EFFECT NAME (OLD)**, cannot be added, and shows **OLD VERSION** if tried.
+    Third-party duplicate effects are left as ordinary entries (the Box firmware cannot
+    disambiguate same-ID third-party copies without version/CRC metadata). Presets use the
+    newest installed version when it can be identified (App-owned/bundled effects are matched
+    by their current version; for third-party duplicates sharing an ID the Box firmware must
+    resolve the newest copy);
   - **ADD EFFECT** — append the effect at the end of the chain (move it afterwards with the
     long-press gesture if you want it elsewhere).
 - **Save**: click **SAVE** in the header or double-click the left encoder. A small yellow dot next to the preset number means the chain
@@ -224,16 +225,22 @@ plays the guitar dry around the whole chain.
   installed RPK effects.
 - The ADD EFFECT picker lists the factory engines first, then every installed RPK effect on
   current firmware. On older firmware some packs may show as `ID ?` and cannot be added until
-  the firmware is updated. Older versions of an effect (same pack ID as a newer installed
-  version) show as **EFFECT NAME (OLD)** and cannot be added to the chain (they can still be
-  auditioned with Settings > SOLO EFFECT); the newest version shows normally and is preferred
-  when loading presets. Older installed copies of the bundled Micro effects are deleted
-  automatically on startup or catalog refresh when a newer bundled version is present.
-  For third-party duplicates sharing an ID, whether the newest version can be selected depends
-  on the Box firmware; removing the old copy is safest.
+  the firmware is updated. Older installed copies of the bundled Micro effects are deleted
+  automatically on startup or catalog refresh when a newer bundled version is present; if an
+  old bundled copy remains temporarily (for example because it is in the live chain), it shows
+  as **EFFECT NAME (OLD)**, cannot be added, and can still be auditioned with Settings > SOLO
+  EFFECT. Third-party duplicate effects are not marked old and are left as ordinary entries;
+  whether a same-ID third-party duplicate can be added or loaded depends on the Box firmware
+  (removing the old copy is the safest workaround).
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.74
+
+- Duplicate/OLD handling is now only applied to App-owned bundled Micro effects
+  (which auto-clean old copies); non-bundled same-ID duplicates stay ordinary
+  entries with no OLD label or old-version blocking.
 
 ### 1.0.73
 

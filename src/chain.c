@@ -2767,14 +2767,15 @@ static bool same_pack_effect(const pack_item_t *a, const pack_item_t *b)
     if (!a || !b || a->is_factory || b->is_factory) {
         return false;
     }
-    /* Only readable, addable entries participate in version grouping. Group
-     * by the real reverse-DNS ID only: display names can collide between
-     * genuinely different effects, and transitive name/ID merging could map
-     * one effect onto another. */
+    /* Only readable, addable entries participate in version grouping, and
+     * only App-owned bundled IDs are grouped: third-party same-ID duplicates
+     * cannot be disambiguated through the platform API, so they stay ordinary
+     * entries (no OLD state or old-version blocking). */
     if (a->state != PACK_OK || b->state != PACK_OK) {
         return false;
     }
-    return a->id[0] && b->id[0] && same_name(a->id, b->id);
+    return a->id[0] && b->id[0] && same_name(a->id, b->id) &&
+           known_pack_for_id(a->id) != NULL;
 }
 
 static uint8_t pack_group_find(uint8_t *parent, uint8_t x)
@@ -2786,12 +2787,12 @@ static uint8_t pack_group_find(uint8_t *parent, uint8_t x)
     return x;
 }
 
-/* Group installed packs that are versions of the same effect (same real
- * pack ID; only PACK_OK entries). The entry listed last is treated as newest
- * (installed later); older members are marked PACK_OLD and get the newest
- * entry's index. Latest bundled identities from build/flow_algorithms.h are
- * attached to the newest member so effect_create can pin it when duplicate
- * IDs are installed. */
+/* Group installed bundled packs that are versions of the same effect (same
+ * real pack ID; only PACK_OK entries; known App-owned IDs only). The entry
+ * listed last is treated as newest (installed later); older members are
+ * marked PACK_OLD and get the newest entry's index. Latest bundled identities
+ * from build/flow_algorithms.h are attached to the newest member so
+ * effect_create can pin it and auto-cleanup can remove superseded copies. */
 static void catalog_classify_duplicates(uint8_t first_pack)
 {
     uint8_t parent[PACK_MAX];
