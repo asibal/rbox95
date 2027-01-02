@@ -365,6 +365,30 @@ function parsePresetSettingsText(text) {
 function serializePresetSettingsEntries(entries) {
   return entries.map(e => `${e.key}: ${e.value}`).join("\n");
 }
+/* Preset JSON export uses a key/value object; import also accepts the older
+ * settings string document for already-exported files. */
+function presetSettingsToObject(text) {
+  const out = {};
+  for (const e of parsePresetSettingsText(text)) out[e.key] = e.value;
+  return out;
+}
+function presetSettingsFromObject(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    throw new Error("settings must be a key/value object");
+  }
+  const entries = [];
+  for (const [key, value] of Object.entries(obj)) {
+    if (typeof value !== "string") {
+      throw new Error(`setting "${key}" must be a string value`);
+    }
+    entries.push({ key, value });
+  }
+  const text = serializePresetSettingsEntries(entries);
+  if (!presetSettingsTextValid(text)) {
+    throw new Error("settings contains an invalid key or value");
+  }
+  return text;
+}
 
 function encU32(v) {
   v = v >>> 0;
@@ -1504,6 +1528,7 @@ class FakeBox {
 /* Exported for the node protocol test (see DEVELOPING.md); unused in browsers. */
 if (typeof window === "undefined") {
   globalThis.__RBOX95_EDITOR_TEST__ = { Client, FakeBox, Reader, Writer, CMD, ST, FLAG, SET,
+    presetSettingsToObject, presetSettingsFromObject,
     BleMidiTransport, BleMidiDecoder, bleSysExPackets,
     BLE_MIDI_SERVICE_UUID, BLE_MIDI_CHARACTERISTIC_UUID, BLE_MIDI_CHUNK_BYTES };
   globalThis.__BOX3_EDITOR_TEST__ = globalThis.__RBOX95_EDITOR_TEST__; /* pre-rename alias */
@@ -2600,7 +2625,7 @@ if (typeof document !== "undefined") {
           scenes,
         };
         if (S.presetSettings && S.presetSettings.supported && S.presetSettings.text) {
-          doc.settings = S.presetSettings.text;
+          doc.settings = presetSettingsToObject(S.presetSettings.text);
         }
         const namePart = String(presetName || "PRESET").trim()
           .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "PRESET";
@@ -2718,18 +2743,25 @@ if (typeof document !== "undefined") {
     }
     let importedSettings = null;
     if (doc.settings !== undefined) {
-      if (typeof doc.settings !== "string" || !presetSettingsTextValid(doc.settings)) {
+      let settingsText = null;
+      try {
+        settingsText = presetSettingsFromObject(doc.settings);
+      } catch (e) {
+        alert("Could not import preset: " + (e.message || "invalid Preset Settings."));
+        return;
+      }
+      if (!presetSettingsTextValid(settingsText)) {
         alert("Could not import preset: the settings field is not valid Preset Settings.");
         return;
       }
-      for (const entry of parsePresetSettingsText(doc.settings)) {
+      for (const entry of parsePresetSettingsText(settingsText)) {
         const def = PRESET_SETTING_KEYS[entry.key];
         if (def && def.validate) {
           const err = def.validate(entry.value);
           if (err) { alert("Could not import preset: " + err); return; }
         }
       }
-      importedSettings = doc.settings;
+      importedSettings = settingsText;
     }
     try {
       await runBleAction(async () => {

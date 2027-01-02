@@ -114,9 +114,12 @@ bytes; with the maximum 192 bytes of text the section is 202 bytes.
   rename preserves them; clear/empty slot clears them.
 - Editing settings saves immediately through `SET_PRESET_SETTINGS` and does
   **not** mark the live preset dirty or trigger a preset SAVE.
-- Preset JSON export includes `settings` when non-empty; import replaces the
-  slot's settings only when the field is present (older exports without it
-  leave existing settings unchanged).
+- Preset JSON export includes `settings` when non-empty as a key/value object
+  (`{"FADE_SPEED": "250", "OTHER": "value"}`) derived from the stored text;
+  import replaces the slot's settings only when the field is present (older
+  exports without it leave existing settings unchanged). Import expects the
+  JSON key/value object form; object keys/values are validated with the same
+  generic/key-specific rules.
 - Full box backup/restore includes the raw `PST1` section via app-store pages.
 
 ## 4. Recognized keys

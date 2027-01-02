@@ -197,6 +197,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.162
+
+- Web editor Export Preset now writes Preset Settings as a key/value object (for example
+  `"settings": {"FADE_SPEED": "250"}`); Import Preset expects that key/value object format.
+
 ### 0.2.161
 
 - Web editor Preset Settings: each setting displays its friendly name (for example **Scene Fade
