@@ -237,6 +237,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.135
+
+- Version bump (no functional changes).
+
 ### 1.0.134
 
 - Support for the **AC Sim** (`org.vard.ac-sim`), **Gramophone** (`org.example.gramophone`)
