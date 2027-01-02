@@ -21,5 +21,6 @@ half-dB steps.
 
 ## Changes
 
+- 0.3.0: Custom screen removed; the host/RBOX95 generic parameter page is used. DSP unchanged.
 - 0.2.0: Version aligned with the other bundled Micro effects; no DSP change.
 - 0.1.0: First version.

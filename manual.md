@@ -197,6 +197,12 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.166
+
+- The bundled Micro effects no longer carry their own screens — RBOX95's editor
+  rows are used everywhere (solo mode shows the "no screen" page for them). The
+  effects themselves are unchanged and much smaller; saved presets are unaffected.
+
 ### 0.2.165
 
 - Micro Room (a lightweight Schroeder reverb running at half rate — darker and

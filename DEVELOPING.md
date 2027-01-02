@@ -150,7 +150,12 @@ Gotchas (all verified empirically):
   Presets saved under the old IDs were migrated on the one device that ran them
   (load via a temporary alias in 0.2.118, then re-save); the alias code was removed in
   0.2.119 — preset records now reference the owned IDs directly.
-- Bundled pack versions are 0.2.0 (0.2.120 app): percent params are `STEPPED 1.0`
+- Bundled packs carry no custom UI (`ui_draw`/`on_event` null, `get_param` fed by a
+  plain values mirror): the six template packs dropped `ui.cpp`/`ui.h` in 0.3.0
+  (0.2.166 app) — device code fell ~10 KB → ~1–3 KB per pack — and Delay/Room were
+  already UI-less at 0.2.0. Inside RBOX95 the pack screen is only ever used by
+  reboot-solo (`program_effect_screen_*`); UI-less packs show the app's
+  "EFFECT HAS NO SCREEN" page there. Versions: percent params are `STEPPED 1.0`
   across the set, the Chorus/Flanger/Tremolo RATEs are `LOG` (DECAY already was), and
   Micro Delay's TIME default is 150 ms. The ext tables live in `params.h` (in
   `main.cpp` for Delay) — Flow-generated files, so rebaseline the six template packs

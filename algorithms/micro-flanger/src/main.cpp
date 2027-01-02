@@ -1,7 +1,6 @@
 // main.cpp: the glue between the module interface and your code. You rarely change it.
 //
 //   dsp.cpp    the algorithm: dsp_init, dsp_param, dsp_process
-//   ui.cpp     the screen and the encoders
 //   params.h   the parameters
 #include <resona/math.h>
 #include <resona/module.h>
@@ -9,14 +8,13 @@
 #include <resona/ui.h>
 
 #include "dsp.h"
-#include "ui.h"
 
 namespace {
 
 struct State {
     Dsp dsp;
     resona_parameter_inbox changes;
-    Screen screen;
+    float values[P_COUNT];
 };
 
 void init(void *s, const resona_host *)
@@ -24,8 +22,8 @@ void init(void *s, const resona_host *)
     State *st = static_cast<State *>(s);
     st->changes = {};
     dsp_init(st->dsp);
-    screen_init(st->screen, "SDK FLANGER");
     for (uint32_t i = 0; i < P_COUNT; ++i) {
+        st->values[i] = kParams[i].def;
         dsp_param(st->dsp, i, kParams[i].def);
     }
 }
@@ -40,7 +38,7 @@ void set_param(void *s, uint32_t index, float value)
     State *st = static_cast<State *>(s);
     if (index < P_COUNT) {
         resona_parameter_publish(&st->changes, index, value);
-        screen_set(st->screen, index, value);
+        st->values[index] = value;
     }
 }
 
@@ -54,35 +52,20 @@ void process(void *s, const float *const *inputs, float *const *outputs, uint32_
     for (uint32_t i=0; i<P_COUNT; ++i)
         if (pending & (1u<<i)) dsp_param(st->dsp, i, values[i]);
     dsp_process(st->dsp, in, out, frames);
-    screen_tick(st->screen);
-}
-
-void ui_draw(void *s, const resona_ui *ui)
-{
-    screen_draw(static_cast<const State *>(s)->screen, ui);
-}
-
-void on_event(void *s, const resona_event *e)
-{
-    State *st = static_cast<State *>(s);
-    const int changed = screen_event(st->screen, *e);
-    if (changed >= 0 && changed < (int)P_COUNT) {
-        resona_parameter_publish(&st->changes, (uint32_t)changed, screen_value(st->screen, (uint32_t)changed));
-    }
 }
 
 float get_param(const void *s, uint32_t index)
 {
     const State *st = static_cast<const State *>(s);
-    return index < (uint32_t)P_COUNT ? screen_value(st->screen, index) : 0.0f;
+    return index < (uint32_t)P_COUNT ? st->values[index] : 0.0f;
 }
 
 const resona_module kModule = {
     RESONA_MODULE_ABI, sizeof(resona_module),
-    "org.tonio.rbox95.fx.flanger", "Micro Flanger", "0.2.0",
+    "org.tonio.rbox95.fx.flanger", "Micro Flanger", "0.3.0",
     RESONA_LAYOUT_MONO, RESONA_RATE_48000,
     sizeof(State), P_COUNT, kParams, kExt,
-    init, reset, set_param, process, ui_draw, on_event, get_param,
+    init, reset, set_param, process, nullptr, nullptr, get_param,
 };
 
 }  // namespace
