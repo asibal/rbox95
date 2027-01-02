@@ -1,8 +1,8 @@
 # RBOX95
 
-RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. Supports RPK, factory effects, bundled effects: NAM, cab, compressor, EQ, modulations, delay, reverb. Main features: gapless scenes, parallel effects, web editor, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
+RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. Supports RPK, factory effects, bundled effects: NAM, cab, compressor, EQ, modulations, delay, reverb. Main features: gapless scenes, web editor, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
 
-**IMPORTANT:** This new version requires a clean install. It will erase your existing presets. If you have an old version installed on your device, please read the migration section before installation.
+**IMPORTANT:** This new version requires a clean install. It will erase your existing presets. Please export your presets **before installation** and then re-import them on the new version. Check the preset migration section below.
 
 ## Main Features
 - [RBOX95 Web Editor](https://asibal.github.io/rbox95/editor/)
@@ -10,12 +10,12 @@ RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. 
 - Includes factory effects (NAM, IR/Cab, Resona, Compressor, Gate)
 - 7 additional bundled effects: Delay, Reverb, Chorus, Flanger, Tremolo, EQ, Gain
 - Supports RPK community effects from Livtra Creator Lab
-- Parallel effects: can run Resona Capture + NAM A2 Lite Native in parallel
-- 12 presets + 5 scenes per preset
+- 12 presets / 5 scenes per preset
 - Gapless scene switching
 - Effect trails and scene fade transition
 - Midi support (USB/Bluetooth)
 - Wet+dry channel on USB interface
+- Parallel effects (experimental): can run 2 effects in parallel
 - System latency: ~5 ms
 
 ## Controls
@@ -80,9 +80,9 @@ Version 1.0.* requires a clean install. It will erase your existing presets. Ple
 - Install the other RPK effects you use, then restart the device (no need to install the bundled micro effects separately)
 - Import each of your presets, then restart the device
 
-## Developer
-RBOX95 is developed by [The Tonio Method](https://www.thetoniomethod.com/) [(YouTube)](https://www.youtube.com/@thetoniomethod)
-
 ## Complete Manual
 Read the complete manual:
 [https://github.com/asibal/rbox95/blob/main/manual.md](https://github.com/asibal/rbox95/blob/main/manual.md)
+
+## Developer
+RBOX95 is developed by [The Tonio Method](https://www.thetoniomethod.com/) [(YouTube)](https://www.youtube.com/@thetoniomethod)
