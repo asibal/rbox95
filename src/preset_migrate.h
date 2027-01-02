@@ -10,6 +10,7 @@
  * Removal checklist:
  *   - delete src/preset_migrate.c and src/preset_migrate.h
  *   - remove the "preset migration" hooks in src/chain.c
+ *   - change kApp heap_bytes back to 0U in src/chain.c
  *   - remove "src/preset_migrate.c" from resona.project.json
  *   - update PRESET-FORMAT.md and manual.md
  */

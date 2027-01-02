@@ -236,6 +236,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.77
+
+- Migration cleanup: track the active-preset reload result accurately at boot and document
+  reverting the temporary heap budget when removing the migration module.
+
 ### 1.0.76
 
 - On boot, old-format (`RCS1` v2) presets are automatically migrated and saved to the current

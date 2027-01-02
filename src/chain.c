@@ -7193,8 +7193,7 @@ static void app_event(void *state, const resona_app_event *ev)
                 if (!g_boot_preset_loaded && g_preset_slot >= 0 &&
                     g_preset_slot < cs_slot_count() &&
                     g_slot_used[g_preset_slot]) {
-                    (void)load_slot(g_preset_slot);
-                    g_boot_preset_loaded = true;
+                    g_boot_preset_loaded = load_slot(g_preset_slot);
                 }
                 show_toast("Presets migrated");
             }
