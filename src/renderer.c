@@ -694,9 +694,6 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
                       state->global_eq_enabled ? UI_CYAN : UI_GRID);
     render_main_controls(fb, state);
 
-    if (count == 0U) {
-        text_center(fb, 160, 47, "EMPTY CHAIN", UI_MUTED, 1, 1);
-    }
     /* Fixed 2x4 grid, row-major, always left-aligned; unused slots are
      * non-selectable empty placeholders shaped like the ADD tile. */
     for (i = 0U; i < 8U; ++i) {

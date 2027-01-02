@@ -237,6 +237,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.133
+
+- Main screen: removed the **EMPTY CHAIN** message when the chain is empty.
+
 ### 1.0.132
 
 - Web editor (Editor 1.0.42): cache bumped for the updated help text; updated stale ADD-tile
