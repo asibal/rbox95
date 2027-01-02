@@ -389,10 +389,10 @@ void box_ui_render_meters(uint16_t *framebuffer,
 
     /* These are the only changing pixels on the performance page. Keeping
      * both meters in one shallow top-row strip prevents a full-frame flush. */
-    fill(framebuffer, 38, 8, 110, 11, UI_BG);
-    fill(framebuffer, 198, 8, 110, 11, UI_BG);
-    meter(framebuffer, 38, 11, input_level);
-    meter(framebuffer, 198, 11, output_level);
+    fill(framebuffer, 38, 0, 110, 11, UI_BG);
+    fill(framebuffer, 198, 0, 110, 11, UI_BG);
+    meter(framebuffer, 38, 0, input_level);
+    meter(framebuffer, 198, 0, output_level);
 }
 
 void box_ui_render_meter_header(uint16_t *fb,
@@ -400,8 +400,8 @@ void box_ui_render_meter_header(uint16_t *fb,
                                     uint8_t output_level)
 {
     if (!fb) return;
-    text_center(fb, 22, 12, "IN", UI_INK, 1, 1);
-    text_center(fb, 182, 12, "OUT", UI_INK, 1, 1);
+    text_center(fb, 22, 1, "IN", UI_INK, 1, 1);
+    text_center(fb, 182, 1, "OUT", UI_INK, 1, 1);
     box_ui_render_meters(fb, input_level, output_level);
 }
 
@@ -492,7 +492,7 @@ static void draw_param_overlay(uint16_t *fb, const char *title,
 /* Header row (y=32, h=27): preset | S box | volume | settings | SAVE.
  * The preset box keeps its full number + name; the S box is the next
  * selectable item and follows the preset box's highlight/browsing colours. */
-#define HEADER_Y          32
+#define HEADER_Y          18
 #define HEADER_H          27
 #define HEADER_PRESET_X   8
 #define HEADER_PRESET_W   110
@@ -621,12 +621,12 @@ static void render_main_controls(uint16_t *fb,
     text_center(fb, HEADER_VOLUME_X + HEADER_VOLUME_W / 2,
                 (int)HEADER_Y + ((int)HEADER_H - 7 * 3) / 2, volume,
                 volume_color, 3, 1);
-    draw_settings_icon(fb, HEADER_SETTINGS_X + (HEADER_SETTINGS_W - 18) / 2, 36);
-    text_center(fb, 281, 39,
+    draw_settings_icon(fb, HEADER_SETTINGS_X + (HEADER_SETTINGS_W - 18) / 2, 22);
+    text_center(fb, 281, 25,
                 state->preset_save_as ? index :
                 (state->preset_conflict ? "SAVE?" : "SAVE"),
                 save_color, 2, 1);
-    dotted_rule_color(fb, 60,
+    dotted_rule_color(fb, 46,
                       state->global_eq_enabled ? UI_CYAN : UI_GRID);
 }
 
@@ -637,7 +637,7 @@ void box_ui_render_main_controls(
     if (!framebuffer || !state) {
         return;
     }
-    fill(framebuffer, 0, 28, BOX_UI_WIDTH, 33, UI_BG);
+    fill(framebuffer, 0, 14, BOX_UI_WIDTH, 33, UI_BG);
     render_main_controls(framebuffer, state);
 }
 
@@ -709,12 +709,12 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
     first_x = shown ? ((int)BOX_UI_WIDTH - ((int)(shown - 1U) * 63 + 56)) / 2 - 1 : 0;
 
     box_ui_render_meter_header(fb, state->input_level, state->output_level);
-    dotted_rule_color(fb, 27,
+    dotted_rule_color(fb, 13,
                       state->global_eq_enabled ? UI_CYAN : UI_GRID);
     render_main_controls(fb, state);
 
     if (count == 0U) {
-        text_center(fb, 160, 68, "EMPTY CHAIN", UI_MUTED, 1, 1);
+        text_center(fb, 160, 47, "EMPTY CHAIN", UI_MUTED, 1, 1);
     }
     for (i = 0U; i < shown; ++i) {
         uint8_t e = (uint8_t)(first + i);
@@ -725,7 +725,7 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
         const char *pack = NULL;
 
         if (e >= count) {
-            draw_effect_slot(fb, x + 1, 80, selected);
+            draw_effect_slot(fb, x + 1, 55, selected);
             continue;
         }
         enabled = state->effect_enabled[e] && !state->effects_bypass;
@@ -735,29 +735,18 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
                    state->effect_pack_name[e] : "RPK";
             art = 0U;
         }
-        draw_effect_art(fb, art, x, 80, selected, enabled, pack,
+        draw_effect_art(fb, art, x, 55, selected, enabled, pack,
                         state->effect_parallel[e]);
         if (state->effect_tripped[e]) {
             /* Bypassed by its time guard: a red mark in the corner. */
-            fill(fb, x + 47, 81, 6, 6, UI_RED);
+            fill(fb, x + 47, 56, 6, 6, UI_RED);
         }
         if (selected && state->reorder_mode) {
-            fill(fb, x + 8, 148, 42, 2, UI_YELLOW);
+            fill(fb, x + 8, 123, 42, 2, UI_YELLOW);
         }
     }
     if (state->reorder_mode) {
-        text_center(fb, 160, 162, "TURN MOVE  PUSH DONE  HOLD REMOVE", UI_YELLOW, 1, 1);
-    } else if (tiles > BOX_UI_VISIBLE_EFFECTS) {
-        /* One dot per tile; the visible ones are lit, the selected one is cyan. */
-        int x = (int)BOX_UI_WIDTH / 2 - ((int)tiles * 10 - 4) / 2;
-
-        for (i = 0U; i < tiles; ++i) {
-            bool visible = i >= first && i < first + shown;
-            uint32_t color = state->selected_main_item == (uint8_t)(BOX_UI_MAIN_EFFECT0 + i) ? UI_CYAN :
-                             (visible ? UI_LABEL : UI_GRID);
-
-            fill(fb, x + (int)i * 10, 158, 6, 4, color);
-        }
+        text_center(fb, 160, 137, "TURN MOVE  PUSH DONE  HOLD REMOVE", UI_YELLOW, 1, 1);
     }
     box_ui_render_main_overlay(fb,state);
 }

@@ -7348,7 +7348,7 @@ static void app_frame(void *state, uint32_t ms)
             g_meter_in = in;
             g_meter_out = out;
             g_meter_valid = true;
-            P->screen_present(38, 8, 270, 11);
+            P->screen_present(38, 0, 270, 11);
         }
     }
 }

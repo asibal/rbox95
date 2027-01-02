@@ -236,6 +236,36 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.83
+
+- Main screen: the effect and **+ ADD** tiles moved up so the row sits 10 pixels below
+  the header row.
+
+### 1.0.82
+
+- Main screen: the preset/S/volume/settings/SAVE header row sits 10 pixels below the
+  input/output meters.
+
+### 1.0.81
+
+- Main screen: the preset/S/volume/settings/SAVE header row moved up so it sits 5 pixels
+  below the input/output meters, with its divider lines moved along.
+
+### 1.0.80
+
+- Main screen: the **IN**/**OUT** input and output meters moved up to the top edge of the
+  screen.
+
+### 1.0.79
+
+- Main screen: the effect and **+ ADD** tiles moved up 5 pixels, leaving more space at the
+  bottom of the screen.
+
+### 1.0.78
+
+- Main screen: removed the row of tile indicator dots shown under the pedals when the
+  chain has more tiles than fit on screen.
+
 ### 1.0.77
 
 - Migration cleanup: track the active-preset reload result accurately at boot and document
