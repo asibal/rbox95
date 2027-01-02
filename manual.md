@@ -198,7 +198,7 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
-### 0.2.167
+### 1.0.0
 
 - Web editor: toggle and choice parameter controls are now dropdowns with the parameter name
   inside each option (for example **ENABLE: ON** / **ENABLE: OFF**), with no separate label.
