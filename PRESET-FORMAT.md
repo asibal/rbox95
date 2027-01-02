@@ -224,7 +224,9 @@ reminder disappear and old `RCS1` slots remain blank and untouched. The
 migration implementation is isolated in `src/preset_migrate.c` /
 `src/preset_migrate.h` (own duplicated old-v2 parser; small hooks marked
 `TEMPORARY` in `src/chain.c`); deleting those files and hooks removes the
-feature without leaving compatibility code in the core store.
+feature without leaving compatibility code in the core store. Removal steps
+and the original old-store backup (`docs/app-store-backup-old-0.2.156.bin`)
+are documented in `docs/removing-preset-migration.md`.
 
 ## Human-readable representation
 
