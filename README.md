@@ -1,6 +1,6 @@
 # RBOX95
 
-RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. Supports RPK, factory effects, bundled effects: NAM, cab, compressor, EQ, modulations, delay, reverb. Main features: gapless scenes, web editor, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
+RBOX95 is a Livtra Resona Box App that adds a multi effects chain with 8 slots. Supports RPK, factory effects, bundled effects: NAM, cab, compressor, EQ, modulations, delay, reverb. Main features: gapless scenes, parallel effects, web editor, midi support, USB wet+dry recording. Based on the original factory chain SDK code.
 
 **IMPORTANT:** This new version requires a clean install. It will erase your existing presets. If you have an old version installed on your device, please read the migration section before installation.
 
