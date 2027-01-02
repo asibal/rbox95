@@ -237,6 +237,36 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.123
+
+- Main screen: reverted the inside white/3 px underline to the previous cyan line indicator
+  below the selected tile.
+
+### 1.0.122
+
+- Main screen: the inner selection underline is 3 px thick, left-aligned with the tile text
+  inset (same for the **+** ADD button).
+
+### 1.0.121
+
+- Main screen: the selected effect tile inner underline is 2 px thick and 80% of the tile
+  width; the selected **+** (ADD) button shows the same inner white underline.
+
+### 1.0.120
+
+- Main screen: the selected effect tile shows a white underline inside the tile below the
+  text (90% of the tile width, centred) instead of the cyan line outside the tile.
+
+### 1.0.119
+
+- Main screen: empty placeholder slots are **#333333**; the **+** (ADD) button is **#555555**
+  with no border.
+
+### 1.0.118
+
+- Main screen: empty placeholder slots are solid **#555555** without a border; the **+**
+  (ADD) button has a **#BBBBBB** background.
+
 ### 1.0.117
 
 - The no-changes save toast now reads **SAVED. UNCHANGED**.

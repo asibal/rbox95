@@ -658,25 +658,13 @@ static void draw_plus_glyph(uint16_t *fb, int cx, int cy, int arm, uint32_t colo
 static void draw_effect_slot(uint16_t *fb, int x, int y, int w,
                              bool selected, bool with_plus)
 {
-    uint32_t edge = selected ? UI_CYAN : UI_GRID;
-    uint32_t glyph = selected ? UI_CYAN : UI_LABEL;
-    int i;
-
-    for (i = 0; i < w - 2; i += 4) {
-        int seg = (w - 2 - i < 2) ? (w - 2 - i) : 2;
-
-        fill(fb, x + 1 + i, y + 2, seg, 1, edge);
-        fill(fb, x + 1 + i, y + 36, seg, 1, edge);
+    if (!with_plus) {
+        /* Non-selectable empty grid placeholder: solid grey, no border. */
+        fill_rounded_rect(fb, x, y + 1, w, 37, 6, rgb565(0x333333U));
+        return;
     }
-    for (i = 0; i < 34; i += 4) {
-        int seg = (34 - i < 2) ? (34 - i) : 2;
-
-        fill(fb, x + 1, y + 2 + i, 1, seg, edge);
-        fill(fb, x + w - 2, y + 2 + i, 1, seg, edge);
-    }
-    if (with_plus) {
-        draw_plus_glyph(fb, x + w / 2, y + 19, 7, glyph);
-    }
+    fill_rounded_rect(fb, x, y + 1, w, 37, 6, rgb565(0x555555U));
+    draw_plus_glyph(fb, x + w / 2, y + 19, 7, selected ? UI_CYAN : UI_INK);
     if (selected) {
         fill(fb, x + (w - 42) / 2, y + 43, 42, 2, UI_CYAN);
     }
