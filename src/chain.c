@@ -2787,8 +2787,8 @@ static uint8_t pack_group_find(uint8_t *parent, uint8_t x)
 }
 
 /* Group installed packs that are versions of the same effect (same real
- * pack ID; only PACK_OK entries). The entry with the highest pool order is
- * treated as newest; older members are marked PACK_OLD and get the newest
+ * pack ID; only PACK_OK entries). The entry listed last is treated as newest
+ * (installed later); older members are marked PACK_OLD and get the newest
  * entry's index. Latest bundled identities from build/flow_algorithms.h are
  * attached to the newest member so effect_create can pin it when duplicate
  * IDs are installed. */
@@ -3175,7 +3175,7 @@ static void scan_entries(void)
         }
         it = &g_packs[g_pack_count++];
         memset(it, 0, sizeof(*it));
-        it->order = (uint32_t)RESONA_ENTRY_INDEX(en.id);
+        it->order = (uint32_t)i;
         it->newest = -1;
         memcpy(it->raw, en.name, sizeof(it->raw) - 1U);
         it->raw[sizeof(it->raw) - 1U] = '\0';
@@ -3225,6 +3225,99 @@ static void scan_entries(void)
      * keep its selection inside the new list or rendering reads past it. */
     if (g_picker_selected >= g_pack_count) {
         g_picker_selected = g_pack_count ? (uint8_t)(g_pack_count - 1U) : 0U;
+    }
+}
+
+static bool pack_entry_in_use(uint32_t entry)
+{
+    uint32_t pool = RESONA_ENTRY_INDEX(entry);
+
+    for (uint8_t i = 0U; i < g_fx_count; ++i) {
+        if (g_fx[i].kind == FX_KIND_PACK && g_fx[i].pack_entry != 0U &&
+            g_fx[i].pack_entry == pool) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Remove superseded installed copies of App-owned bundled effects. Only IDs
+ * from the generated known-pack table are touched. The exact current entry is
+ * identified first by creating that version/CRC (so order/pool id never
+ * chooses what to keep), then every other valid entry with the same ID is
+ * deleted. A group is left alone if the current version cannot be created or
+ * if an old entry is still used by the live chain. */
+static void remove_old_bundled_packs(void)
+{
+    char line[96];
+    bool changed = false;
+
+    if (!P || !P->entry_delete) {
+        return;
+    }
+    for (size_t k = 0U; g_known_packs[k].id != NULL; ++k) {
+        const known_pack_t *kpr = &g_known_packs[k];
+        uint8_t members[PACK_MAX];
+        uint8_t count = 0U;
+        fx_t probe;
+        uint32_t keep;
+        bool keep_found = false;
+        int rc;
+
+        for (uint8_t i = ENGINES; i < g_pack_count; ++i) {
+            const pack_item_t *it = &g_packs[i];
+
+            if (it->is_factory || !it->id[0] || !same_name(it->id, kpr->id) ||
+                (it->state != PACK_OK && it->state != PACK_OLD)) {
+                continue;
+            }
+            if (count < PACK_MAX) {
+                members[count++] = i;
+            }
+        }
+        if (count < 2U) {
+            continue;
+        }
+        rc = cg_create_pack_version(&probe, kpr->id, kpr->version, kpr->crc);
+        if (rc != RESONA_OK || probe.handle == 0U || probe.pack_entry == 0U) {
+            if (probe.handle != 0U) {
+                (void)cg_destroy_item(&probe);
+            }
+            continue;
+        }
+        keep = probe.pack_entry;
+        (void)cg_destroy_item(&probe);
+        for (uint8_t i = 0U; i < count; ++i) {
+            if (RESONA_ENTRY_INDEX(g_packs[members[i]].entry) == keep) {
+                keep_found = true;
+                break;
+            }
+        }
+        if (!keep_found) {
+            continue;
+        }
+        for (uint8_t i = 0U; i < count; ++i) {
+            pack_item_t *old = &g_packs[members[i]];
+
+            if (RESONA_ENTRY_INDEX(old->entry) == keep ||
+                pack_entry_in_use(old->entry)) {
+                continue;
+            }
+            rc = P->entry_delete(old->entry);
+            if (rc == RESONA_OK) {
+                changed = true;
+                snprintf(line, sizeof(line), "rbox95: removed old bundled %s entry %u",
+                         old->label, (unsigned)RESONA_ENTRY_INDEX(old->entry));
+                P->log(line);
+            } else {
+                snprintf(line, sizeof(line), "rbox95: could not remove old bundled %s entry %u (%d)",
+                         old->label, (unsigned)RESONA_ENTRY_INDEX(old->entry), rc);
+                P->log(line);
+            }
+        }
+    }
+    if (changed) {
+        scan_entries();
     }
 }
 
@@ -5550,6 +5643,7 @@ static int app_init(void *state, const resona_platform *platform)
         P->log(line);
         return rc;
     }
+    remove_old_bundled_packs();
     cs_slot_t *slot = &g_slot_scratch;
     {
         bool loaded = false;
@@ -7158,6 +7252,7 @@ static void app_event(void *state, const resona_app_event *ev)
     case RESONA_APP_EV_CHANGED:
         if (ev->u.changed.what == RESONA_CHANGED_MODELS) {
             scan_entries();
+            remove_old_bundled_packs();
             restore_missing_packs();
             g_model_edit = -1;
             g_dirty = true;

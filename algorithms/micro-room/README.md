@@ -26,6 +26,7 @@ Based on Manfred Schroeder's classic comb-and-allpass reverb design (1962), with
 ## Changes
 
 - 0.3.2: Version bump for bundle update testing; no functional change.
+- 0.3.3: Version bump for bundled old-version cleanup testing; no functional change.
 - 0.3.1: Internal block defaults match the shipped defaults; parameter change values are clamped to the declared range.
 - 0.3.0: Defaults retuned (Mix 18 %, Decay 1.5 s, Damping 80 %, Diffusion 35 %, Pre-Delay 3 ms).
 - 0.2.0: Percent controls now move in 1 % steps; now ships bundled with RBOX95.

@@ -81,7 +81,9 @@ backup/restore.
     shows **IN CHAIN** and cannot be added again) and the installed RPK effects, and pick one.
     When two installed versions of the same effect are present (same pack ID), the newest
     version is shown normally and older versions are shown as **EFFECT NAME (OLD)**; trying to
-    add an old version shows the flash message **OLD VERSION** and adds nothing. Presets use
+    add an old version shows the flash message **OLD VERSION** and adds nothing. For the
+    bundled Micro effects, an older duplicate is removed automatically on startup or catalog
+    refresh once the current bundled version is installed, leaving one clean entry. Presets use
     the newest installed version when it can be identified (App-owned/bundled effects are
     matched by their current version; for third-party duplicates sharing an ID the Box firmware
     must resolve the newest copy);
@@ -225,11 +227,21 @@ plays the guitar dry around the whole chain.
   the firmware is updated. Older versions of an effect (same pack ID as a newer installed
   version) show as **EFFECT NAME (OLD)** and cannot be added to the chain (they can still be
   auditioned with Settings > SOLO EFFECT); the newest version shows normally and is preferred
-  when loading presets. For third-party duplicates sharing an ID, whether the newest version
-  can be selected depends on the Box firmware; removing the old copy is safest.
+  when loading presets. Older installed copies of the bundled Micro effects are deleted
+  automatically on startup or catalog refresh when a newer bundled version is present.
+  For third-party duplicates sharing an ID, whether the newest version can be selected depends
+  on the Box firmware; removing the old copy is safest.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.72
+
+- Bundled Micro effects: when a newer bundled version is installed alongside an older
+  copy, the old installed entry is now identified by the current bundled version/CRC and
+  deleted automatically at startup or catalog refresh, leaving the newest version uniquely
+  selectable. Duplicate ordering now follows the entry-list scan order instead of the pool
+  ID. Micro Room version bumped to 0.3.3 for testing; no functional change.
 
 ### 1.0.71
 
