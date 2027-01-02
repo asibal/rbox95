@@ -135,7 +135,11 @@ backup/restore.
   only, up to 20), which map MIDI CCs to effect parameters; see the MIDI paragraph above.
   **Touch Control Settings** is the last section of the Device Manager, including the
   loading emoji character, font size, fade speed, starting opacity, and a button to preview
-  the loading emoji.
+  the loading emoji. It also has color pickers for **Accent color** (swipe value popups, active
+  FX header highlight and the Connect button), **Top bar background color**, **Page
+  background color** and **Top bar controls background color** (the Preset dropdown, Scene
+  dropdown and Save button together), listing every color from the Computer Hope HTML color
+  table. FX block sections use the page background color.
   Add `?demo=1` to the page address to preview it against a simulated Box, no hardware needed.
   For effects the box cannot yet identify, the separate page in `web/` (`web/index.html`,
   also hostable via GitHub Pages — see `web/README.md`) reads an effect's ID from its
@@ -224,6 +228,172 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.67
+
+- Web editor (Editor 1.0.36): the status toast background uses the Accent color setting, and
+  the **Delete Scene** button is renamed to **Delete Current Scene**.
+
+### 1.0.66
+
+- Web editor (Editor 1.0.35): the disconnected Connect button has padding `0.6rem 1.2rem`, and
+  the controls row below the header has `margin-top: 0.5rem`.
+
+### 1.0.65
+
+- Web editor (Editor 1.0.34): connection controls share one row below the header — while
+  disconnected, Install app is left and Connection type is right; while connected, Device
+  Manager and Install app are both left (Connection type is hidden).
+
+### 1.0.64
+
+- Web editor (Editor 1.0.33): below the header, Connection type is on its own right-aligned
+  row (hidden once connected), with Device Manager and Install app on a second left-aligned
+  row.
+
+### 1.0.63
+
+- Web editor (Editor 1.0.32): Connect/Disconnect is now the only button inline with the
+  RBOX95 Editor header, aligned right; Connection type, Device Manager and Install app
+  appear below the header in that order.
+
+### 1.0.62
+
+- Web editor (Editor 1.0.31): the Connect/Disconnect button is aligned to the right of the
+  header, and the Device Manager button now sits on its own row below the header.
+
+### 1.0.61
+
+- Web editor (Editor 1.0.30): the **FX block section background color** setting is removed;
+  FX block sections now use the page background color.
+
+### 1.0.60
+
+- Web editor (Editor 1.0.29): the custom MIDI **Value translation** option now reads
+  **Normalized (0-127 spans full range)**.
+
+### 1.0.59
+
+- Web editor (Editor 1.0.28): **Popup colour** and **FX head active background color** are
+  combined into one **Accent color** setting (default DodgerBlue `#1e90ff`), which also
+  colors the Connect button while disconnected. The Disconnect button uses the normal button
+  colors.
+
+### 1.0.58
+
+- Web editor (Editor 1.0.27): the top bar Save preset button (💾) now saves the selected
+  preset on a single press; the press-again confirmation is removed.
+
+### 1.0.57
+
+- Web editor (Editor 1.0.26): the GATE factory effect's **Type** parameter is now a
+  full-width dropdown with the label inside its options (**TYPE: Gate** / **TYPE: Auto
+  Gate**).
+
+### 1.0.56
+
+- Web editor (Editor 1.0.25): FX block padding changed to `.6rem 0.3rem`.
+
+### 1.0.55
+
+- Web editor (Editor 1.0.24): FX headers now have padding `0.3rem 0.8rem` and border radius
+  `3px`; FX block margins remain `.6rem 0`.
+
+### 1.0.54
+
+- Web editor (Editor 1.0.23): the **Connect** button background now follows the **Popup
+  colour** setting (with contrasting text).
+
+### 1.0.53
+
+- Web editor (Editor 1.0.22): the **Popup colour** setting now uses the color picker instead
+  of a hex text field; FX head active background color default remains DodgerBlue
+  (`#1e90ff`).
+
+### 1.0.52
+
+- Web editor (Editor 1.0.21): top bar background default is WhiteSmoke (`#f5f5f5`) and top
+  bar controls background default is GhostWhite (`#f8f8ff`).
+
+### 1.0.51
+
+- Web editor (Editor 1.0.20): color defaults changed — top bar **WhiteSmoke** (`#f5f5f5`),
+  page and FX block sections **Jet Black** (`#343434`). Touch Control Settings gained **FX
+  head active background color** (default DodgerBlue `#1e90ff`), used as the background of
+  the active FX block's header.
+
+### 1.0.50
+
+- Web editor (Editor 1.0.19): non-active FX block sections are now shown at opacity 0.8.
+
+### 1.0.49
+
+- Web editor (Editor 1.0.18): the borders around each FX block section are removed.
+
+### 1.0.48
+
+- Web editor (Editor 1.0.17): the Preset dropdown, Scene dropdown and Save button background
+  color settings are combined into one **Top bar controls background color** picker (default
+  AliceBlue). Page background default changed to **Gray Brown** (`#3d3635`) and FX block
+  section background default to **SteelBlue** (`#4682b4`).
+
+### 1.0.47
+
+- Web editor (Editor 1.0.16): Touch Control Settings gained an **FX block section background
+  color** picker (default Gunmetal, matching the default page background).
+
+### 1.0.46
+
+- Web editor (Editor 1.0.15): color defaults changed — popup colour and top bar
+  **DodgerBlue** (`#1e90ff`), page **Gunmetal** (`#2c3539`), preset/scene dropdowns and
+  Save button **AliceBlue** (`#f0f8ff`).
+
+### 1.0.45
+
+- Web editor (Editor 1.0.14): Touch Control Settings gained color pickers for **Preset
+  dropdown background color**, **Scene dropdown background color** and **Save button
+  background color**.
+
+### 1.0.44
+
+- Web editor (Editor 1.0.13): the color picker now lists the 139 W3C-labeled color names first,
+  followed by the remaining Computer Hope color names.
+
+### 1.0.43
+
+- Web editor (Editor 1.0.12): the **Top bar background color** and **Page background color**
+  controls now open a full-page color picker overlay with every color shown in its own
+  background, instead of a native dropdown (whose option colors did not render on Chrome
+  Android). Choosing a color applies it and closes the picker.
+
+### 1.0.42
+
+- Web editor (Editor 1.0.11): the top bar is hidden while disconnected. Touch Control
+  Settings gained **Top bar background color** and **Page background color** dropdowns,
+  listing every color from the Computer Hope HTML color table, with each option shown in
+  its own background color.
+
+### 1.0.41
+
+- Web editor (Editor 1.0.10): the top bar background is now blue.
+
+### 1.0.40
+
+- Web editor (Editor 1.0.9): Preset dropdown entries now read **1: name** (instead of
+  **PRESET 1 — name**), and the **Presets** and **Scenes** sections now sit below **Add an
+  effect**.
+
+### 1.0.39
+
+- Web editor (Editor 1.0.8): clicking the top bar no longer scrolls the page to the top.
+
+### 1.0.38
+
+- Web editor (Editor 1.0.7): the top bar now holds the Presets dropdown (50%), Scenes dropdown
+  (25%) and Save button (25%, shown as **💾**). The old Presets/Scenes dropdowns are removed
+  from their sections, while the related buttons and notes stay in place. Status text is no
+  longer in the top bar: it appears as a toast below the top bar and persists as normal text
+  below the editor version information.
 
 ### 1.0.37
 

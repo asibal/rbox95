@@ -20,7 +20,7 @@
   :root { color-scheme: dark; }
   html { overflow-x: hidden; }
   body { font-family: "Google Sans Code", system-ui, sans-serif; margin: 1rem auto; max-width: 880px; padding: 0 1rem 3rem; line-height: 1.35; overflow-x: hidden;
-    background: #121212; color: #e8e8e8; }
+    background: var(--page-bg, #1c1c1c); color: #e8e8e8; }
   @keyframes loadingEmojiFade { from { opacity: var(--loading-emoji-opacity, 0.3); } to { opacity: 1; } }
   #loadingEmojiOverlay { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
     pointer-events: none; font-size: var(--loading-emoji-size, 72px); line-height: 1; user-select: none;
@@ -29,14 +29,23 @@
   #loadingEmojiOverlay.preview { pointer-events: auto; cursor: pointer; }
   h1 { font-size: 1.3rem; margin: 0; }
   h2 { font-size: 1.05rem; margin: 1.6rem 0 .5rem; border-bottom: 1px solid #8886; padding-bottom: .2rem; }
-  header { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: 52px; }
-  header .spacer { flex: 1; }
-  #topbar { position: fixed; top: 0; left: 0; right: 0; max-width: 880px; margin: 0 auto; z-index: 30; display: flex; align-items: center; gap: .6rem;
-    padding: .45rem .8rem; background: #1b1b1b; border-bottom: 1px solid #8886; }
-  #topbar .spacer { flex: 1; }
+  header { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: 62px; }
+  #connectBtn { margin-left: auto; }
+  #headerControls { align-items: center; margin-top: 0.5rem; }
+  #headerControls select { margin: 0 0 0 auto; }
+  #topbar { position: fixed; top: 0; left: 0; right: 0; max-width: 880px; margin: 0 auto; z-index: 30;
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: .6rem;
+    padding: .45rem .8rem; background: var(--topbar-bg, #0000ff); border-bottom: 1px solid #8886; box-sizing: border-box; }
+  #topbar[hidden] { display: none; }
+  #topbar[hidden] ~ header { margin-top: 0; }
+  #topbar[hidden] + #statusToast { top: .5rem; }
+  #topbar select { margin: 0; width: 100%; min-width: 0; box-sizing: border-box; }
+  #topbar button { width: 100%; box-sizing: border-box; }
+  #presetSel, #sceneSel { background: var(--controls-bg, #f0f8ff); color: var(--controls-fg, #000000); }
+  #connectBtn:not(.connected) { background: var(--accent-color, #1e90ff); color: var(--accent-fg, #ffffff);
+    padding: 0.6rem 1.2rem; }
   #topSaveBtn { font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre;
-    padding: var(--ctl-top-save-pad, 8px); }
-  #topSaveBtn.arming { background: var(--ctl-pop-bg, #3000e0); color: #fff; border-color: var(--ctl-pop-bg, #3000e0); }
+    padding: var(--ctl-top-save-pad, 8px); background: var(--controls-bg, #f0f8ff); color: var(--controls-fg, #000000); }
   button { font: inherit; padding: .25rem .7rem; cursor: pointer; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
   button:disabled { opacity: .45; cursor: default; }
   select, input[type="number"], input[type="text"] { font: inherit; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
@@ -45,10 +54,18 @@
   input[type="checkbox"] { accent-color: #3000e0; }
   .status { opacity: .8; font-size: .9rem; }
   .error { color: #ff6b5e; font-weight: 600; }
-  .fx { border: 1px solid #8886; border-radius: 6px; padding: .6rem .9rem; margin: .6rem 0; opacity: .6; }
+  #statusToast { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 29;
+    max-width: calc(880px - 2rem); padding: .35rem .8rem; border-radius: 6px;
+    background: var(--accent-color, #1e90ff); color: var(--accent-fg, #ffffff); border: 1px solid #8886; font-size: .9rem;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .3); pointer-events: none; }
+  #statusToast[hidden] { display: none; }
+  .fx { border: none; border-radius: 6px; padding: .6rem 0.3rem; margin: .6rem 0; opacity: .8;
+    background: var(--page-bg, #343434); }
   .fx.touch-active { opacity: 1; border-color: var(--ctl-pop-bg, #3000e0); }
+  .fx.touch-active .fx-head { background: var(--fx-head-active-bg, #1e90ff);
+    color: var(--fx-head-active-fg, #ffffff); }
   .fx:not(.touch-active) .swipeCtl { pointer-events: none; }
-  .fx-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
+  .fx-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; padding: 0.3rem 0.8rem; border-radius: 3px; }
   .fx-head .fx-on { margin-left: auto; }
   .fx-title { font-weight: 700; }
   .badge { font-size: .75rem; border: 1px solid #8888; border-radius: 3px; padding: 0 .3rem; opacity: .85; }
@@ -57,6 +74,7 @@
   .fx-tools .fx-remove { margin-left: auto; }
   .fx-model, .fx-type { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; margin: .3rem 0 0; font-size: .92rem; }
   .fx-model select { width: 100%; }
+  .fx-type select { width: 100%; }
   .param { display: grid; grid-template-columns: 9rem 1fr 10.5rem; gap: .4rem; align-items: center; margin: .15rem 0; }
   .param .val { white-space: nowrap; }
   .param .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -138,6 +156,22 @@
     background: rgba(255, 255, 255, .35); border-radius: 999px; overflow: hidden; }
   .pctFill { height: 100%; background: #fff; border-radius: inherit; }
   .cfgInput { width: 4.6rem; text-align: center; font-variant-numeric: tabular-nums; }
+  .cfgColorTrigger { display: inline-flex; align-items: center; justify-content: space-between; gap: .6rem;
+    min-width: 11rem; max-width: 16rem; margin: 0; padding: 4px 8px; border: 1px solid #555; border-radius: 4px;
+    font: inherit; cursor: pointer; text-align: left; }
+  .cfgColorTrigger .colorHex { opacity: .75; font-size: .82rem; }
+  #colorPickerOverlay { position: fixed; inset: 0; z-index: 10001; display: flex; flex-direction: column;
+    background: #181818; color: #e8e8e8; }
+  #colorPickerOverlay[hidden] { display: none; }
+  .colorPickerBar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+    padding: .55rem .8rem; background: #1b1b1b; border-bottom: 1px solid #8886; }
+  #colorPickerTitle { font-weight: 700; }
+  #colorPickerGrid { flex: 1 1 auto; overflow-y: auto; display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .35rem; padding: .6rem; align-content: start; }
+  .colorPickerItem { border: 1px solid #555; border-radius: 4px; min-height: 2.35rem; padding: .4rem .55rem;
+    font: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .colorPickerItem.selected { outline: 2px solid #fff; outline-offset: -3px; font-weight: 700; }
+  @media (max-width: 420px) { #colorPickerGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .dot { color: #e8a800; }
   .row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .3rem 0; }
   .row label { display: inline-flex; gap: .35rem; align-items: center; }
@@ -148,7 +182,7 @@
   #managerSection li { margin: .4em 0; }
   #managerSection li button { margin-left: .8em; }
   #mgrRpkInfo { color: #888; }
-  #managerSection { scroll-margin-top: 56px; }
+  #managerSection { scroll-margin-top: 62px; }
   #managerSection hr { border: none; border-top: 1px solid #555; margin: 1.2em 0; }
   .presetSettingsList li { margin: .45rem 0; }
   .presetSettingsList button { margin-left: .6rem; }
@@ -157,22 +191,31 @@
 </style>
 </head>
 <body>
-<div id="topbar">
-  <span id="status" class="status">Not connected.</span>
-  <span class="spacer"></span>
-  <button id="topSaveBtn" disabled hidden>Save Preset  </button>
+<div id="topbar" hidden>
+  <select id="presetSel" data-act="preset" aria-label="Preset slot" disabled><option value="">Preset</option></select>
+  <select id="sceneSel" data-act="scene" aria-label="Scene" disabled><option value="">Scene</option></select>
+  <button id="topSaveBtn" disabled hidden>💾</button>
+</div>
+<div id="statusToast" role="status" aria-live="polite" hidden></div>
+<div id="colorPickerOverlay" role="dialog" aria-modal="true" aria-labelledby="colorPickerTitle" hidden>
+  <div class="colorPickerBar">
+    <span id="colorPickerTitle">Select color</span>
+    <button id="colorPickerClose" type="button">Close</button>
+  </div>
+  <div id="colorPickerGrid"></div>
 </div>
 <header>
   <h1>RBOX95 Editor 💾</h1>
   <button id="connectBtn">Connect</button>
+</header>
+<div class="row" id="headerControls">
+  <button id="managerBtn" hidden>Device Manager</button>
+  <button id="installBtn" hidden>Install app</button>
   <select id="transportSel" aria-label="Connection type">
       <option value="usb">USB MIDI</option>
       <option value="ble">Bluetooth LE</option>
     </select>
-  <button id="installBtn" hidden>Install app</button>
-  <button id="managerBtn" hidden>Device Manager</button>
-  <span class="spacer"></span>
-</header>
+</div>
 <p id="errorBox" class="error" role="alert"></p>
 <div id="portRow" hidden>
   <label>Box input <select id="inSel"></select></label>
@@ -180,10 +223,13 @@
   <button id="usePortsBtn">Use these ports</button>
 </div>
 <div id="appInfo" class="hint"></div>
+<div id="statusText" class="status">Not connected.</div>
 <main id="content"></main>
-<p id="connectHint" class="hint">Open this page in Chrome or Edge, plug the Resona Box in over USB-C (USB MIDI), or choose
-<b>Bluetooth LE</b>, make sure Bluetooth is enabled on the Box (Settings), press Connect and pick
-Resona Box Midi. Add <a href="?demo=1"><code>?demo=1</code></a> to preview the page against a simulated box, no hardware needed. <br><br><span style="opacity:0.4">[Editor protocol 1]</span></p>
+<p id="connectHint" class="hint"><b>USB MIDI & Bluetooth</b> works on Chrome and Edge (Mac/Windows/Linux/Android). <br>
+You can install this as an offline app on Chrome (Mac/Windows/Linux/Android).<br>
+<b>Bluetooth</b>: make sure Bluetooth is enabled on the device settings, press Connect and pick Resona Box Midi. <br>
+
+<br>Add <a href="?demo=1"><code>?demo=1</code></a> to preview the page against a simulated box, no hardware needed. <span style="opacity:0.4">[Editor protocol 1]</span></p>
 
 <section id="managerSection" hidden>
   <h2>Device Manager</h2>
@@ -248,7 +294,7 @@ Up to 20 entries, saved on the box. MIDI CC 20–24 stay reserved for preset/sce
 </label>
 <label>Value translation
   <select id="mgrMidiMode" disabled>
-    <option value="0">Normalized (CC 0–127 spans the full range)</option>
+    <option value="0">Normalized (0-127 spans full range)</option>
     <option value="1">Direct (CC value = parameter value)</option>
   </select>
 </label>
@@ -303,7 +349,7 @@ slot afterwards to hear it.</p>
  * ====================================================================== */
 const HEAD = [0xf0, 0x7d, 0x42, 0x33];
 /* Web editor version, shown after the Box app version once connected. */
-const EDITOR_VERSION = "1.0.6";
+const EDITOR_VERSION = "1.0.36";
 const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04,
   SET_ENABLED: 0x05, SET_MODEL: 0x06, GET_MODELS: 0x07, SET_VARIANT: 0x08,
   GET_PACKS: 0x09, ADD_PACK: 0x0a, REMOVE_FX: 0x0b, MOVE_FX: 0x0c,
@@ -1785,12 +1831,404 @@ if (typeof document !== "undefined") {
   const TOUCH_KEY = "rbox95.editor.touch";
   const TOUCH_COOKIE = "rbox95_editor_touch";
   const TOUCH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
-  const TOUCH_DEFAULTS = { speed: 9, height: 64, popColor: "#3000e0", popSize: 40, popGap: 10,
+  /* All color names listed at https://www.computerhope.com/htmcolor.htm
+   * as [name, hex]: the 139 W3C-labeled entries first, then the rest.
+   * Each picker option uses its own hex as background. */
+  const HTML_COLORS = [
+  ["Black", "#000000"], ["DimGray or DimGrey", "#696969"],
+  ["Gray or Grey", "#808080"], ["DarkGray or DarkGrey", "#a9a9a9"],
+  ["Silver", "#c0c0c0"], ["LightGray or LightGrey", "#d3d3d3"],
+  ["Gainsboro", "#dcdcdc"], ["WhiteSmoke", "#f5f5f5"],
+  ["LightSlateGray or LightSlateGrey", "#778899"], ["SlateGray or SlateGrey", "#708090"],
+  ["MidnightBlue", "#191970"], ["Navy", "#000080"],
+  ["DarkBlue", "#00008b"], ["MediumBlue", "#0000cd"],
+  ["Blue", "#0000ff"], ["RoyalBlue", "#4169e1"],
+  ["DodgerBlue", "#1e90ff"], ["SteelBlue", "#4682b4"],
+  ["CornflowerBlue", "#6495ed"], ["DeepSkyBlue", "#00bfff"],
+  ["LightSkyBlue", "#87cefa"], ["SkyBlue", "#87ceeb"],
+  ["PowderBlue", "#b0e0e6"], ["LightBlue", "#add8e6"],
+  ["LightSteelBlue", "#b0cfde"], ["Lavender", "#e6e6fa"],
+  ["AliceBlue", "#f0f8ff"], ["GhostWhite", "#f8f8ff"],
+  ["Azure", "#f0ffff"], ["LightCyan", "#e0ffff"],
+  ["Cyan or Aqua", "#00ffff"], ["PaleTurquoise", "#afeeee"],
+  ["MediumAquaMarine", "#66cdaa"], ["Aquamarine", "#7fffd4"],
+  ["Turquoise", "#40e0d0"], ["MediumTurquoise", "#48d1cc"],
+  ["DarkTurquoise", "#00ced1"], ["LightSeaGreen", "#20b2aa"],
+  ["CadetBlue", "#5f9ea0"], ["DarkCyan", "#008b8b"],
+  ["Teal", "#008080"], ["DarkSlateGray or DarkSlateGrey", "#25383c"],
+  ["SeaGreen", "#2e8b57"], ["MediumSeaGreen", "#3cb371"],
+  ["OliveDrab", "#6b8e23"], ["Olive", "#808000"],
+  ["DarkOliveGreen", "#556b2f"], ["ForestGreen", "#228b22"],
+  ["Green", "#008000"], ["DarkGreen", "#006400"],
+  ["LimeGreen", "#32cd32"], ["DarkSeaGreen", "#8fbc8f"],
+  ["YellowGreen", "#9acd32"], ["SpringGreen", "#00ff7f"],
+  ["MediumSpringGreen", "#00fa9a"], ["Lime", "#00ff00"],
+  ["LawnGreen", "#7cfc00"], ["Chartreuse", "#7fff00"],
+  ["GreenYellow", "#adff2f"], ["LightGreen", "#90ee90"],
+  ["PaleGreen", "#98fb98"], ["HoneyDew", "#f0fff0"],
+  ["MintCream", "#f5fffa"], ["LemonChiffon", "#fffacd"],
+  ["LightGoldenRodYellow", "#fafad2"], ["LightYellow", "#ffffe0"],
+  ["Beige", "#f5f5dc"], ["Cornsilk", "#fff8dc"],
+  ["AntiqueWhite", "#faebd7"], ["PapayaWhip", "#ffefd5"],
+  ["BlanchedAlmond", "#ffebcd"], ["Bisque", "#ffe4c4"],
+  ["Wheat", "#f5deb3"], ["Moccasin", "#ffe4b5"],
+  ["PeachPuff", "#ffdab9"], ["NavajoWhite", "#ffdead"],
+  ["PaleGoldenRod", "#eee8aa"], ["Khaki", "#f0e68c"],
+  ["Yellow", "#ffff00"], ["Gold", "#ffd700"],
+  ["Orange", "#ffa500"], ["SandyBrown", "#f4a460"],
+  ["BurlyWood", "#deb887"], ["Tan", "#d2b48c"],
+  ["DarkKhaki", "#bdb76b"], ["GoldenRod", "#daa520"],
+  ["DarkGoldenRod", "#b8860b"], ["Peru", "#cd853f"],
+  ["Sienna", "#a0522d"], ["SaddleBrown", "#8b4513"],
+  ["Chocolate", "#d2691e"], ["DarkOrange", "#ff8c00"],
+  ["Coral", "#ff7f50"], ["LightSalmon", "#ffa07a"],
+  ["DarkSalmon", "#e9967a"], ["Salmon", "#fa8072"],
+  ["LightCoral", "#f08080"], ["IndianRed", "#cd5c5c"],
+  ["Tomato", "#ff6347"], ["OrangeRed", "#ff4500"],
+  ["Red", "#ff0000"], ["FireBrick", "#b22222"],
+  ["Brown", "#a52a2a"], ["DarkRed", "#8b0000"],
+  ["Maroon", "#800000"], ["RosyBrown", "#bc8f8f"],
+  ["MistyRose", "#ffe4e1"], ["Pink", "#ffc0cb"],
+  ["LightPink", "#ffb6c1"], ["PaleVioletRed", "#db7093"],
+  ["HotPink", "#ff69b4"], ["DeepPink", "#ff1493"],
+  ["Crimson", "#dc143c"], ["MediumVioletRed", "#c71585"],
+  ["Orchid", "#da70d6"], ["Violet", "#ee82ee"],
+  ["Magenta or Fuchsia", "#ff00ff"], ["MediumOrchid", "#ba55d3"],
+  ["SlateBlue", "#6a5acd"], ["MediumSlateBlue", "#7b68ee"],
+  ["DarkSlateBlue", "#483d8b"], ["Indigo", "#4b0082"],
+  ["RebeccaPurple", "#663399"], ["DarkMagenta", "#8b008b"],
+  ["Purple", "#800080"], ["DarkOrchid", "#9932cc"],
+  ["DarkViolet", "#9400d3"], ["BlueViolet", "#8a2be2"],
+  ["MediumPurple", "#9370db"], ["Plum", "#dda0dd"],
+  ["Thistle", "#d8bfd8"], ["LavenderBlush", "#fff0f5"],
+  ["OldLace", "#fef0e3"], ["Linen", "#faf0e6"],
+  ["SeaShell", "#fff5ee"], ["FloralWhite", "#fffaf0"],
+  ["Ivory", "#fffff0"], ["Snow", "#fffafa"],
+  ["White", "#ffffff"], ["Ebony Black", "#050d00"],
+  ["Night", "#0c090a"], ["Purple Obsidian", "#0d031b"],
+  ["Black Blue", "#040720"], ["Obsidian", "#1c1c1c"],
+  ["Dark Plum", "#282224"], ["Charcoal", "#34282c"],
+  ["Jet Black", "#343434"], ["Oil", "#3b3131"],
+  ["Stormy Gray", "#3a3b3c"], ["Iridium", "#3d3c3a"],
+  ["Black Cat", "#413839"], ["Charcoal Gray", "#3c4142"],
+  ["Light Black", "#454545"], ["Dark Steampunk", "#4d4d4f"],
+  ["Black Eel", "#463e3f"], ["Black Cow", "#4c4646"],
+  ["Gray Wolf", "#504a4b"], ["Vampire Gray", "#565051"],
+  ["Iron Gray", "#52595d"], ["Gray Dolphin", "#5c5858"],
+  ["Carbon Gray", "#625d5d"], ["Ash Gray", "#666362"],
+  ["Nardo Gray", "#686a6c"], ["Cloudy Gray", "#6d6968"],
+  ["Smokey Gray", "#726e6d"], ["Alien Gray", "#736f6e"],
+  ["Sonic Silver", "#757575"], ["Platinum Gray", "#797979"],
+  ["Granite", "#837e7c"], ["Battleship Gray", "#848482"],
+  ["Sheet Metal", "#888b90"], ["Dark Gainsboro", "#8c8c8c"],
+  ["Gunmetal Gray", "#8d918d"], ["Cold Metal", "#9b9a96"],
+  ["Stainless Steel Gray", "#99a3a3"], ["Chrome Aluminum", "#a8a9ad"],
+  ["Gray Cloud", "#b6b6b4"], ["Metal", "#b6b6b6"],
+  ["Steampunk", "#c9c1c1"], ["Pale Silver", "#c9c0bb"],
+  ["Gear Steel Gray", "#c0c6c7"], ["Platinum Silver", "#cecece"],
+  ["Gray Goose", "#d1d0ce"], ["Silver White", "#dadbdd"],
+  ["Light Steel Gray", "#e0e5e5"], ["White Gray", "#eeeeee"],
+  ["Platinum", "#e5e4e2"], ["Metallic Silver", "#bcc6cc"],
+  ["Blue Gray", "#98afc7"], ["Roman Silver", "#838996"],
+  ["Rat Gray", "#6d7b8d"], ["Slate Granite Gray", "#657383"],
+  ["Mist Blue", "#646d7e"], ["Jet Gray", "#616d7e"],
+  ["Dusty Blue", "#6e7f80"], ["Steel Gray", "#71797e"],
+  ["Marble Blue", "#566d7e"], ["Slate Blue Gray", "#737ca1"],
+  ["Light Purple Blue", "#728fce"], ["Azure Blue", "#4863a0"],
+  ["Monte Carlo Blue", "#3d5791"], ["Estoril Blue", "#2f539b"],
+  ["YInMn Blue", "#2e5090"], ["Blue Jay", "#2b547e"],
+  ["Gunmetal Blue", "#4d5461"], ["Charcoal Blue", "#36454f"],
+  ["Dark Blue Gray", "#29465b"], ["Dark Slate", "#2b3856"],
+  ["Deep Sea Blue", "#123456"], ["Midnight Navy", "#003366"],
+  ["Night Blue", "#151b54"], ["Denim Dark Blue", "#151b8d"],
+  ["Lapis Blue", "#15317e"], ["New Midnight Blue", "#0000a0"],
+  ["Earth Blue", "#0000a5"], ["Cobalt Blue", "#0020c2"],
+  ["Blueberry Blue", "#0041c2"], ["Canary Blue", "#2916f5"],
+  ["Samco Blue", "#0002ff"], ["Bright Blue", "#0909ff"],
+  ["Blue Orchid", "#1f45fc"], ["Sapphire Blue", "#2554c7"],
+  ["Blue Eyes", "#1569c7"], ["Bright Navy Blue", "#1974d2"],
+  ["Balloon Blue", "#2b60de"], ["Ocean Blue", "#2b65ec"],
+  ["Dark Sky Blue", "#0059ff"], ["Blue Ribbon", "#306eff"],
+  ["Blue Dress", "#157dec"], ["Neon Blue", "#1589ff"],
+  ["Water Blue", "#0e87cc"], ["Glacial Blue Ice", "#368bc1"],
+  ["Silk Blue", "#488ac7"], ["Windows Blue", "#357ec7"],
+  ["Blue Ivy", "#3090c7"], ["Cyan Blue", "#14a3c7"],
+  ["Blue Koi", "#659ec7"], ["Columbia Blue", "#87afc7"],
+  ["Baby Blue", "#95b9c7"], ["Sky Blue Dress", "#6698ff"],
+  ["Iceberg", "#56a5ec"], ["Butterfly Blue", "#38acec"],
+  ["Midday Blue", "#3bb9ff"], ["Crystal Blue", "#5cb3ff"],
+  ["Denim Blue", "#79baec"], ["Day Sky Blue", "#82caff"],
+  ["Jeans Blue", "#a0cfec"], ["Blue Angel", "#b7ceec"],
+  ["Pastel Blue", "#b4cfec"], ["Light Day Blue", "#addfff"],
+  ["Sea Blue", "#c2dfff"], ["Heavenly Blue", "#c6deff"],
+  ["Robin Egg Blue", "#bdedff"], ["Coral Blue", "#afdcec"],
+  ["Gulf Blue", "#c9dfec"], ["Pastel Light Blue", "#d5d6ea"],
+  ["Lavender Blue", "#e3e4fa"], ["White Blue", "#dbe9fa"],
+  ["Light Lavender", "#f0f0ff"], ["Water", "#ebf4fa"],
+  ["Light Slate", "#ccffff"], ["Electric Blue", "#9afeff"],
+  ["Tron Blue", "#7dfdfe"], ["Blue Zircon", "#57feff"],
+  ["Bright Cyan", "#0affff"], ["Neon Cyan", "#4bf0fc"],
+  ["Celeste", "#50ebec"], ["Blue Diamond", "#4ee2ec"],
+  ["Bright Turquoise", "#16e2f5"], ["Blue Lagoon", "#8eebec"],
+  ["Pale Blue Lily", "#cfecec"], ["Light Teal", "#b3d9d9"],
+  ["Tiffany Blue", "#81d8d0"], ["Blue Hosta", "#77bfc7"],
+  ["Cyan Opaque", "#92c7c7"], ["Northern Lights Blue", "#78c7c7"],
+  ["Blue Green", "#7bccb5"], ["Turquoise Green", "#a0d6b4"],
+  ["Aqua Seafoam Green", "#93e9be"], ["Magic Mint", "#aaf0d1"],
+  ["Light Aquamarine", "#93ffe8"], ["Bright Teal", "#01f9c6"],
+  ["Deep Turquoise", "#48cccd"], ["Jellyfish", "#46c7c7"],
+  ["Blue Turquoise", "#43c6db"], ["Macaw Blue Green", "#43bfc7"],
+  ["Seafoam Green", "#3ea99f"], ["Mint Blue", "#429e9d"],
+  ["Deep Sea", "#3b9c9c"], ["Teal Green", "#00827f"],
+  ["Teal Blue", "#007c80"], ["Medium Teal", "#045f5f"],
+  ["Dark Teal", "#045d5d"], ["Deep Teal", "#033e3e"],
+  ["Gunmetal", "#2c3539"], ["Blue Moss Green", "#3c565b"],
+  ["Beetle Green", "#4c787e"], ["Grayish Turquoise", "#5e7d7e"],
+  ["Greenish Blue", "#307d7e"], ["Aquamarine Stone", "#348781"],
+  ["Sea Turtle Green", "#438d80"], ["Dull Sea Green", "#4e8975"],
+  ["Dark Green Blue", "#1f6357"], ["Alpine Green", "#1b5448"],
+  ["Dark Aquamarine", "#0f4a43"], ["Bottle Green", "#006a4e"],
+  ["Deep Sea Green", "#306754"], ["Elf Green", "#1b8a6b"],
+  ["Dark Mint", "#31906e"], ["Jade", "#00a36c"],
+  ["Earth Green", "#34a56f"], ["Chrome Green", "#1aa260"],
+  ["Mint", "#3eb489"], ["Emerald", "#50c878"],
+  ["Isle Of Man Green", "#22ce83"], ["Metallic Green", "#7c9d8e"],
+  ["Basil Green", "#829f82"], ["Camouflage Green", "#78866b"],
+  ["Sage Green", "#848b79"], ["Hazel Green", "#617c58"],
+  ["Venom Green", "#728c00"], ["Ebony", "#555d50"],
+  ["Military Green", "#4e5b31"], ["Green Leaves", "#3a5f0b"],
+  ["Army Green", "#4b5320"], ["Fern Green", "#667c26"],
+  ["Fall Forest Green", "#4e9258"], ["Pine Green", "#387c44"],
+  ["Medium Forest Green", "#347235"], ["Racing Green", "#27742c"],
+  ["Jungle Green", "#347c2c"], ["Cactus Green", "#227442"],
+  ["Deep Green", "#056608"], ["Deep Emerald Green", "#046307"],
+  ["Hunter Green", "#355e3b"], ["Dark Forest Green", "#254117"],
+  ["Lotus Green", "#004225"], ["Evergreen", "#05472a"],
+  ["Broccoli Green", "#026c3d"], ["Seaweed Green", "#437c17"],
+  ["Shamrock Green", "#347c17"], ["Green Onion", "#6aa121"],
+  ["Grass Green", "#3f9b0b"], ["Green Pepper", "#4aa02c"],
+  ["Dark Lime Green", "#41a317"], ["Parrot Green", "#12ad2b"],
+  ["Irish Green", "#08a04b"], ["Clover Green", "#3ea055"],
+  ["Moss Green", "#8a9a5b"], ["Dinosaur Green", "#73a16c"],
+  ["Green Snake", "#6cbb3c"], ["Alien Green", "#6cc417"],
+  ["Green Apple", "#4cc417"], ["Pea Green", "#52d017"],
+  ["Kelly Green", "#4cc552"], ["Zombie Green", "#54c571"],
+  ["Green Peas", "#89c35c"], ["Dollar Bill Green", "#85bb65"],
+  ["Frog Green", "#99c68e"], ["Gray Green", "#a2ad9c"],
+  ["Light Olive Green", "#b8bc86"], ["Iguana Green", "#9cb071"],
+  ["Citron Green", "#8fb31d"], ["Acid Green", "#b0bf1a"],
+  ["Avocado Green", "#b2c248"], ["Pistachio Green", "#9dc209"],
+  ["Salad Green", "#a1c935"], ["Pastel Green", "#77dd77"],
+  ["Toxic Green", "#61de2a"], ["Hummingbird Green", "#7fe817"],
+  ["Nebula Green", "#59e817"], ["Stoplight Go Green", "#57e964"],
+  ["Neon Green", "#16f529"], ["Jade Green", "#5efb6e"],
+  ["Ocean Green", "#00ff80"], ["Lime Mint Green", "#36f57f"],
+  ["Aqua Green", "#12e193"], ["Emerald Green", "#5ffb17"],
+  ["Bright Green", "#66ff00"], ["Yellow Lawn Green", "#87f717"],
+  ["Aloe Vera Green", "#98f516"], ["Dull Green Yellow", "#b1fb17"],
+  ["Lemon Green", "#adf802"], ["Chameleon Green", "#bdf516"],
+  ["Neon Yellow Green", "#daee01"], ["Yellow Green Grosbeak", "#e2f516"],
+  ["Tea Green", "#ccfb5d"], ["Slime Green", "#bce954"],
+  ["Algae Green", "#64e986"], ["Dragon Green", "#6afb92"],
+  ["Mint Green", "#98ff98"], ["Green Thumb", "#b5eaaa"],
+  ["Organic Brown", "#e3f9a6"], ["Light Jade", "#c3fdb8"],
+  ["Light Mint Green", "#c2e5d3"], ["Light Rose Green", "#dbf9db"],
+  ["Chrome White", "#e8f1d4"], ["Parchment", "#ffffc2"],
+  ["Cream", "#ffffcc"], ["Cream White", "#fffdd0"],
+  ["White Yellow", "#f2f0df"], ["Blonde", "#fbf6d9"],
+  ["Light Beige", "#fff0db"], ["Champagne", "#f7e7ce"],
+  ["Peach", "#ffe5b4"], ["Light Orange", "#fed8b1"],
+  ["Coral Peach", "#fbd5ab"], ["Golden Blonde", "#fbe7a1"],
+  ["Golden Silk", "#f3e3c3"], ["Dark Blonde", "#f0e2b6"],
+  ["French Vanilla Ice Cream", "#faedbd"], ["Light Gold", "#f1e5ac"],
+  ["Vanilla", "#f3e5ab"], ["Tan Brown", "#ece5b6"],
+  ["Dirty White", "#e8e4c9"], ["Cardboard Brown", "#edda74"],
+  ["Harvest Gold", "#ede275"], ["Sun Yellow", "#ffe87c"],
+  ["Corn Yellow", "#fff380"], ["Pastel Yellow", "#faf884"],
+  ["Neon Yellow", "#ffff33"], ["Lemon Yellow", "#fef250"],
+  ["Canary Yellow", "#ffef00"], ["Banana Yellow", "#f5e216"],
+  ["Mustard Yellow", "#ffdb58"], ["Golden Yellow", "#ffdf00"],
+  ["Bold Yellow", "#f9db24"], ["Safety Yellow", "#eed202"],
+  ["Rubber Ducky Yellow", "#ffd801"], ["Bright Gold", "#fdd017"],
+  ["Chrome Gold", "#ffce44"], ["Golden Brown", "#eac117"],
+  ["Deep Yellow", "#f6be00"], ["Macaroni and Cheese", "#f2bb66"],
+  ["Amber", "#ffbf00"], ["Saffron", "#fbb917"],
+  ["Neon Gold", "#fdbd01"], ["Beer", "#fbb117"],
+  ["Yellow Orange or Orange Yellow", "#ffae42"], ["Cantaloupe", "#ffa62f"],
+  ["Cheese Orange", "#ffa600"], ["Brown Sand", "#ee9a4d"],
+  ["Brown Sugar", "#e2a76f"], ["Deer Brown", "#e6bf83"],
+  ["Light French Beige", "#c8ad7f"], ["Sand", "#c2b280"],
+  ["Soft Hazel", "#c6ba8b"], ["Sage", "#bcb88a"],
+  ["Fall Leaf Brown", "#c8b560"], ["Ginger Brown", "#c9be62"],
+  ["Bronze Gold", "#c9ae5d"], ["Olive Green", "#bab86c"],
+  ["Brass", "#b5a642"], ["Austin Yellow", "#ad9535"],
+  ["Cookie Brown", "#c7a317"], ["Metallic Gold", "#d4af37"],
+  ["Mustard", "#e1ad01"], ["Bee Yellow", "#e9ab17"],
+  ["Marigold", "#eba832"], ["School Bus Yellow", "#e8a317"],
+  ["Orange Gold", "#d4a017"], ["Champagne Gold", "#d29f51"],
+  ["Caramel", "#c68e17"], ["Cinnamon", "#c58917"],
+  ["Bronze", "#cd7f32"], ["Pumpkin Pie", "#ca762b"],
+  ["Tiger Orange", "#c88141"], ["Copper", "#b87333"],
+  ["Dark Gold", "#aa6c39"], ["Metallic Bronze", "#a97142"],
+  ["Dark Almond", "#ab784e"], ["Wood", "#966f33"],
+  ["Khaki Brown", "#906e3e"], ["Oak Brown", "#806517"],
+  ["Antique Bronze", "#665d1e"], ["Hazel", "#8e7618"],
+  ["Dark Yellow", "#8b8000"], ["Dark Moccasin", "#827839"],
+  ["Khaki Green", "#8a865d"], ["Millennium Jade", "#93917c"],
+  ["Dark Beige", "#9f8c76"], ["Camel Brown", "#c19a6b"],
+  ["Bullet Shell", "#af9b60"], ["Army Brown", "#827b60"],
+  ["Sandstone", "#786d5f"], ["Ash Brown", "#675b58"],
+  ["Taupe", "#483c32"], ["Dark Grayish Olive", "#4a412a"],
+  ["Dark Hazel Brown", "#473810"], ["Mocha", "#493d26"],
+  ["Milk Chocolate", "#513b1c"], ["Western Charcoal", "#49413f"],
+  ["Gray Brown", "#3d3635"], ["Cocoa Brown", "#35281e"],
+  ["Dark Coffee", "#3b2f2f"], ["Old Burgundy", "#43302e"],
+  ["Red Brown", "#622f22"], ["Bakers Brown", "#5c3317"],
+  ["Pullman Brown", "#644117"], ["Dark Brown", "#654321"],
+  ["Sepia Brown", "#704214"], ["Dark Bronze", "#804a00"],
+  ["Coffee", "#6f4e37"], ["Brown Bear", "#835c3b"],
+  ["Red Dirt", "#7f5217"], ["Sepia", "#7f462c"],
+  ["Dark Sienna", "#8a4117"], ["Sangria", "#7e3817"],
+  ["Blood Red", "#7e3517"], ["Chestnut", "#954535"],
+  ["Dark Terracotta", "#a14d3a"], ["Coral Brown", "#9e4638"],
+  ["Deep Amber", "#a05544"], ["Chestnut Red", "#c34a2c"],
+  ["Ginger Red", "#b83c08"], ["Mahogany", "#c04000"],
+  ["Burnt Orange", "#cc5500"], ["Red Fox", "#c35817"],
+  ["Ginger", "#b06500"], ["Dark Bisque", "#b86500"],
+  ["Light Brown", "#b5651d"], ["Petra Gold", "#b76734"],
+  ["Brown Rust", "#a55d35"], ["Rust", "#c36241"],
+  ["Copper Red", "#cb6d51"], ["Orange Salmon", "#c47451"],
+  ["Sedona", "#cc6600"], ["Papaya Orange", "#e56717"],
+  ["Halloween Orange", "#e66c2c"], ["Neon Orange", "#ff6700"],
+  ["Bright Orange", "#ff5f1f"], ["Red Gold", "#eb5406"],
+  ["Fluro Orange", "#fe632a"], ["Pumpkin Orange", "#f87217"],
+  ["Safety Orange", "#ff7900"], ["Carrot Orange", "#f88017"],
+  ["Construction Cone Orange", "#f87431"], ["Indian Saffron", "#ff7722"],
+  ["Sunrise Orange", "#e67451"], ["Terracotta", "#e3735e"],
+  ["Mango Orange", "#ff8040"], ["Basket Ball Orange", "#f88158"],
+  ["Light Salmon Rose", "#f9966b"], ["Pink Orange", "#f89880"],
+  ["Tangerine", "#e78a61"], ["Light Copper", "#da8a67"],
+  ["Salmon Pink", "#ff8674"], ["Peach Pink", "#f98b88"],
+  ["Pastel Red", "#f67280"], ["Pink Coral", "#e77471"],
+  ["Bean Red", "#f75d59"], ["Valentine Red", "#e55451"],
+  ["Shocking Orange", "#e55b3c"], ["Coral Red", "#ff4040"],
+  ["Neon Red", "#fd1c03"], ["Scarlet Red", "#ff2400"],
+  ["Ruby Red", "#f62217"], ["Ferrari Red", "#f70d1a"],
+  ["Fire Engine Red", "#f62817"], ["Lava Red", "#e42217"],
+  ["Love Red", "#e41b17"], ["Grapefruit", "#dc381f"],
+  ["Strawberry Red", "#c83f49"], ["Cherry Red", "#c24641"],
+  ["Chilli Pepper", "#c11b17"], ["Tomato Sauce Red", "#b21807"],
+  ["Carbon Red", "#a70d2a"], ["Cranberry", "#9f000f"],
+  ["Saffron Red", "#931314"], ["Carmine Red", "#960018"],
+  ["Crimson Red", "#990000"], ["Red Wine or Wine Red", "#990012"],
+  ["Maroon Red", "#8f0b0b"], ["Burgundy", "#8c001a"],
+  ["Vermilion", "#7e191b"], ["Deep Red", "#800517"],
+  ["Dark Burgundy", "#800020"], ["Garnet Red", "#733635"],
+  ["Maroon Brown", "#6a2617"], ["Red Blood", "#660000"],
+  ["Blood Night", "#551606"], ["Dark Scarlet", "#560319"],
+  ["Oxblood", "#4a0000"], ["Black Bean", "#3d0c02"],
+  ["Chocolate Brown", "#3f000f"], ["Dark Maroon", "#2f0909"],
+  ["Midnight", "#2b1b17"], ["Purple Lily", "#550a35"],
+  ["Purple Maroon", "#810541"], ["Plum Pie", "#7d0541"],
+  ["Plum Velvet", "#7d0552"], ["Dark Raspberry", "#872657"],
+  ["Velvet Maroon", "#7e354d"], ["Rosy-Finch", "#7f4e52"],
+  ["Dull Purple", "#7f525d"], ["Puce", "#7f5a58"],
+  ["Rose Dust", "#997070"], ["Pastel Brown", "#b1907f"],
+  ["Rosy Pink", "#b38481"], ["Khaki Rose", "#c5908e"],
+  ["Lipstick Pink", "#c48793"], ["Dusky Pink", "#cc7a8b"],
+  ["Pink Brown", "#c48189"], ["Old Rose", "#c08081"],
+  ["Dusty Pink", "#d58a94"], ["Pink Daisy", "#e799a3"],
+  ["Rose Pink or Pink Rose", "#e7a1b0"], ["Rose", "#e8adaa"],
+  ["Dusty Rose", "#c9a9a6"], ["Silver Pink", "#c4aead"],
+  ["Gold Pink", "#e6c7c2"], ["Rose Gold", "#ecc5c0"],
+  ["Deep Peach", "#ffcba4"], ["Pastel Orange", "#f8b88b"],
+  ["Calico", "#e0c095"], ["Desert Sand", "#edc9af"],
+  ["Unbleached Silk", "#ffddca"], ["Pig Pink", "#fdd7e4"],
+  ["Pale Pink", "#f2d4d7"], ["Blush", "#ffe6e8"],
+  ["Pink Bubble Gum", "#ffdfdd"], ["Light Rose", "#fbcfcd"],
+  ["Light Red", "#ffcccb"], ["Rose Quartz", "#f7cac9"],
+  ["Warm Pink", "#f6c6bd"], ["Deep Rose", "#fbbbb9"],
+  ["Soft Pink", "#ffb8bf"], ["Powder Pink", "#ffb2d0"],
+  ["Donut Pink", "#faafbe"], ["Baby Pink", "#faafba"],
+  ["Flamingo Pink", "#f9a7b0"], ["Pastel Pink", "#fea3aa"],
+  ["Baker-Miller Pink", "#ff91af"], ["Cadillac Pink", "#e38aae"],
+  ["Carnation Pink", "#f778a1"], ["Pastel Rose", "#e5788f"],
+  ["Blush Red", "#e56e94"], ["Purple Pink", "#d16587"],
+  ["Tulip Pink", "#c25a7c"], ["Bashful Pink", "#c25283"],
+  ["Dark Pink", "#e75480"], ["Dark Hot Pink", "#f660ab"],
+  ["Watermelon Pink", "#fc6c85"], ["Violet Red", "#f6358a"],
+  ["Hot Deep Pink", "#f52887"], ["Bright Pink", "#ff007f"],
+  ["Red Magenta", "#ff0080"], ["Neon Pink", "#f535aa"],
+  ["Chrome Pink", "#ff33aa"], ["Neon Hot Pink", "#fd349c"],
+  ["Pink Cupcake", "#e45e9d"], ["Royal Pink", "#e759ac"],
+  ["Dimorphotheca Magenta", "#e3319d"], ["Barbie Pink", "#da1884"],
+  ["Pink Lemonade", "#e4287c"], ["Red Pink", "#fa2a55"],
+  ["Raspberry", "#e30b5d"], ["Bright Maroon", "#c32148"],
+  ["Rose Red", "#c21e56"], ["Rogue Pink", "#c12869"],
+  ["Burnt Pink", "#c12267"], ["Pink Violet", "#ca226b"],
+  ["Magenta Pink", "#cc338b"], ["Dark Carnation Pink", "#c12283"],
+  ["Light Maroon", "#a24857"], ["Raspberry Purple", "#b3446c"],
+  ["Pink Plum", "#b93b8f"], ["Deep Mauve", "#df73d4"],
+  ["Fuchsia Pink", "#ff77ff"], ["Bright Neon Pink", "#f433ff"],
+  ["Crimson Purple", "#e238ec"], ["Heliotrope Purple", "#d462ff"],
+  ["Tyrian Purple", "#c45aec"], ["Purple Flower", "#a74ac7"],
+  ["Orchid Purple", "#b048b5"], ["Rich Lilac", "#b666d2"],
+  ["Rosy", "#a17188"], ["Mauve Taupe", "#915f6d"],
+  ["French Lilac", "#86608e"], ["Viola Purple", "#7e587e"],
+  ["Eggplant", "#614051"], ["Plum Purple", "#583759"],
+  ["Grape", "#5e5a80"], ["Purple Navy", "#4e5180"],
+  ["Purple Sage Bush", "#7a5dc7"], ["Blue Lotus", "#6960ec"],
+  ["Blurple", "#5865f2"], ["Light Slate Blue", "#736aff"],
+  ["Periwinkle Purple", "#7575cf"], ["Very Peri", "#6667ab"],
+  ["Dark Lavender", "#734f96"], ["Bright Grape", "#6f2da8"],
+  ["Bright Purple", "#6a0dad"], ["Purple Amethyst", "#6c2dc7"],
+  ["Blue Magenta", "#822eff"], ["Blue Purple", "#601ef9"],
+  ["Dark Blurple", "#5539cc"], ["Deep Periwinkle", "#5453a6"],
+  ["Purple Haze", "#4e387e"], ["Purple Iris", "#571b7e"],
+  ["Dark Purple", "#4b0150"], ["Deep Purple", "#36013f"],
+  ["Midnight Purple", "#2e1a47"], ["Purple Monster", "#461b7e"],
+  ["Blue Whale", "#342d7e"], ["Purple Jam", "#6a287e"],
+  ["Purple Violet", "#8d38c9"], ["Jasmine Purple", "#a23bec"],
+  ["Purple Daffodil", "#b041ff"], ["Clematis Violet", "#842dce"],
+  ["Lovely Purple", "#7f38ec"], ["Neon Purple", "#9d00ff"],
+  ["Purple Plum", "#8e35ef"], ["Aztech Purple", "#893bff"],
+  ["Light Purple", "#8467d7"], ["Crocus Purple", "#9172ec"],
+  ["Purple Mimosa", "#9e7bff"], ["Pastel Indigo", "#8686af"],
+  ["Lavender Purple", "#967bb6"], ["Rose Purple", "#b09fca"],
+  ["Viola", "#c8c4df"], ["Periwinkle", "#ccccff"],
+  ["Pale Lilac", "#dcd0ff"], ["Light Violet", "#d6b4fc"],
+  ["Mauve", "#e0b0ff"], ["Bright Lilac", "#d891ef"],
+  ["Purple Dragon", "#c38ec7"], ["Pastel Violet", "#d291bc"],
+  ["Lilac", "#c8a2c8"], ["Blush Pink", "#e6a9ec"],
+  ["Pastel Purple", "#f2a2e8"], ["Light Magenta", "#ff9eff"],
+  ["Blossom Pink", "#f9b7ff"], ["Wisteria Purple", "#c6aec7"],
+  ["Purple Thistle", "#d2b9d3"], ["Purple White", "#dfd3e3"],
+  ["Periwinkle Pink", "#e9cfec"], ["Cotton Candy", "#fcdfff"],
+  ["Lavender Pinocchio", "#ebdde2"], ["Dark White", "#e1d9d1"],
+  ["Ash White", "#e9e4d4"], ["Warm White", "#efebd8"],
+  ["White Chocolate", "#ede6d6"], ["Creamy White", "#f0e9d6"],
+  ["Off White", "#f8f0e3"], ["Soft Ivory", "#faf0dd"],
+  ["Cosmic Latte", "#fff8e7"], ["Pearl White", "#f8f6f0"],
+  ["Red White", "#f3e8ea"], ["Pearl", "#fdeef4"],
+  ["Vanilla Ice Cream", "#fcf8e8"], ["Egg Shell", "#fff9e3"],
+  ["White Ice", "#eaeee9"], ["Bone White", "#f9f6ee"],
+  ["Rice", "#faf5ef"], ["White Gold", "#fffff4"],
+  ["Light White", "#fffff7"], ["Cotton", "#fbfbf9"],
+  ["Milk White", "#fefcff"], ["Half White", "#fffefa"],
+];
+  const COLOR_SETTING_LABELS = {
+    accentColor: "Accent color",
+    topbarColor: "Top bar background color",
+    pageColor: "Page background color",
+    controlsBgColor: "Top bar controls background color",
+  };
+  const TOUCH_DEFAULTS = { speed: 9, height: 64, accentColor: "#1e90ff", popSize: 40, popGap: 10,
     popHold: 200, popFade: 300, pctHeight: 3, topSavePad: 9, pctOffset: 12, initSwipe: 10,
     holdDelay: 100, holdRate: 17, loadSize: 60, loadFade: 900, loadChar: "💿",
-    loadOpacity: 0.5 };
+    loadOpacity: 0.5, topbarColor: "#f5f5f5", pageColor: "#343434",
+    controlsBgColor: "#f8f8ff" };
   const touchCfg = Object.assign({}, TOUCH_DEFAULTS);
-  const TOUCH_CFG_VERSION = 23;
+  const TOUCH_CFG_VERSION = 32;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -1798,6 +2236,72 @@ if (typeof document !== "undefined") {
     let v = m[1];
     if (v.length === 3) v = v[0] + v[0] + v[1] + v[1] + v[2] + v[2];
     return "#" + v.toLowerCase();
+  }
+  const HTML_COLOR_SET = new Set(HTML_COLORS.map(c => c[1]));
+  function isHtmlColor(raw) {
+    const hex = normHex(raw);
+    return !!hex && HTML_COLOR_SET.has(hex);
+  }
+  function htmlColorContrast(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 140 ? "#000000" : "#ffffff";
+  }
+  function htmlColorName(hex) {
+    const hit = HTML_COLORS.find(c => c[1] === hex);
+    return hit ? hit[0] : hex;
+  }
+  function colorDropdownHtml(id, key, current, label) {
+    const cur = isHtmlColor(current) ? normHex(current) : TOUCH_DEFAULTS[key];
+    return `<button type="button" class="cfgColorTrigger" id="${id}" data-act="colorpick" data-key="${key}"
+      aria-haspopup="dialog" aria-expanded="false" aria-label="${label}"
+      style="background-color:${cur};color:${htmlColorContrast(cur)}">
+      <span class="colorName">${esc(htmlColorName(cur))}</span><span class="colorHex">${cur}</span></button>`;
+  }
+  function updateColorTrigger(key) {
+    const el = document.querySelector(`.cfgColorTrigger[data-key="${key}"]`);
+    if (!el) return;
+    const hex = touchCfg[key];
+    el.style.backgroundColor = hex;
+    el.style.color = htmlColorContrast(hex);
+    const name = el.querySelector(".colorName"), hexEl = el.querySelector(".colorHex");
+    if (name) name.textContent = htmlColorName(hex);
+    if (hexEl) hexEl.textContent = hex;
+  }
+  let colorPickerKey = null;
+  let colorPickerReturnFocus = null;
+  function openColorPicker(key) {
+    if (!COLOR_SETTING_LABELS[key]) return;
+    colorPickerKey = key;
+    colorPickerReturnFocus = document.activeElement;
+    const overlay = $("colorPickerOverlay"), grid = $("colorPickerGrid");
+    const cur = touchCfg[key];
+    $("colorPickerTitle").textContent = COLOR_SETTING_LABELS[key];
+    grid.innerHTML = HTML_COLORS.map(([name, hex]) =>
+      `<button type="button" class="colorPickerItem${hex === cur ? " selected" : ""}" data-color="${hex}"
+        data-act="colorchoose" aria-pressed="${hex === cur}" title="${hex}"
+        style="background-color:${hex};color:${htmlColorContrast(hex)}">${esc(name)}</button>`).join("");
+    overlay.hidden = false;
+    document.body.style.overflow = "hidden";
+    const trigger = document.querySelector(`.cfgColorTrigger[data-key="${key}"]`);
+    if (trigger) trigger.setAttribute("aria-expanded", "true");
+    grid.scrollTop = 0;
+    const sel = grid.querySelector(".selected");
+    if (sel) sel.scrollIntoView({ block: "center" });
+    $("colorPickerClose").focus();
+  }
+  function closeColorPicker() {
+    const overlay = $("colorPickerOverlay");
+    if (!overlay || overlay.hidden) return;
+    overlay.hidden = true;
+    document.body.style.overflow = "";
+    if (colorPickerKey) {
+      const trigger = document.querySelector(`.cfgColorTrigger[data-key="${colorPickerKey}"]`);
+      if (trigger) trigger.setAttribute("aria-expanded", "false");
+    }
+    colorPickerKey = null;
+    if (colorPickerReturnFocus && colorPickerReturnFocus.focus) colorPickerReturnFocus.focus();
+    colorPickerReturnFocus = null;
   }
   function readCookie(name) {
     try {
@@ -1809,7 +2313,7 @@ if (typeof document !== "undefined") {
     if (!raw) return;
     if (Number.isFinite(raw.speed) && raw.speed > 0) touchCfg.speed = Math.min(200, raw.speed);
     if (Number.isFinite(raw.height) && raw.height > 0) touchCfg.height = Math.max(28, Math.min(160, raw.height));
-    if (normHex(raw.popColor)) touchCfg.popColor = normHex(raw.popColor);
+    if (isHtmlColor(raw.accentColor)) touchCfg.accentColor = normHex(raw.accentColor);
     if (Number.isFinite(raw.popSize) && raw.popSize > 0) touchCfg.popSize = Math.max(10, Math.min(100, raw.popSize));
     if (Number.isFinite(raw.popGap) && raw.popGap >= 0) touchCfg.popGap = Math.max(0, Math.min(40, raw.popGap));
     if (Number.isFinite(raw.popHold) && raw.popHold >= 0) touchCfg.popHold = Math.max(0, Math.min(3000, raw.popHold));
@@ -1824,6 +2328,9 @@ if (typeof document !== "undefined") {
     if (Number.isFinite(raw.loadFade) && raw.loadFade > 0) touchCfg.loadFade = Math.max(50, Math.min(5000, Math.round(raw.loadFade)));
     if (typeof raw.loadChar === "string" && raw.loadChar.trim()) touchCfg.loadChar = raw.loadChar.trim();
     if (Number.isFinite(raw.loadOpacity)) touchCfg.loadOpacity = Math.max(0, Math.min(1, raw.loadOpacity));
+    if (isHtmlColor(raw.topbarColor)) touchCfg.topbarColor = normHex(raw.topbarColor);
+    if (isHtmlColor(raw.pageColor)) touchCfg.pageColor = normHex(raw.pageColor);
+    if (isHtmlColor(raw.controlsBgColor)) touchCfg.controlsBgColor = normHex(raw.controlsBgColor);
   }
   (function loadTouchCfg() {
     let raw = null;
@@ -1840,15 +2347,26 @@ if (typeof document !== "undefined") {
        * before v11, popup bottom margin before v12, top-bar save padding
        * before v14, percentage bar offset before v16, initial swipe length
        * before v20; long-press delay/rate added in v21 with new defaults in
-       * v22; loading emoji defaults changed in v23); removed keys (ring,
-       * touch activation delay, activate-on-release) are simply neither read
-       * nor saved. Other settings are kept. */
+       * v22; loading emoji defaults changed in v23; color defaults changed
+       * in v26); removed keys (ring, touch activation delay,
+       * activate-on-release) are simply neither read nor saved. Other
+       * settings are kept. */
       if (raw.v < 11) delete raw.pctHeight;
       if (raw.v < 12) delete raw.popGap;
       if (raw.v < 14) delete raw.topSavePad;
       if (raw.v < 16) delete raw.pctOffset;
       if (raw.v < 22) { delete raw.holdDelay; delete raw.holdRate; }
       if (raw.v < 23) { delete raw.loadSize; delete raw.loadFade; delete raw.loadChar; delete raw.loadOpacity; }
+      if (raw.v < 26) { delete raw.popColor; delete raw.topbarColor; delete raw.pageColor;
+        delete raw.presetBgColor; delete raw.sceneBgColor; delete raw.saveBgColor; }
+      if (raw.v < 27) delete raw.fxBgColor;
+      if (raw.v < 28) { delete raw.presetBgColor; delete raw.sceneBgColor; delete raw.saveBgColor;
+        delete raw.controlsBgColor; }
+      if (raw.v < 29) { delete raw.topbarColor; delete raw.pageColor; delete raw.fxBgColor;
+        delete raw.fxHeadActiveBgColor; }
+      if (raw.v < 30) delete raw.controlsBgColor;
+      if (raw.v < 31) { delete raw.popColor; delete raw.fxHeadActiveBgColor; delete raw.accentColor; }
+      if (raw.v < 32) delete raw.fxBgColor;
       delete raw.initSwipe;
     }
     touchCfgFrom(raw);
@@ -1864,7 +2382,10 @@ if (typeof document !== "undefined") {
   function applyTouchCfg() {
     const root = document.documentElement.style;
     root.setProperty("--ctl-height", touchCfg.height + "px");
-    root.setProperty("--ctl-pop-bg", touchCfg.popColor);
+    root.setProperty("--accent-color", touchCfg.accentColor);
+    root.setProperty("--accent-fg", htmlColorContrast(touchCfg.accentColor));
+    root.setProperty("--ctl-pop-bg", touchCfg.accentColor);
+    root.setProperty("--ctl-pop-fg", htmlColorContrast(touchCfg.accentColor));
     root.setProperty("--ctl-pop-size", touchCfg.popSize + "px");
     root.setProperty("--ctl-pop-bottom-margin", touchCfg.popGap + "px");
     root.setProperty("--ctl-pop-hold", touchCfg.popHold + "ms");
@@ -1875,6 +2396,12 @@ if (typeof document !== "undefined") {
     root.setProperty("--loading-emoji-size", touchCfg.loadSize + "px");
     root.setProperty("--loading-emoji-fade", touchCfg.loadFade + "ms");
     root.setProperty("--loading-emoji-opacity", String(touchCfg.loadOpacity));
+    root.setProperty("--topbar-bg", touchCfg.topbarColor);
+    root.setProperty("--page-bg", touchCfg.pageColor);
+    root.setProperty("--controls-bg", touchCfg.controlsBgColor);
+    root.setProperty("--controls-fg", htmlColorContrast(touchCfg.controlsBgColor));
+    root.setProperty("--fx-head-active-bg", touchCfg.accentColor);
+    root.setProperty("--fx-head-active-fg", htmlColorContrast(touchCfg.accentColor));
     const loadingEmojiEl = document.getElementById("loadingEmojiOverlay");
     if (loadingEmojiEl) loadingEmojiEl.textContent = touchCfg.loadChar;
   }
@@ -1893,11 +2420,27 @@ if (typeof document !== "undefined") {
     render();
   }
 
-  function setStatus(text, isError) {
-    const el = $("status");
+  let statusToastTimer = null;
+  function showStatusToast(text, isError) {
+    const el = $("statusToast");
+    if (!el) return;
     el.textContent = text;
     el.classList.toggle("error", !!isError);
-    $("errorBox").textContent = isError ? text : "";
+    el.hidden = !text;
+    clearTimeout(statusToastTimer);
+    if (text) statusToastTimer = setTimeout(() => { el.hidden = true; }, 4000);
+  }
+  function hideStatusToast() {
+    clearTimeout(statusToastTimer);
+    const el = $("statusToast");
+    if (el) { el.hidden = true; el.textContent = ""; el.classList.remove("error"); }
+  }
+  function setStatus(text, isError) {
+    const el = $("statusText");
+    el.textContent = text;
+    el.classList.toggle("error", !!isError);
+    showStatusToast(text, isError);
+    if (!isError) $("errorBox").textContent = "";
   }
   function toast(text) {
     $("errorBox").textContent = text;
@@ -1905,7 +2448,7 @@ if (typeof document !== "undefined") {
   }
 
   /* Resource errors (no memory / CPU max / chain full) are non-modal: the
-   * short error goes in the fixed top-bar #status, the detailed message
+   * short error goes in the status text/toast, the detailed message
    * persists below the Add-effect dropdown (rendered by addHtml). */
   let addErrorDetail = "";
   function resourceErrorShort(status) {
@@ -1916,9 +2459,7 @@ if (typeof document !== "undefined") {
   }
   function showAddError(short, detail) {
     addErrorDetail = detail || "";
-    const st = $("status");
-    st.textContent = short;
-    st.classList.add("error");
+    setStatus(short, true);
     $("errorBox").textContent = "";
     const el = document.getElementById("addError");
     if (el) el.textContent = addErrorDetail;
@@ -1929,15 +2470,16 @@ if (typeof document !== "undefined") {
     if (el) el.textContent = "";
   }
   /* A newly loaded preset invalidates the previous preset's status (e.g. a
-   * "CPU max" / "No memory" from an add there): clear #status and the
-   * Add-dropdown detail. Set when the preset picker reloads the already
-   * active slot (no slot change to detect); consumed by the next refresh. */
+   * "CPU max" / "No memory" from an add there): clear the status text/toast
+   * and the Add-dropdown detail. Set when the preset picker reloads the
+   * already active slot (no slot change to detect); consumed by the next refresh. */
   let pendingPresetLoadClear = false;
   function clearStatusAndAddError() {
     clearAddError();
-    const st = $("status");
+    const st = $("statusText");
     st.textContent = "";
     st.classList.remove("error");
+    hideStatusToast();
   }
 
   /* CPU-max determination lives entirely on the device: it records the
@@ -2458,9 +3000,9 @@ if (typeof document !== "undefined") {
     /* GATE gets its Type field on its own line below the tools row too. */
     let typeHtml = "";
     if (x.kind === 1 && x.engine === 1) {
-      typeHtml = `<label>Type <select data-act="variant" data-fx="${idx}">
-        <option value="0" ${x.variant === 0 ? "selected" : ""}>Gate</option>
-        <option value="1" ${x.variant === 1 ? "selected" : ""}>Auto Gate</option></select></label>`;
+      typeHtml = `<select data-act="variant" data-fx="${idx}" aria-label="Type">
+        <option value="0" ${x.variant === 0 ? "selected" : ""}>TYPE: Gate</option>
+        <option value="1" ${x.variant === 1 ? "selected" : ""}>TYPE: Auto Gate</option></select>`;
     }
     tools += `<button data-act="left" data-fx="${idx}" ${idx === 0 ? "disabled" : ""} aria-label="Move earlier">◀</button>`;
     tools += `<button data-act="right" data-fx="${idx}" ${idx === S.chain.fx.length - 1 ? "disabled" : ""} aria-label="Move later">▶</button>`;
@@ -2486,9 +3028,9 @@ if (typeof document !== "undefined") {
     return i === 0 ? "RBOX" : "";
   }
 
-  /* Presets dropdown, like Scenes below: choosing a slot loads it on the
-   * Box straight away (empty slots become the active, unsaved slot). Save
-   * stores the playing chain in the selected slot. */
+  /* Presets dropdown lives in the top bar, like Scenes there: choosing a
+   * slot loads it on the Box straight away (empty slots become the active,
+   * unsaved slot). Save stores the playing chain in the selected slot. */
   let presetIoVisible = false;
   let presetSettingsAddOpen = false;
   let presetSettingsNewKey = "SCENE_FADE_SPEED";
@@ -2497,15 +3039,8 @@ if (typeof document !== "undefined") {
     if (!S.presets) return "";
     const dirty = S.presets.dirty;
     const active = S.presets.slot;
-    const opts = S.presets.slots.map((s, i) => {
-      const shown = presetDisplayName(i, s);
-      return `<option value="${i}" ${i === active ? "selected" : ""}>PRESET ${i + 1}${shown ? " — " + esc(shown) : ""}${s.used ? "" : " (empty)"}</option>`;
-    }).join("");
     const activeInfo = S.presets.slots[active];
     return `<h2>Presets${dirty ? ' <span class="dot" title="Unsaved changes">●</span>' : ""}</h2>
-      <div class="row">
-        <select data-act="preset" id="presetSel" aria-label="Preset slot">${opts}</select>
-      </div>
       <div class="row">
         <button data-act="renamepreset" ${activeInfo && activeInfo.used ? "" : "disabled"}>Rename</button>
         <button data-act="saveaspreset">Save As</button>
@@ -3185,26 +3720,56 @@ if (typeof document !== "undefined") {
     }
   }
 
-  /* Scenes live directly below Presets. The dropdown shows the active
-   * scene (greyed-out entries do not exist yet); choosing one switches
-   * scenes on the Box. Add appends the next scene; Delete removes the
-   * active one, exactly as on the Box's Scenes screen. */
+  /* The top bar holds the Presets and Scenes dropdowns (50% / 25%) and the
+   * Save button (25%). Dropdown options are refreshed whenever the page
+   * re-renders; the dropdowns themselves stay outside #content so polling
+   * does not rebuild them. */
+  function updateTopbar() {
+    const ps = $("presetSel");
+    if (ps) {
+      if (S.presets && S.presets.slots) {
+        const active = S.presets.slot;
+        ps.innerHTML = S.presets.slots.map((s, i) => {
+          const shown = presetDisplayName(i, s);
+          return `<option value="${i}" ${i === active ? "selected" : ""}>${i + 1}: ${esc(shown)}${s.used ? "" : " (empty)"}</option>`;
+        }).join("");
+        ps.disabled = false;
+      } else {
+        ps.innerHTML = `<option value="">Preset</option>`;
+        ps.disabled = true;
+      }
+    }
+    const ss = $("sceneSel");
+    if (ss) {
+      if (S.chain) {
+        const supported = !!S.chain.scenesSupported;
+        const mask = S.chain.presentMask || 0;
+        const active = S.chain.scene || 1;
+        const present = no => no === 1 || (mask & (1 << (no - 2))) !== 0;
+        ss.innerHTML = [1, 2, 3, 4, 5].map(no =>
+          `<option value="${no}" ${no === active ? "selected" : ""} ${present(no) ? "" : "disabled"}>${no === 1 && mask === 0 ? "S" : "S" + no}</option>`).join("");
+        ss.disabled = !supported;
+      } else {
+        ss.innerHTML = `<option value="">Scene</option>`;
+        ss.disabled = true;
+      }
+    }
+  }
+
+  /* Scenes live directly below Presets. The dropdown in the top bar shows
+   * the active scene (greyed-out entries do not exist yet); choosing one
+   * switches scenes on the Box. Add appends the next scene; Delete removes
+   * the active one, exactly as on the Box's Scenes screen. */
   function scenesHtml() {
     if (!S.chain) return "";
     const supported = !!S.chain.scenesSupported;
     const mask = S.chain.presentMask || 0;
     const active = S.chain.scene || 1;
-    const present = no => no === 1 || (mask & (1 << (no - 2))) !== 0;
-    const opts = [1, 2, 3, 4, 5].map(no =>
-      `<option value="${no}" ${no === active ? "selected" : ""} ${present(no) ? "" : "disabled"}>${no === 1 && mask === 0 ? "S" : "S" + no}</option>`).join("");
     const full = (mask & 15) === 15;
     return `<h2>Scenes</h2>
       <div class="row">
-        <select data-act="scene" id="sceneSel" aria-label="Scene" ${supported ? "" : "disabled"}>${opts}</select>
-      </div>
-      <div class="row">
         <button data-act="addscene" ${supported && !full ? "" : "disabled"}>Add Scene</button>
-        <button data-act="deletescene" ${supported && active > 1 ? "" : "disabled"}>Delete Scene</button>
+        <button data-act="deletescene" ${supported && active > 1 ? "" : "disabled"}>Delete Current Scene</button>
       </div>
       ${supported
         ? `<p class="hint">Save the preset before switching scenes. Unsaved changes are discarded.<br>
@@ -3336,10 +3901,14 @@ if (typeof document !== "undefined") {
         <label>Control height
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlHeight"
             value="${touchCfg.height}" data-act="touchcfg" data-key="height" aria-label="Control height in pt"> pt</label>
-        <label>Popup colour
-          <input class="cfgInput" type="text" id="ctlPopColor" style="width:5.8rem"
-            autocapitalize="off" autocorrect="off" spellcheck="false"
-            value="${touchCfg.popColor}" data-act="touchcfg" data-key="popColor" aria-label="Value popup background colour (hex)"></label>
+        <label>Accent color
+          ${colorDropdownHtml("ctlAccentColor", "accentColor", touchCfg.accentColor, "Accent color")}</label>
+        <label>Top bar background color
+          ${colorDropdownHtml("ctlTopbarColor", "topbarColor", touchCfg.topbarColor, "Top bar background color")}</label>
+        <label>Page background color
+          ${colorDropdownHtml("ctlPageColor", "pageColor", touchCfg.pageColor, "Page background color")}</label>
+        <label>Top bar controls background color
+          ${colorDropdownHtml("ctlControlsBgColor", "controlsBgColor", touchCfg.controlsBgColor, "Top bar controls background color")}</label>
         <label>Popup size
           <input class="cfgInput" type="text" inputmode="numeric" id="ctlPopSize"
             value="${touchCfg.popSize}" data-act="touchcfg" data-key="popSize" aria-label="Value popup font size in pixels"> px</label>
@@ -3397,13 +3966,18 @@ if (typeof document !== "undefined") {
   }
 
   function render() {
+    if (!S.client || !S.chain) {
+      const c = $("content");
+      if (c) c.innerHTML = "";
+      updateTopbar();
+      return;
+    }
     const c = $("content");
-    if (!S.client || !S.chain) { c.innerHTML = ""; return; }
-    c.innerHTML = presetsHtml() + scenesHtml()
-      + `<h2>Effects Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
-      + addHtml() + presetSettingsHtml();
+    c.innerHTML = `<h2>Effects Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
+      + addHtml() + presetsHtml() + scenesHtml() + presetSettingsHtml();
     const touchHost = document.getElementById("touchCfgManager");
     if (touchHost) touchHost.innerHTML = touchCfgHtml();
+    updateTopbar();
     setTopSaveLabel();
   }
 
@@ -3459,11 +4033,7 @@ if (typeof document !== "undefined") {
       presetSettingsNewValue = el.value;
     } else if (act === "touchcfg") {
       const key = el.dataset.key;
-      if (key === "popColor") {
-        const hex = normHex(el.value);
-        if (!hex) return; /* keep the last valid colour while typing */
-        touchCfg.popColor = hex;
-      } else if (key === "loadChar") {
+      if (key === "loadChar") {
         const s = el.value.trim();
         if (s) touchCfg.loadChar = s;
       } else {
@@ -3563,10 +4133,7 @@ if (typeof document !== "undefined") {
       presetSettingsNewValue = el.value;
     } else if (act === "touchcfg") {
       const key = el.dataset.key;
-      if (key === "popColor") {
-        if (!normHex(el.value)) { toast("Popup colour must be a hex colour, e.g. #3000e0."); }
-        el.value = touchCfg.popColor;
-      } else if (key === "loadChar") {
+      if (key === "loadChar") {
         if (!el.value.trim()) toast("Enter a loading emoji character.");
         el.value = touchCfg.loadChar;
       } else {
@@ -3644,7 +4211,19 @@ if (typeof document !== "undefined") {
     if (!el || !S.client) return;
     const act = el.dataset.act;
     const fx = Number(el.dataset.fx);
-    if (act === "left" || act === "right") {
+    if (act === "colorpick") {
+      openColorPicker(el.dataset.key);
+    } else if (act === "colorchoose") {
+      const key = colorPickerKey;
+      const hex = normHex(el.dataset.color);
+      if (key && isHtmlColor(hex)) {
+        touchCfg[key] = hex;
+        saveTouchCfg();
+        applyTouchCfg();
+        updateColorTrigger(key);
+      }
+      closeColorPicker();
+    } else if (act === "left" || act === "right") {
       if (chainLockedByScenes()) { sceneLockAlert(); return; }
       const to = act === "left" ? fx - 1 : fx + 1;
       if (to >= 0 && to < S.chain.fx.length) act2(() => S.client.moveFx(fx, to), true);
@@ -4326,24 +4905,17 @@ if (typeof document !== "undefined") {
   });
 
   /* ---- connection ---- */
-  /* Top-bar Save Preset: first tap arms ("Save?"), second tap within 3s saves
-   * to the dropdown-selected slot with no confirm popup. */
-  let saveArmed = false, saveArmTimer = null;
-  /* Label states (dirty dot when there are unsaved changes), padded with
-   * trailing spaces to the longest text ("Save Preset •") so the fixed-width
-   * button never changes size. */
+  /* Top-bar Save Preset: a single press saves to the dropdown-selected slot
+   * with no confirm popup. */
+  /* The button shows the 💾 emoji; its tooltip/label reflects unsaved changes. */
   function setTopSaveLabel() {
     const b = document.getElementById("topSaveBtn");
     if (!b) return;
     const dirty = !!(S.presets && S.presets.dirty);
-    const base = saveArmed ? (dirty ? "Save? •" : "Save?") : (dirty ? "Save Preset •" : "Save Preset");
-    b.textContent = base.padEnd(13);
-    b.classList.toggle("arming", saveArmed);
-  }
-  function disarmTopSave() {
-    saveArmed = false;
-    clearTimeout(saveArmTimer);
-    setTopSaveLabel();
+    const label = dirty ? "Save preset (unsaved changes)" : "Save preset";
+    b.textContent = "💾";
+    b.title = label;
+    b.setAttribute("aria-label", label);
   }
   function disconnect(text) {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
@@ -4356,15 +4928,16 @@ if (typeof document !== "undefined") {
     pendingPresetLoadClear = false;
     pendingParams.clear();
     $("connectBtn").textContent = "Connect";
+    $("connectBtn").classList.remove("connected");
     $("connectBtn").disabled = false;
     if ($("transportSel")) { $("transportSel").disabled = false; $("transportSel").hidden = false; }
     if ($("connectHint")) $("connectHint").hidden = false;
+    $("topbar").hidden = true;
     $("topSaveBtn").disabled = true;
     $("topSaveBtn").hidden = true;
     $("managerBtn").hidden = true;
     const ms = document.getElementById("managerSection");
     if (ms) ms.hidden = true;
-    disarmTopSave();
     stopLoadingPreview();
     $("portRow").hidden = true;
     render();
@@ -4407,10 +4980,12 @@ if (typeof document !== "undefined") {
     }
     Object.assign(S, { client, transport, input: extra.input || null, output: extra.output || null, hello });
     $("connectBtn").textContent = "Disconnect";
+    $("connectBtn").classList.add("connected");
     $("connectBtn").disabled = false;
     if ($("transportSel")) { $("transportSel").disabled = true; $("transportSel").hidden = true; }
     if ($("connectHint")) $("connectHint").hidden = true;
     $("managerBtn").hidden = false;
+    $("topbar").hidden = false;
     $("topSaveBtn").disabled = false;
     $("topSaveBtn").hidden = false;
     $("appInfo").textContent = `${hello.name} ${hello.version} · Editor ${EDITOR_VERSION}`;
@@ -4513,9 +5088,11 @@ if (typeof document !== "undefined") {
         const hello = await client.hello();
         Object.assign(S, { client, transport: null, hello, input: null, output: null });
         $("connectBtn").textContent = "Disconnect";
+        $("connectBtn").classList.add("connected");
         if ($("transportSel")) { $("transportSel").disabled = true; $("transportSel").hidden = true; }
         if ($("connectHint")) $("connectHint").hidden = true;
         $("managerBtn").hidden = false;
+        $("topbar").hidden = false;
         $("topSaveBtn").disabled = false;
         $("topSaveBtn").hidden = false;
         $("appInfo").textContent = `${hello.name} ${hello.version} · Editor ${EDITOR_VERSION} · demo (simulated Box)`;
@@ -4567,9 +5144,9 @@ if (typeof document !== "undefined") {
   }
 
   $("connectBtn").addEventListener("click", connect);
-  $("topbar").addEventListener("click", e => {
-    if (e.target.closest && e.target.closest("#topSaveBtn")) return;
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  $("colorPickerClose").addEventListener("click", closeColorPicker);
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && !$("colorPickerOverlay").hidden) closeColorPicker();
   });
   $("managerBtn").addEventListener("click", () => {
     const s = document.getElementById("managerSection");
@@ -4598,14 +5175,6 @@ if (typeof document !== "undefined") {
   $("topSaveBtn").addEventListener("click", async () => {
     const btn = $("topSaveBtn");
     if (btn.disabled || !S.client || !S.presets) return;
-    if (!saveArmed) {
-      saveArmed = true;
-      setTopSaveLabel();
-      clearTimeout(saveArmTimer);
-      saveArmTimer = setTimeout(disarmTopSave, 3000);
-      return;
-    }
-    disarmTopSave();
     const sel = document.getElementById("presetSel");
     const slot = sel ? Number(sel.value) : S.presets.slot;
     try {
