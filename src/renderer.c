@@ -647,8 +647,9 @@ void box_ui_render_main_overlay(uint16_t*fb,const box_ui_render_state_t*state){
     }
 }
 
-/* The ADD tile after the pedals: a dashed outline the size of a pedal around a plus
- * glyph. It opens the ADD EFFECT page. */
+/* The ADD tile after the pedals: a solid #555555 tile with a centred plus glyph
+ * (and cyan selection underline); empty placeholders use the same shape in
+ * solid #333333 without a glyph. It opens the ADD EFFECT page. */
 static void draw_plus_glyph(uint16_t *fb, int cx, int cy, int arm, uint32_t color)
 {
     fill(fb, cx - arm, cy - 2, arm * 2 + 1, 5, color);

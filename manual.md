@@ -237,6 +237,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.132
+
+- Web editor (Editor 1.0.42): cache bumped for the updated help text; updated stale ADD-tile
+  code comment.
+
 ### 1.0.131
 
 - Main screen: added another 3 px gap after **CPU** in the CPU readout.
