@@ -156,7 +156,7 @@ backup/restore.
   then launch offline from the home screen/dock (see **Changes** for 0.2.101).
   (The LIVTRA Resona Box Web Editor at livtramusic.com edits the factory preset bank, not this
   app: it cannot see RBOX95's chain or its twelve slots, so use this page instead.)
-- If a preset is saved with an effect that is later uninstalled, its tile shows **MISSING RPK**
+- If a preset is saved with an effect that is later uninstalled, its tile shows **?** (its editor still shows **MISSING RPK**)
   and the rest of the chain still plays. Reinstall the effect and the chain picks it up again;
   you can also remove the tile by long-pressing it twice on the main page.
 
@@ -236,6 +236,14 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.137
+
+- Main screen: effect tile text left inset changed from 3 px to 4 px.
+
+### 1.0.136
+
+- Main screen: a missing RPK effect tile shows **?**.
 
 ### 1.0.135
 

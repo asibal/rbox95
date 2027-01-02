@@ -186,6 +186,7 @@ static const char *tile_display_name(const char *name)
         { "micro gain", "gain" },
         { "micro flanger", "flng" },
         { "micro tremolo", "trem" },
+        { "missing rpk", "?" },
     };
     size_t i;
 
@@ -218,7 +219,7 @@ static void draw_effect_tile(uint16_t *fb, int x, int y, int w,
     uint32_t text_rgb = enabled ? 0xFFFFFFU : dim_rgb24(0xFFFFFFU);
     const int scale = 3;
     const int spacing = 1;
-    const int avail_w = w - 5; /* 3 px left and 2 px right inset */
+    const int avail_w = w - 6; /* 4 px left and 2 px right inset */
     size_t max_chars = (size_t)((avail_w + 1) / (5 * scale + spacing));
     char shown[9];
     size_t n = 0U;
@@ -237,7 +238,7 @@ static void draw_effect_tile(uint16_t *fb, int x, int y, int w,
         ++n;
     }
     shown[n] = '\0';
-    text(fb, x + 3, y + 9, shown, text_rgb, scale, spacing);
+    text(fb, x + 4, y + 9, shown, text_rgb, scale, spacing);
 }
 
 static void draw_effect_art(uint16_t *fb, uint8_t role, int x, int y, int w,
