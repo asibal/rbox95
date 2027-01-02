@@ -32,9 +32,9 @@ buttons and an **Add Preset Setting** button; the name is chosen from a predefin
 (**Scene Fade Speed**, stored as `SCENE_FADE_SPEED`; **Parallel**, stored as `PARALLEL`; and
 **Parallel Mix**, stored as `PARALLEL_MIX`) and the value is entered next to it, with
 key-specific help and validation in the page. The **Scene Fade Speed** value is pre-filled with
-1500 when its key is selected. The **SCENE_FADE_SPEED** key takes a whole number from 0 to 3000 (milliseconds):
+1500 when its key is selected. The **SCENE_FADE_SPEED** key takes 0 or a whole number from 90 to 3000 (milliseconds):
 when scenes are switched on a preset that has it, the changed parameter values fade smoothly
-over that time instead of jumping; absent or 0 keeps the normal instant switch. Switching scenes
+over that time instead of jumping; absent, 0 or a value below 90 keeps the normal instant switch. Switching scenes
 again while a fade is running retargets from the current values, and changing the fade speed
 while it runs retimes the remaining fade; editing a parameter or saving finishes the fade first.
 The **PARALLEL** key takes a block number 1–7 (counting all blocks, including off ones): that
@@ -209,6 +209,11 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.28
+
+- **Scene Fade Speed** minimum is now 90 ms: values below 90 are treated as 0 (disabled/ignored)
+  on the device, and the web editor accepts 0 or 90–3000 ms.
 
 ### 1.0.27
 

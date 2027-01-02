@@ -1300,7 +1300,8 @@ static bool preset_settings_parse(const uint8_t *data, uint32_t len,
             uint16_t ms = (uint16_t)data[pos] |
                           (uint16_t)((uint16_t)data[pos + 1U] << 7);
 
-            out->fade_speed_ms = ms <= 3000U ? ms : 0U;
+            /* Minimum 90 ms: lower non-zero values disable/ignore the fade. */
+            out->fade_speed_ms = (ms >= 90U && ms <= 3000U) ? ms : 0U;
         } else if (id == CS_PRESET_SETTING_PARALLEL && vl == 1U) {
             uint8_t v = data[pos];
 

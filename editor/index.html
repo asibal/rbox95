@@ -339,14 +339,15 @@ const PRESET_SETTING_KEYS = {
     id: 1,
     label: "Scene Fade Speed",
     defaultValue: "1500",
-    description: "Scene Fade Speed: when scene is changed, this fades the changed scene parameters. Enter value in ms (0-3000).",
-    validate: v => /^\d+$/.test(v) && Number(v) >= 0 && Number(v) <= 3000
-      ? null : "Scene Fade Speed must be a whole number from 0 to 3000.",
+    description: "Scene Fade Speed: when scene is changed, this fades the changed scene parameters. Enter value in ms (0 or 90-3000).",
+    validate: v => /^\d+$/.test(v) && (Number(v) === 0 || (Number(v) >= 90 && Number(v) <= 3000))
+      ? null : "Scene Fade Speed must be 0 or a whole number from 90 to 3000.",
     encode: v => { const n = Number(v); return [n & 0x7f, (n >> 7) & 0x7f]; },
     decode: b => {
       if (b.length !== 2) return null;
       const ms = b[0] | (b[1] << 7);
-      return ms <= 3000 ? String(ms) : null;
+      if (ms > 3000) return null;
+      return ms > 0 && ms < 90 ? "0" : String(ms);
     },
   },
   PARALLEL: {

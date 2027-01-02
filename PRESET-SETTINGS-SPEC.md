@@ -53,7 +53,8 @@ Generic validation (`cs_preset_settings_valid`):
   exactly; no trailing partial entry.
 - `SCENE_FADE_SPEED` (`key_id = 1`) must have `value_len = 2` (its value is two
   7-bit groups: `ms = value[0] | (value[1] << 7)`, little-endian; valid range
-  0–3000 ms, invalid/out-of-range values are ignored by the device).
+  0 or 90–3000 ms; values below 90 are treated as 0/disabled, and values above
+  3000 are ignored by the device).
 - `PARALLEL` (`key_id = 2`) and `PARALLEL_MIX` (`key_id = 3`) must have `value_len = 1`
   (one 7-bit-safe byte).
 - Unknown `key_id`s are structurally accepted and preserved verbatim; the
@@ -100,12 +101,12 @@ Records with no settings remain byte-for-byte identical to a plain v3 record.
 ### 3.1 `SCENE_FADE_SPEED` — key ID 1
 
 - Value encoding: two 7-bit-safe bytes, `ms = value[0] | (value[1] << 7)`
-  (0–3000 ms; whole milliseconds).
+  (0 or 90–3000 ms; whole milliseconds; values 1–89 are treated as 0).
 - Web-editor label:
   - Name: **Scene Fade Speed**
   - Description: “Scene Fade Speed: when scene is changed, this fades the
-    changed scene parameters. Enter value in ms (0-3000).”
-  - Validation (web only): whole number 0–3000.
+    changed scene parameters. Enter value in ms (0 or 90-3000).”
+  - Validation (web only): 0 or a whole number 90–3000.
 - Device behavior: when `SCENE_FADE_SPEED` is present with a valid non-zero value
   and optional scenes exist, switching scenes interpolates **all changed
   parameters simultaneously** over the given duration (time-based linear
@@ -116,8 +117,8 @@ Records with no settings remain byte-for-byte identical to a plain v3 record.
   running retimes it from the current progress; changing it to 0 finishes the
   fade at its target. Manual param edits or SAVE finish the fade at its target
   first.
-- Zero, absent or invalid `SCENE_FADE_SPEED` keeps the existing instant scene
-  switching behavior.
+- Zero, absent, invalid or a value below 90 ms (treated as 0) keeps the
+  existing instant scene switching behavior.
 
 ### 3.2 `PARALLEL` — key ID 2
 
