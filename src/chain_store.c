@@ -223,7 +223,7 @@ static uint32_t build_directory_image(const uint16_t *off, const uint16_t *len,
 
     memset(g_dirimage, 0, sizeof(g_dirimage));
     put32(g_dirimage, 0U, CS_DIR_MAGIC);
-    g_dirimage[4] = CS_FORMAT_VERSION;
+    g_dirimage[4] = CS_DIR_VERSION;
     g_dirimage[5] = (uint8_t)entries;
     for (int i = 0; i < entries; ++i) {
         uint32_t o = CS_DIR_HDR + (uint32_t)i * CS_ENTRY_BYTES;
@@ -232,7 +232,7 @@ static uint32_t build_directory_image(const uint16_t *off, const uint16_t *len,
         put16(g_dirimage, o + 2U, len[i]);
         put32(g_dirimage, o + 4U, crc[i]);
         g_dirimage[o + 8U] = state[i];
-        g_dirimage[o + 9U] = CS_FORMAT_VERSION;
+        g_dirimage[o + 9U] = CS_DIR_VERSION;
     }
     put32(g_dirimage, 12U, crc32_bytes(g_dirimage + CS_DIR_HDR,
                                        (uint32_t)entries * CS_ENTRY_BYTES));
@@ -305,7 +305,7 @@ void cs_init(const resona_platform *platform)
         return;
     }
     if (get32(g_dirimage, 0U) != CS_DIR_MAGIC ||
-        g_dirimage[4] != CS_FORMAT_VERSION) {
+        g_dirimage[4] != CS_DIR_VERSION) {
         /* Damaged or a newer format: never overwrite the on-flash
          * directory from init. Payloads stay recoverable (e.g. via the
          * Web Manager's raw store pages); the first explicit save
@@ -350,7 +350,7 @@ void cs_init(const resona_platform *platform)
              * the CRC match at the true entry count. */
             if (P->app_store_read(CS_DIR_OFFSET, g_dirimage, dir_bytes) != RESONA_OK ||
                 get32(g_dirimage, 0U) != CS_DIR_MAGIC ||
-                g_dirimage[4] != CS_FORMAT_VERSION ||
+                g_dirimage[4] != CS_DIR_VERSION ||
                 get32(g_dirimage, 12U) != crc32_bytes(g_dirimage + CS_DIR_HDR,
                                                       (uint32_t)c * CS_ENTRY_BYTES)) {
                 continue;
@@ -411,12 +411,12 @@ bool cs_load_settings(cs_settings_t *out)
     if (P->app_store_read(0U, buf, sizeof(buf)) != RESONA_OK) {
         return false;
     }
-    if (get32(buf, 0U) != CS_SETTINGS_MAGIC || buf[4] != CS_FORMAT_VERSION ||
+    if (get32(buf, 0U) != CS_SETTINGS_MAGIC || buf[4] != CS_SETTINGS_VERSION ||
         get32(buf, 124U) != crc32_bytes(buf, 124U)) {
         return false;
     }
     out->magic = CS_SETTINGS_MAGIC;
-    out->version = CS_FORMAT_VERSION;
+    out->version = CS_SETTINGS_VERSION;
     out->crc32 = get32(buf, 124U);
     out->active_slot = buf[5];
     out->bypass = buf[6];
@@ -451,7 +451,7 @@ int cs_save_settings(const cs_settings_t *in)
         (void)P->app_store_read(0U, buf, sizeof(buf));
     }
     put32(buf, 0U, CS_SETTINGS_MAGIC);
-    buf[4] = CS_FORMAT_VERSION;
+    buf[4] = CS_SETTINGS_VERSION;
     buf[5] = in->active_slot;
     buf[6] = in->bypass;
     buf[7] = in->enc2_valid;
@@ -795,6 +795,201 @@ void cs_pump(void)
 
 /* ---- preset slot records ------------------------------------------------------- */
 
+/* Preset record v3 ('RCS2', PRESET-FORMAT.md): fixed envelope header,
+ * then length-prefixed typed sections, then a whole-record CRC32. The
+ * parser collects sections by type in any order (FX and optional SCENES
+ * today); unknown section types are skipped by length so additive fields
+ * (e.g. a future PRESET_SETTINGS section) do not disturb the envelope. */
+#define CS_SECTION_HDR_BYTES 8U
+
+static bool section_open(uint8_t *buf, uint32_t cap, uint32_t *pos,
+                         uint32_t type, uint8_t version, uint32_t *hdr_pos)
+{
+    if (*pos + CS_SECTION_HDR_BYTES > cap) {
+        return false;
+    }
+    *hdr_pos = *pos;
+    put32(buf, *pos, type);
+    put16(buf, *pos + 4U, 0U); /* payload length placeholder */
+    buf[*pos + 6U] = version;
+    buf[*pos + 7U] = 0U; /* flags: reserved, must be 0 */
+    *pos += CS_SECTION_HDR_BYTES;
+    return true;
+}
+
+static bool section_close(uint8_t *buf, uint32_t *pos, uint32_t hdr_pos)
+{
+    uint32_t plen = *pos - (hdr_pos + CS_SECTION_HDR_BYTES);
+
+    if (plen > 0xFFFFU) {
+        return false;
+    }
+    put16(buf, hdr_pos + 4U, (uint16_t)plen);
+    return true;
+}
+
+/* FX section payload v1: u8 count, u8 reserved, then count effect blocks
+ * (the compact block layout used before: u16 rec_len, fields, pack identity
+ * + crc for packs only, u16 q[param_count]). */
+static bool serialize_fx_section(const cs_slot_t *in, uint8_t *buf, uint32_t cap,
+                                 uint32_t *pos, uint32_t count)
+{
+    uint32_t hdr;
+
+    if (!section_open(buf, cap, pos, CS_SEC_FX_MAGIC, 1U, &hdr)) {
+        return false;
+    }
+    if (*pos + 2U > cap) {
+        return false;
+    }
+    buf[(*pos)++] = (uint8_t)count;
+    buf[(*pos)++] = 0U;
+    for (uint32_t e = 0U; e < count; ++e) {
+        const cs_fx_record_t *r = &in->fx[e];
+        uint32_t start = *pos;
+        uint32_t pc = r->param_count > CG_MAX_PARAMS ? CG_MAX_PARAMS :
+                      r->param_count;
+
+        if (*pos + 8U > cap) {
+            return false;
+        }
+        *pos += 2U; /* rec_len placeholder */
+        buf[(*pos)++] = r->kind;
+        buf[(*pos)++] = r->engine;
+        buf[(*pos)++] = r->variant;
+        buf[(*pos)++] = r->enabled;
+        buf[(*pos)++] = r->model;
+        buf[(*pos)++] = (uint8_t)pc; /* header byte matches the params written */
+        /* Always emit the pack section for packs (id_len may be 0): the
+         * parser expects it whenever a pack block has bytes remaining,
+         * and an empty id must not let it swallow the param bytes. */
+        if (r->kind == FX_KIND_PACK) {
+            uint32_t id_len = 0U;
+
+            while (id_len < CG_PACK_ID_BYTES && r->pack_id[id_len] != '\0') {
+                ++id_len;
+            }
+            if (*pos + 1U + id_len + 4U > cap) {
+                return false;
+            }
+            buf[(*pos)++] = (uint8_t)id_len;
+            memcpy(buf + *pos, r->pack_id, id_len);
+            *pos += id_len;
+            put32(buf, *pos, r->pack_crc32);
+            *pos += 4U;
+        }
+        if (*pos + pc * 2U > cap) {
+            return false;
+        }
+        for (uint32_t p = 0U; p < pc; ++p) {
+            put16(buf, *pos, r->q[p]);
+            *pos += 2U;
+        }
+        put16(buf, start, (uint16_t)(*pos - start));
+    }
+    return section_close(buf, pos, hdr);
+}
+
+/* Scenes section payload v1 (SCENES-SPEC.md §4): u8 present_mask,
+ * u8 union_fx_count, u8 reserved, union table, then dense per-scene blocks.
+ * Omitted entirely when no optional scene is present. */
+static bool serialize_scenes_section(const cs_slot_t *in, uint8_t *buf,
+                                     uint32_t cap, uint32_t *pos,
+                                     uint32_t count)
+{
+    uint32_t mask = 0U;
+    uint32_t hdr;
+    uint8_t ufx[CG_MAX_FX];
+    uint8_t uflags[CG_MAX_FX];
+    uint8_t un[CG_MAX_FX];
+    uint8_t uidx[CG_MAX_FX][CG_MAX_PARAMS];
+    uint32_t ucnt = 0U;
+
+    for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
+        if (in->scene_present[s]) {
+            mask |= 1U << s;
+        }
+    }
+    if (mask == 0U) {
+        return true;
+    }
+    for (uint32_t e = 0U; e < count; ++e) {
+        const cs_fx_record_t *r = &in->fx[e];
+        uint32_t pc = r->param_count > CG_MAX_PARAMS ? CG_MAX_PARAMS :
+                      r->param_count;
+        uint32_t n = 0U;
+        uint32_t en = 0U;
+
+        for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
+            if (in->scene_present[s] &&
+                (in->scene_enabled[s][e] != 0U) != (r->enabled != 0U)) {
+                en = 1U;
+            }
+        }
+        for (uint32_t p = 0U; p < pc; ++p) {
+            for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
+                if (in->scene_present[s] && in->scene_q[s][e][p] != r->q[p]) {
+                    uidx[ucnt][n++] = (uint8_t)p;
+                    break;
+                }
+            }
+        }
+        if (en != 0U || n != 0U) {
+            ufx[ucnt] = (uint8_t)e;
+            uflags[ucnt] = (uint8_t)en;
+            un[ucnt] = (uint8_t)n;
+            ++ucnt;
+        }
+    }
+    if (!section_open(buf, cap, pos, CS_SEC_SCENES_MAGIC, 1U, &hdr)) {
+        return false;
+    }
+    if (*pos + 3U > cap) {
+        return false;
+    }
+    buf[(*pos)++] = (uint8_t)mask;
+    buf[(*pos)++] = (uint8_t)ucnt;
+    buf[(*pos)++] = 0U;
+    for (uint32_t u = 0U; u < ucnt; ++u) {
+        if (*pos + 3U + un[u] > cap) {
+            return false;
+        }
+        buf[(*pos)++] = ufx[u];
+        buf[(*pos)++] = uflags[u];
+        buf[(*pos)++] = un[u];
+        memcpy(buf + *pos, uidx[u], un[u]);
+        *pos += un[u];
+    }
+    for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
+        uint32_t slen = 3U;
+
+        if (!in->scene_present[s]) {
+            continue;
+        }
+        for (uint32_t u = 0U; u < ucnt; ++u) {
+            slen += (uflags[u] & 1U) + 2U * un[u];
+        }
+        if (*pos + slen > cap) {
+            return false;
+        }
+        put16(buf, *pos, (uint16_t)slen);
+        buf[*pos + 2U] = (uint8_t)(s + 2U);
+        *pos += 3U;
+        for (uint32_t u = 0U; u < ucnt; ++u) {
+            uint32_t e = ufx[u];
+
+            if (uflags[u] & 1U) {
+                buf[(*pos)++] = in->scene_enabled[s][e] ? 1U : 0U;
+            }
+            for (uint32_t j = 0U; j < un[u]; ++j) {
+                put16(buf, *pos, in->scene_q[s][e][uidx[u][j]]);
+                *pos += 2U;
+            }
+        }
+    }
+    return section_close(buf, pos, hdr);
+}
+
 static bool serialize_slot(const cs_slot_t *in, uint8_t *buf, uint32_t cap,
                            uint32_t *out_len)
 {
@@ -810,367 +1005,305 @@ static bool serialize_slot(const cs_slot_t *in, uint8_t *buf, uint32_t cap,
     }
     memset(buf, 0, 10U + name_len);
     put32(buf, 0U, CS_SLOT_MAGIC);
-    buf[4] = CS_FORMAT_VERSION;
-    buf[5] = (uint8_t)count;
-    buf[6] = in->bypass;
-    buf[7] = (uint8_t)name_len;
+    buf[4] = CS_RECORD_VERSION;
+    buf[5] = in->bypass;
+    buf[6] = (uint8_t)name_len;
+    buf[7] = 0U; /* flags: reserved, must be 0 */
     memcpy(buf + 10U, in->name, name_len);
     pos = 10U + name_len;
-    for (uint32_t e = 0U; e < count; ++e) {
-        const cs_fx_record_t *r = &in->fx[e];
-        uint32_t start = pos;
-        uint32_t pc = r->param_count > CG_MAX_PARAMS ? CG_MAX_PARAMS : r->param_count;
-
-        if (pos + 8U > cap) {
-            return false;
-        }
-        pos += 2U; /* rec_len placeholder */
-        buf[pos++] = r->kind;
-        buf[pos++] = r->engine;
-        buf[pos++] = r->variant;
-        buf[pos++] = r->enabled;
-        buf[pos++] = r->model;
-        buf[pos++] = (uint8_t)pc; /* header byte matches the params written */
-        /* Always emit the pack section for packs (id_len may be 0): the
-         * parser expects it whenever a pack record has bytes remaining,
-         * and an empty id must not let it swallow the param bytes. */
-        if (r->kind == FX_KIND_PACK) {
-            uint32_t id_len = 0U;
-
-            while (id_len < CG_PACK_ID_BYTES && r->pack_id[id_len] != '\0') {
-                ++id_len;
-            }
-            if (pos + 1U + id_len + 4U > cap) {
-                return false;
-            }
-            buf[pos++] = (uint8_t)id_len;
-            memcpy(buf + pos, r->pack_id, id_len);
-            pos += id_len;
-            put32(buf, pos, r->pack_crc32);
-            pos += 4U;
-        }
-        if (pos + pc * 2U > cap) {
-            return false;
-        }
-        for (uint32_t p = 0U; p < pc; ++p) {
-            put16(buf, pos, r->q[p]);
-            pos += 2U;
-        }
-        put16(buf, start, (uint16_t)(pos - start));
-    }
-    {
-        /* Optional scenes section ('RSC1', SCENES-SPEC.md §4): per effect,
-         * the union of parameters (plus enabled) that differ from the base
-         * in any present scene, then dense absolute values per scene in
-         * union order. Omitted entirely when no optional scene exists. */
-        uint32_t mask = 0U;
-
-        for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
-            if (in->scene_present[s]) {
-                mask |= 1U << s;
-            }
-        }
-        if (mask != 0U) {
-            uint8_t ufx[CG_MAX_FX];
-            uint8_t uflags[CG_MAX_FX];
-            uint8_t un[CG_MAX_FX];
-            uint8_t uidx[CG_MAX_FX][CG_MAX_PARAMS];
-            uint32_t ucnt = 0U;
-            uint32_t sec_start = pos;
-
-            for (uint32_t e = 0U; e < count; ++e) {
-                const cs_fx_record_t *r = &in->fx[e];
-                uint32_t pc = r->param_count > CG_MAX_PARAMS ? CG_MAX_PARAMS :
-                              r->param_count;
-                uint32_t n = 0U;
-                uint32_t en = 0U;
-
-                for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
-                    if (in->scene_present[s] &&
-                        (in->scene_enabled[s][e] != 0U) != (r->enabled != 0U)) {
-                        en = 1U;
-                    }
-                }
-                for (uint32_t p = 0U; p < pc; ++p) {
-                    for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
-                        if (in->scene_present[s] &&
-                            in->scene_q[s][e][p] != r->q[p]) {
-                            uidx[ucnt][n++] = (uint8_t)p;
-                            break;
-                        }
-                    }
-                }
-                if (en != 0U || n != 0U) {
-                    ufx[ucnt] = (uint8_t)e;
-                    uflags[ucnt] = (uint8_t)en;
-                    un[ucnt] = (uint8_t)n;
-                    ++ucnt;
-                }
-            }
-            if (pos + 10U > cap) {
-                return false;
-            }
-            put32(buf, pos, CS_SCENE_MAGIC);
-            put16(buf, pos + 4U, 0U); /* section_len placeholder */
-            buf[pos + 6U] = 1U; /* section version */
-            buf[pos + 7U] = (uint8_t)mask;
-            buf[pos + 8U] = (uint8_t)ucnt;
-            buf[pos + 9U] = 0U;
-            pos += 10U;
-            for (uint32_t u = 0U; u < ucnt; ++u) {
-                if (pos + 3U + un[u] > cap) {
-                    return false;
-                }
-                buf[pos++] = ufx[u];
-                buf[pos++] = uflags[u];
-                buf[pos++] = un[u];
-                memcpy(buf + pos, uidx[u], un[u]);
-                pos += un[u];
-            }
-            for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
-                uint32_t slen = 3U;
-
-                if (!in->scene_present[s]) {
-                    continue;
-                }
-                for (uint32_t u = 0U; u < ucnt; ++u) {
-                    slen += (uflags[u] & 1U) + 2U * un[u];
-                }
-                if (pos + slen + 4U > cap) {
-                    return false;
-                }
-                put16(buf, pos, (uint16_t)slen);
-                buf[pos + 2U] = (uint8_t)(s + 2U);
-                pos += 3U;
-                for (uint32_t u = 0U; u < ucnt; ++u) {
-                    uint32_t e = ufx[u];
-
-                    if (uflags[u] & 1U) {
-                        buf[pos++] = in->scene_enabled[s][e] ? 1U : 0U;
-                    }
-                    for (uint32_t j = 0U; j < un[u]; ++j) {
-                        put16(buf, pos, in->scene_q[s][e][uidx[u][j]]);
-                        pos += 2U;
-                    }
-                }
-            }
-            put16(buf, sec_start + 4U, (uint16_t)(pos - sec_start));
-        }
+    if (!serialize_fx_section(in, buf, cap, &pos, count) ||
+        !serialize_scenes_section(in, buf, cap, &pos, count)) {
+        return false;
     }
     if (pos + 4U > cap) {
         return false;
     }
-    put16(buf, 8U, (uint16_t)(pos + 4U));
+    put16(buf, 8U, (uint16_t)(pos + 4U)); /* total record length incl CRC */
     put32(buf, pos, crc32_bytes(buf, pos));
     *out_len = pos + 4U;
     return true;
 }
 
-static bool parse_slot(const uint8_t *buf, uint32_t len, cs_slot_t *out)
+/* FX section payload v1. Fills out->fx/out->count; false on any malformed
+ * field, partial effect block or unexpected trailing payload bytes. */
+static bool parse_fx_section(const uint8_t *buf, uint32_t len, cs_slot_t *out)
 {
     uint32_t count;
-    uint32_t name_len;
     uint32_t pos;
-    uint32_t end;
-    uint32_t parsed = 0U;
 
-    if (len < 14U || get32(buf, 0U) != CS_SLOT_MAGIC ||
-        buf[4] != CS_FORMAT_VERSION || get16(buf, 8U) != len ||
-        get32(buf, len - 4U) != crc32_bytes(buf, len - 4U)) {
+    if (len < 2U || buf[1] != 0U) {
         return false;
     }
-    memset(out, 0, sizeof(*out));
-    out->magic = CS_SLOT_MAGIC;
-    out->version = CS_FORMAT_VERSION;
-    out->crc32 = get32(buf, len - 4U);
-    count = buf[5] > CG_MAX_FX ? CG_MAX_FX : buf[5];
+    count = buf[0];
+    if (count > CG_MAX_FX) {
+        return false;
+    }
     out->count = (uint8_t)count;
-    out->bypass = buf[6];
-    name_len = buf[7];
-    if (name_len > 15U || 10U + name_len > len - 4U) {
-        return false;
-    }
-    memcpy(out->name, buf + 10U, name_len);
-    out->name[name_len] = '\0';
-    pos = 10U + name_len;
-    end = len - 4U;
-    while (parsed < count && pos + 8U <= end) {
-        uint32_t rec_len = get16(buf, pos);
-        cs_fx_record_t *r;
+    pos = 2U;
+    for (uint32_t e = 0U; e < count; ++e) {
+        cs_fx_record_t *r = &out->fx[e];
+        uint32_t rec_len;
+        uint32_t rest;
         uint32_t o;
 
-        if (rec_len < 8U || pos + rec_len > end) {
-            break;
+        if (pos + 8U > len) {
+            return false;
         }
-        r = &out->fx[parsed];
+        rec_len = get16(buf, pos);
+        rest = pos + rec_len;
+        if (rec_len < 8U || rest > len) {
+            return false;
+        }
         r->kind = buf[pos + 2U];
         r->engine = buf[pos + 3U];
         r->variant = buf[pos + 4U];
         r->enabled = buf[pos + 5U];
         r->model = buf[pos + 6U];
         r->param_count = buf[pos + 7U];
+        if (r->param_count > CG_MAX_PARAMS) {
+            return false;
+        }
         o = pos + 8U;
-        if (r->kind == FX_KIND_PACK && o < pos + rec_len) {
-            uint32_t id_len = buf[o++];
-            uint32_t avail = pos + rec_len - o;
+        if (r->kind == FX_KIND_PACK) {
+            uint32_t id_len;
 
-            if (id_len > CG_PACK_ID_BYTES || id_len > avail) {
-                break; /* reject rather than misalign the record stream */
+            if (o >= rest) {
+                return false;
+            }
+            id_len = buf[o++];
+            if (id_len > CG_PACK_ID_BYTES || o + id_len + 4U > rest) {
+                return false;
             }
             memcpy(r->pack_id, buf + o, id_len);
             r->pack_id[id_len] = '\0';
             o += id_len;
-            if (o + 4U <= pos + rec_len) {
-                r->pack_crc32 = get32(buf, o);
-                o += 4U;
-            }
+            r->pack_crc32 = get32(buf, o);
+            o += 4U;
+        } else if (r->kind != FX_KIND_FACTORY) {
+            return false;
         }
-        {
-            uint32_t avail = (pos + rec_len - o) / 2U;
-            uint32_t pc = r->param_count > CG_MAX_PARAMS ? CG_MAX_PARAMS :
-                          r->param_count;
-
-            if (pc > avail) {
-                pc = avail;
-            }
-            for (uint32_t p = 0U; p < pc; ++p) {
-                r->q[p] = get16(buf, o + p * 2U);
-            }
-            r->param_count = (uint8_t)pc;
+        if (o + (uint32_t)r->param_count * 2U > rest) {
+            return false;
         }
-        pos += rec_len;
-        ++parsed;
+        for (uint32_t p = 0U; p < r->param_count; ++p) {
+            r->q[p] = get16(buf, o + p * 2U);
+        }
+        /* Bytes after the declared parameters inside rec_len are reserved
+         * for future additive effect fields; ignore them. */
+        pos = rest;
     }
-    out->count = (uint8_t)parsed;
-    if ((count == 0U || parsed == count) && pos + 10U <= end &&
-        get32(buf, pos) == CS_SCENE_MAGIC) {
-        /* Optional scenes section (SCENES-SPEC.md §4). Validated fully
-         * before anything is committed; on any inconsistency the section
-         * is ignored and the base preset stands with no optional scenes. */
-        uint32_t sec_len = get16(buf, pos + 4U);
-        uint32_t mask = buf[pos + 7U];
-        uint32_t ucnt = buf[pos + 8U];
-        uint32_t sec_end = pos + sec_len;
-        uint32_t dense_len = 3U;
-        uint8_t ufx[CG_MAX_FX];
-        uint8_t uflags[CG_MAX_FX];
-        uint8_t un[CG_MAX_FX];
-        uint8_t uidx[CG_MAX_FX][CG_MAX_PARAMS];
-        uint32_t u = pos + 10U;
-        uint32_t prev_fx = 0U;
-        bool ok = buf[pos + 6U] == 1U && buf[pos + 9U] == 0U && mask != 0U &&
-                  (mask & 0xF0U) == 0U && ucnt <= CG_MAX_FX && sec_len >= 10U &&
-                  sec_end == end;
+    return pos == len;
+}
 
-        for (uint32_t ui = 0U; ok && ui < ucnt; ++ui) {
-            uint32_t fx;
-            uint32_t flags;
-            uint32_t n;
-            uint32_t prev_p = 0U;
+/* Scenes section payload v1 (SCENES-SPEC.md §4). Validated fully before
+ * anything is committed; false leaves the base preset intact with no
+ * optional scenes. */
+static bool parse_scenes_section(const uint8_t *buf, uint32_t len,
+                                 cs_slot_t *out)
+{
+    uint32_t mask;
+    uint32_t ucnt;
+    uint32_t dense_len = 3U;
+    uint8_t ufx[CG_MAX_FX];
+    uint8_t uflags[CG_MAX_FX];
+    uint8_t un[CG_MAX_FX];
+    uint8_t uidx[CG_MAX_FX][CG_MAX_PARAMS];
+    uint32_t u;
+    uint32_t w;
+    uint32_t prev_fx = 0U;
+    bool ok;
 
-            if (u + 3U > sec_end) {
-                ok = false;
-                break;
-            }
-            fx = buf[u];
-            flags = buf[u + 1U];
-            n = buf[u + 2U];
-            if (fx >= parsed || (ui != 0U && fx <= prev_fx) ||
-                (flags & ~1U) != 0U || n > CG_MAX_PARAMS ||
-                u + 3U + n > sec_end) {
-                ok = false;
-                break;
-            }
-            for (uint32_t j = 0U; j < n; ++j) {
-                uint32_t p = buf[u + 3U + j];
+    if (len < 3U) {
+        return false;
+    }
+    mask = buf[0];
+    ucnt = buf[1];
+    ok = buf[2] == 0U && mask != 0U && (mask & 0xF0U) == 0U &&
+         ucnt <= CG_MAX_FX;
+    u = 3U;
+    for (uint32_t ui = 0U; ok && ui < ucnt; ++ui) {
+        uint32_t fx;
+        uint32_t flags;
+        uint32_t n;
+        uint32_t prev_p = 0U;
 
-                if (p >= out->fx[fx].param_count || (j != 0U && p <= prev_p)) {
-                    ok = false;
-                    break;
-                }
-                uidx[ui][j] = (uint8_t)p;
-                prev_p = p;
-            }
-            if (!ok) {
-                break;
-            }
-            ufx[ui] = (uint8_t)fx;
-            uflags[ui] = (uint8_t)flags;
-            un[ui] = (uint8_t)n;
-            dense_len += (flags & 1U) + 2U * n;
-            prev_fx = fx;
-            u += 3U + n;
+        if (u + 3U > len) {
+            ok = false;
+            break;
         }
-        {
-            uint32_t w = u;
-
-            for (uint32_t s = 0U; ok && s < CS_SCENE_COUNT; ++s) {
-                uint32_t cur;
-
-                if ((mask & (1U << s)) == 0U) {
-                    continue;
-                }
-                if (w + dense_len > sec_end || get16(buf, w) != dense_len ||
-                    buf[w + 2U] != (uint8_t)(s + 2U)) {
-                    ok = false;
-                    break;
-                }
-                cur = w + 3U;
-                for (uint32_t ui = 0U; ui < ucnt; ++ui) {
-                    if (uflags[ui] & 1U) {
-                        if (buf[cur] > 1U) {
-                            ok = false;
-                            break;
-                        }
-                        ++cur;
-                    }
-                    cur += 2U * un[ui];
-                }
-                if (!ok || cur != w + dense_len) {
-                    ok = false;
-                    break;
-                }
-                w += dense_len;
-            }
-            if (ok && w != sec_end) {
-                ok = false;
-            }
+        fx = buf[u];
+        flags = buf[u + 1U];
+        n = buf[u + 2U];
+        if (fx >= out->count || (ui != 0U && fx <= prev_fx) ||
+            (flags & ~1U) != 0U || n > CG_MAX_PARAMS ||
+            u + 3U + n > len) {
+            ok = false;
+            break;
         }
-        if (ok) {
-            uint32_t w = u;
+        for (uint32_t j = 0U; j < n; ++j) {
+            uint32_t p = buf[u + 3U + j];
 
-            for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
-                if ((mask & (1U << s)) == 0U) {
-                    continue;
-                }
-                out->scene_present[s] = 1U;
-                for (uint32_t e = 0U; e < parsed; ++e) {
-                    out->scene_enabled[s][e] = out->fx[e].enabled ? 1U : 0U;
-                    for (uint32_t p = 0U; p < out->fx[e].param_count; ++p) {
-                        out->scene_q[s][e][p] = out->fx[e].q[p];
-                    }
-                }
+            if (p >= out->fx[fx].param_count || (j != 0U && p <= prev_p)) {
+                ok = false;
+                break;
             }
-            for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
-                if ((mask & (1U << s)) == 0U) {
-                    continue;
-                }
-                w += 3U;
-                for (uint32_t ui = 0U; ui < ucnt; ++ui) {
-                    uint32_t e = ufx[ui];
+            uidx[ui][j] = (uint8_t)p;
+            prev_p = p;
+        }
+        if (!ok) {
+            break;
+        }
+        ufx[ui] = (uint8_t)fx;
+        uflags[ui] = (uint8_t)flags;
+        un[ui] = (uint8_t)n;
+        dense_len += (flags & 1U) + 2U * n;
+        prev_fx = fx;
+        u += 3U + n;
+    }
+    w = u;
+    for (uint32_t s = 0U; ok && s < CS_SCENE_COUNT; ++s) {
+        uint32_t cur;
 
-                    if (uflags[ui] & 1U) {
-                        out->scene_enabled[s][e] = buf[w++];
-                    }
-                    for (uint32_t j = 0; j < un[ui]; ++j) {
-                        out->scene_q[s][e][uidx[ui][j]] = get16(buf, w);
-                        w += 2U;
-                    }
+        if ((mask & (1U << s)) == 0U) {
+            continue;
+        }
+        if (w + dense_len > len || get16(buf, w) != dense_len ||
+            buf[w + 2U] != (uint8_t)(s + 2U)) {
+            ok = false;
+            break;
+        }
+        cur = w + 3U;
+        for (uint32_t ui = 0U; ui < ucnt; ++ui) {
+            if (uflags[ui] & 1U) {
+                if (buf[cur] > 1U) {
+                    ok = false;
+                    break;
                 }
+                ++cur;
+            }
+            cur += 2U * un[ui];
+        }
+        if (!ok || cur != w + dense_len) {
+            ok = false;
+            break;
+        }
+        w += dense_len;
+    }
+    if (ok && w != len) {
+        ok = false;
+    }
+    if (!ok) {
+        return false;
+    }
+    for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
+        if ((mask & (1U << s)) == 0U) {
+            continue;
+        }
+        out->scene_present[s] = 1U;
+        for (uint32_t e = 0U; e < out->count; ++e) {
+            out->scene_enabled[s][e] = out->fx[e].enabled ? 1U : 0U;
+            for (uint32_t p = 0U; p < out->fx[e].param_count; ++p) {
+                out->scene_q[s][e][p] = out->fx[e].q[p];
             }
         }
     }
-    return count == 0U || parsed == count;
+    w = u;
+    for (uint32_t s = 0U; s < CS_SCENE_COUNT; ++s) {
+        if ((mask & (1U << s)) == 0U) {
+            continue;
+        }
+        w += 3U;
+        for (uint32_t ui = 0U; ui < ucnt; ++ui) {
+            uint32_t e = ufx[ui];
+
+            if (uflags[ui] & 1U) {
+                out->scene_enabled[s][e] = buf[w++];
+            }
+            for (uint32_t j = 0U; j < un[ui]; ++j) {
+                out->scene_q[s][e][uidx[ui][j]] = get16(buf, w);
+                w += 2U;
+            }
+        }
+    }
+    return true;
+}
+
+static bool parse_slot(const uint8_t *buf, uint32_t len, cs_slot_t *out)
+{
+    static const uint8_t NO_SECTION[1] = { 0U };
+    const uint8_t *fx_payload = NO_SECTION;
+    const uint8_t *scene_payload = NO_SECTION;
+    uint32_t fx_len = 0U;
+    uint32_t scene_len = 0U;
+    bool has_fx = false;
+    bool has_scenes = false;
+    uint32_t name_len;
+    uint32_t pos;
+    uint32_t end;
+
+    if (len < 14U || get32(buf, 0U) != CS_SLOT_MAGIC ||
+        buf[4] != CS_RECORD_VERSION || buf[7] != 0U ||
+        get16(buf, 8U) != len || get32(buf, len - 4U) != crc32_bytes(buf, len - 4U)) {
+        return false;
+    }
+    name_len = buf[6];
+    if (name_len > 15U || 10U + name_len > len - 4U) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    out->magic = CS_SLOT_MAGIC;
+    out->version = CS_RECORD_VERSION;
+    out->bypass = buf[5];
+    out->crc32 = get32(buf, len - 4U);
+    memcpy(out->name, buf + 10U, name_len);
+    out->name[name_len] = '\0';
+    pos = 10U + name_len;
+    end = len - 4U;
+    while (pos < end) {
+        uint32_t type;
+        uint32_t plen;
+        uint32_t pstart;
+        uint8_t version;
+
+        if (pos + CS_SECTION_HDR_BYTES > end) {
+            return false;
+        }
+        type = get32(buf, pos);
+        plen = get16(buf, pos + 4U);
+        version = buf[pos + 6U];
+        pstart = pos + CS_SECTION_HDR_BYTES;
+        if (pstart + plen > end) {
+            return false;
+        }
+        if (type == CS_SEC_FX_MAGIC && version == 1U) {
+            if (buf[pos + 7U] != 0U || has_fx) {
+                return false;
+            }
+            fx_payload = buf + pstart;
+            fx_len = plen;
+            has_fx = true;
+        } else if (type == CS_SEC_SCENES_MAGIC && version == 1U) {
+            if (buf[pos + 7U] != 0U || has_scenes) {
+                return false;
+            }
+            scene_payload = buf + pstart;
+            scene_len = plen;
+            has_scenes = true;
+        }
+        /* Unknown section types/versions are skipped by length; the record
+         * still loads if the required sections are present. */
+        pos = pstart + plen;
+    }
+    if (pos != end || !has_fx || !parse_fx_section(fx_payload, fx_len, out)) {
+        return false;
+    }
+    if (has_scenes && !parse_scenes_section(scene_payload, scene_len, out)) {
+        /* Invalid scene section: ignore scenes completely, keep base. */
+        memset(out->scene_present, 0, sizeof(out->scene_present));
+        memset(out->scene_enabled, 0, sizeof(out->scene_enabled));
+        memset(out->scene_q, 0, sizeof(out->scene_q));
+    }
+    return true;
 }
 
 bool cs_load_slot(int slot, cs_slot_t *out)

@@ -12,8 +12,13 @@ auto-save on switch replaced by auto-discard (§3.4) in 0.2.78;
 S-only header label when no optional scene exists (§3.8) in 0.2.79.
 Decision I confirmed by the requester; decisions A–H are implemented as
 assumed below.
-Applies to: rbox95 app storage format v2 (`src/chain_store.c` / `src/chain_store.h`),
-preset handling in `src/chain.c`, header rendering in `src/renderer.c`.
+Applies to: rbox95 preset handling in `src/chain.c`, header rendering in
+`src/renderer.c`, and storage in `src/chain_store.c` / `src/chain_store.h`.
+Since 0.2.157 the preset record envelope is format v3 (`RCS2`): scene data
+lives in the payload of an optional `RSN1` section (see `PRESET-FORMAT.md`);
+all scene semantics and validation rules below are unchanged. The legacy
+on-flash offsets in §4 describe the pre-0.2.157 `RSC1` section layout; the
+current `RSN1` payload layout is in `PRESET-FORMAT.md`.
 
 ## 1. Purpose
 

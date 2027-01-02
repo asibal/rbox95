@@ -184,6 +184,12 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.157
+
+- Preset storage uses a new section-based format (no sound or control changes).
+  Presets saved by earlier versions are not converted: they read as blank slots, and
+  their stored data stays on the box until you save a preset into that slot again.
+
 ### 0.2.156
 
 - Support for the **Multiverb** (`org.vard.multiverb`), **ITG BOMBDROP DSP**

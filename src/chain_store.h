@@ -1,24 +1,33 @@
 /* RBOX95 App-owned settings and preset slots. GPL-3.0 licensed.
  *
- * On-flash format v2 (fresh start, no migration from v1):
+ * App store layout (4 KiB on the device):
  *   offset 0    settings, 128 bytes at documented byte offsets, crc32 @124
- *   offset 128  directory: 16-byte header (magic 'RCD1', version, capacity,
+ *   offset 128  directory: 16-byte header (magic 'RCD1', version 2, capacity,
  *               crc32 of the entries) + CS_MAX_SLOTS 16-byte entries
- *               {u16 offset, u16 length, u32 crc32, u8 state, u8 version, pad}
- *   payload area  slot payloads: variable-length records (magic 'RCS1'):
- *               header, name, then per-effect records {u16 rec_len, fields,
- *               pack id + crc for packs only, u16 params[param_count]},
- *               then an optional scenes section ('RSC1', SCENES-SPEC.md),
- *               crc32 last. Directory is written last as the commit point.
+ *               {u16 offset, u16 length, u32 crc32, u8 state, u8 version, pad}.
+ *               Directory geometry/version is unchanged by preset format v3.
+ *   payload area  slot payloads: variable-length records (magic 'RCS2',
+ *               see PRESET-FORMAT.md), then the user catalog blob and the
+ *               extension record. Directory is written last on every save as
+ *               the commit point.
  * The directory holds CS_MAX_SLOTS preset entries plus one catalog entry
  * (index CS_MAX_SLOTS) holding the user-supplied pack ID catalog blob
  * (magic 'RCC1', up to CS_USER_CATALOG_MAX name->id pairs), so user IDs
  * share the payload pool with presets without reducing the preset count.
- * A v2 store written before the catalog existed has 12 directory entries;
+ * A store written before the catalog existed has 12 directory entries;
  * the first catalog save expands it to 13 via compaction (presets kept).
+ *
+ * Preset record format v3 ('RCS2') is a Greenfield section envelope: a
+ * fixed record header (magic, version, bypass, name, total length), then a
+ * table of length-prefixed, typed sections, then a whole-record CRC32.
+ * Sections currently defined: FX ('RFX1', the effect chain) and optional
+ * SCENES ('RSN1', S2-S5 union encoding). Unknown section types are skipped
+ * by their length, leaving the format ready for additive features (e.g. a
+ * future PRESET_SETTINGS section). Old format v2 slot records ('RCS1') are
+ * not parsed: the slot reads as an empty/blank preset, and the old bytes
+ * stay untouched on flash until that preset is saved in the new format.
  * Records are serialized explicitly (little-endian); the structs below are
- * RAM-side only. Future fields append inside records (readers skip unknown
- * tail bytes via rec_len / ignore reserved settings bytes). */
+ * RAM-side only. */
 #ifndef CHAIN_STORE_H
 #define CHAIN_STORE_H
 
@@ -37,14 +46,16 @@
 
 #define CS_SETTINGS_MAGIC 0x33484352U /* 'RCH3' */
 #define CS_DIR_MAGIC      0x31444352U /* 'RCD1' */
-#define CS_SLOT_MAGIC     0x31534352U /* 'RCS1' */
+#define CS_SLOT_MAGIC     0x32534352U /* 'RCS2': preset record envelope */
 #define CS_CATALOG_MAGIC  0x31434352U /* 'RCC1' */
 #define CS_EXT_MAGIC      0x31584552U /* 'REX1': generic extension wrapper */
 #define CS_MIDI_MAP_MAGIC 0x314D4352U /* 'RCM1': custom MIDI control map feature */
-#define CS_SCENE_MAGIC    0x31435352U /* 'RSC1': optional scenes section in a slot record */
+#define CS_SEC_FX_MAGIC   0x31584652U /* 'RFX1': FX section */
+#define CS_SEC_SCENES_MAGIC 0x314E5352U /* 'RSN1': optional scenes section */
 #define CS_SCENE_COUNT    4U /* optional scenes S2..S5 (index 0 = S2) */
-#define CS_FORMAT_VERSION 2U
-#define CS_RECORD_VERSION CS_FORMAT_VERSION
+#define CS_SETTINGS_VERSION 2U /* settings region format (unchanged) */
+#define CS_DIR_VERSION    2U   /* directory format (unchanged) */
+#define CS_RECORD_VERSION 3U   /* preset record format ('RCS2' envelope) */
 
 typedef struct cs_settings {
     uint32_t magic;
@@ -147,10 +158,10 @@ int cs_load_user_catalog(cs_catalog_entry_t *out, int max_out);
 int cs_save_user_catalog(const cs_catalog_entry_t *entries, int count);
 
 /* Custom MIDI controls live in the legacy snapshot extension directory entry
- * (index CS_SNAPSHOT_IDX), wrapped in CS_EXT_MAGIC + a feature magic so old
- * firmware ignores the unknown record. Register the feature magic during app
- * init; a future build that removes the feature stops registering it and
- * cs_save_settings() prunes the orphaned extension on the next Settings save. */
+ * (index CS_SNAPSHOT_IDX), wrapped in CS_EXT_MAGIC + a feature magic;
+ * register the feature magic during app init and a future build that no
+ * longer supports it prunes the orphaned extension on the next Settings
+ * save. */
 void cs_register_extension(uint32_t feature_magic);
 int cs_load_midi_map(cs_midi_map_entry_t *out, int max_out);
 int cs_save_midi_map(const cs_midi_map_entry_t *entries, int count);
