@@ -2526,11 +2526,10 @@ if (typeof document !== "undefined") {
   }
 
   /* Rename/Save As prompt flows. A cancelled prompt (null) just does
-   * nothing; an invalid entry alerts and also sends nothing. The name
-   * limit is 5 printable ASCII chars (the rename input cap); the stored
-   * format still reads names up to 15 chars, so older longer names keep
-   * working. An unchanged name is accepted as-is, even a legacy one
-   * over the cap. */
+   * nothing. Rename removes non-printable-ASCII characters and truncates
+   * to the 5-character cap before saving; an empty result after cleaning
+   * is not a valid name, so it alerts. An unchanged name is accepted
+   * as-is, even a legacy one over the cap. */
   function renameActivePreset() {
     if (!S.client || !S.presets) return;
     const sel = document.getElementById("presetSel");
@@ -2543,10 +2542,10 @@ if (typeof document !== "undefined") {
     const current = presetDisplayName(slot, info) || `PRESET ${slot + 1}`;
     const entered = prompt(`New name for preset ${slot + 1} (up to 5 characters):`, current);
     if (entered === null) return;
-    const name = entered.trim();
+    const name = entered.trim().replace(/[^\x20-\x7e]/g, "").slice(0, 5);
     if (name === current) return; /* unchanged: no-op, even over the cap */
-    if (!/^[\x20-\x7e]{1,5}$/.test(name)) {
-      alert("Preset names must be 1-5 printable ASCII characters. Rename cancelled.");
+    if (!name) {
+      alert("Preset names must contain at least one printable ASCII character. Rename cancelled.");
       return;
     }
     act2(() => S.client.renamePreset(slot, name));

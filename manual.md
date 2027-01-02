@@ -108,7 +108,8 @@ backup/restore.
   Bluetooth is enabled on the Box in Settings and pick its MIDI device, not its Audio device; on
   a phone use Chrome on Android over HTTPS). Changes are
   live as you move them; use a slot's **Save** to store them. The **Rename** button next to the
-  preset dropdown renames the selected preset on the Box (web only, up to 5 characters), and
+  preset dropdown renames the selected preset on the Box (web only, up to 5 characters; invalid
+  characters are removed and longer text is truncated before saving), and
   **Save As** asks for a preset number and stores the playing chain in that slot. The **More..**
   button after **Save As** reveals **Export Preset** and **Import Preset**: Export downloads the
   current preset as readable JSON (base chain plus changed effect blocks for each scene), and
@@ -214,6 +215,11 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.21
+
+- Web editor: renaming a preset now removes invalid (non-printable-ASCII) characters and
+  truncates the name to 5 characters before saving instead of rejecting the rename.
 
 ### 1.0.20
 
