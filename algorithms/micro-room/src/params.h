@@ -23,11 +23,11 @@ enum Param : uint32_t {
 
 // name (12 characters at most), minimum, maximum, default, unit
 const resona_param kParams[P_COUNT] = {
-    {"MIX", 0.0f, 100.0f, 30.0f, "%"},
-    {"DECAY", 0.2f, 10.0f, 2.0f, "s"},
-    {"DAMPING", 0.0f, 100.0f, 50.0f, "%"},
-    {"DIFFUSION", 0.0f, 100.0f, 70.0f, "%"},
-    {"PRE-DELAY", 0.0f, 80.0f, 0.0f, "ms"},
+    {"MIX", 0.0f, 100.0f, 18.0f, "%"},
+    {"DECAY", 0.2f, 10.0f, 1.5f, "s"},
+    {"DAMPING", 0.0f, 100.0f, 80.0f, "%"},
+    {"DIFFUSION", 0.0f, 100.0f, 35.0f, "%"},
+    {"PRE-DELAY", 0.0f, 80.0f, 3.0f, "ms"},
 };
 
 // Movement details for the host's own parameter page, the device encoders and the web

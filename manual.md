@@ -198,6 +198,12 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.3
+
+- Micro Room's defaults are retuned: Mix 18 %, Decay 1.5 s, Damping 80 %,
+  Diffusion 35 %, Pre-Delay 3 ms. Saved presets keep their own settings — the new
+  defaults apply when you add Micro Room fresh.
+
 ### 1.0.2
 
 - Main screen: input and output level meters now map the platform's 0–9 levels

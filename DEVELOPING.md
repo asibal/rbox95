@@ -153,7 +153,8 @@ Gotchas (all verified empirically):
 - Bundled packs carry no custom UI (`ui_draw`/`on_event` null, `get_param` fed by a
   plain values mirror): the six template packs dropped `ui.cpp`/`ui.h` in 0.3.0
   (0.2.166 app) — device code fell ~10 KB → ~1–3 KB per pack — and Delay/Room were
-  already UI-less at 0.2.0. Inside RBOX95 the pack screen is only ever used by
+  already UI-less at 0.2.0. Room's defaults were retuned in its 0.3.0 (1.0.3 app:
+  Mix 18 %, Decay 1.5 s, Damping 80 %, Diffusion 35 %, Pre-Delay 3 ms). Inside RBOX95 the pack screen is only ever used by
   reboot-solo (`program_effect_screen_*`); UI-less packs show the app's
   "EFFECT HAS NO SCREEN" page there. Versions: percent params are `STEPPED 1.0`
   across the set, the Chorus/Flanger/Tremolo RATEs are `LOG` (DECAY already was), and
