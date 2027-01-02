@@ -6,7 +6,7 @@
  * fallback; icons/manifest are cache-first. Bump CACHE whenever this
  * file or the cached shell changes. */
 const PREFIX = "rbox95-editor-";
-const CACHE = PREFIX + "v40";
+const CACHE = PREFIX + "v43";
 const SHELL = [
   "./",
   "./index.html",

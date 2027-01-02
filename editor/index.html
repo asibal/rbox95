@@ -181,9 +181,9 @@
 </div>
 <div id="appInfo" class="hint"></div>
 <main id="content"></main>
-<p id="connectHint" class="hint">Open this page in Chrome or Edge, plug the Box in over USB-C (USB MIDI), or choose
+<p id="connectHint" class="hint">Open this page in Chrome or Edge, plug the Resona Box in over USB-C (USB MIDI), or choose
 <b>Bluetooth LE</b>, make sure Bluetooth is enabled on the Box (Settings), press Connect and pick
-the Box's MIDI device (not its Audio device). Add <code>?demo=1</code> to preview the page against a simulated box, no hardware needed.</p>
+Resona Box Midi. Add <a href="?demo=1"><code>?demo=1</code></a> to preview the page against a simulated box, no hardware needed. <br><br><span style="opacity:0.4">[Editor protocol 1]</span></p>
 
 <section id="managerSection" hidden>
   <h2>Device Manager</h2>
@@ -277,6 +277,7 @@ slot afterwards to hear it.</p>
 <hr>
 <div id="touchCfgManager"></div>
 </section>
+<p id="demoBackLink" class="hint" hidden><a href="https://asibal.github.io/rbox95/editor/">THIS IS A DEMO EDITOR. CLICK HERE TO GO BACK TO THE LIVE EDITOR.</a></p>
 
 <script>
 "use strict";
@@ -301,6 +302,8 @@ slot afterwards to hear it.</p>
  * check), never periodically.
  * ====================================================================== */
 const HEAD = [0xf0, 0x7d, 0x42, 0x33];
+/* Web editor version, shown after the Box app version once connected. */
+const EDITOR_VERSION = "1.0.1";
 const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04,
   SET_ENABLED: 0x05, SET_MODEL: 0x06, GET_MODELS: 0x07, SET_VARIANT: 0x08,
   GET_PACKS: 0x09, ADD_PACK: 0x0a, REMOVE_FX: 0x0b, MOVE_FX: 0x0c,
@@ -1067,23 +1070,7 @@ const FAKE_MODELS = [
 ];
 const FAKE_PACKS = [
   { state: 0, label: "digital delay" }, { state: 0, label: "spring reverb" },
-  { state: 0, label: "velvet comb" }, { state: 0, label: "reverb2" },
-  { state: 0, label: "JClones_DaTube" }, { state: 0, label: "JClones_DuTape" },
-  { state: 0, label: "JClones_LMC1" }, { state: 0, label: "JClones_RS124" },
-  { state: 0, label: "JClones_TapeHead" }, { state: 0, label: "JClones_TubeDriver" },
-  { state: 0, label: "sdk allpass" }, { state: 0, label: "sdk chorus" },
-  { state: 0, label: "sdk clip" }, { state: 0, label: "sdk comb" },
-  { state: 0, label: "sdk compressor" }, { state: 0, label: "sdk crush" },
-  { state: 0, label: "sdk delay" }, { state: 0, label: "sdk delayline" },
-  { state: 0, label: "sdk drive" }, { state: 0, label: "sdk eq" },
-  { state: 0, label: "sdk filter" }, { state: 0, label: "sdk flanger" },
-  { state: 0, label: "sdk fold" }, { state: 0, label: "sdk gain" },
-  { state: 0, label: "sdk gate" }, { state: 0, label: "sdk mixer" },
-  { state: 0, label: "sdk multiply" }, { state: 0, label: "sdk onepole" },
-  { state: 0, label: "sdk phase" }, { state: 0, label: "sdk phaser" },
-  { state: 0, label: "sdk polezero" }, { state: 0, label: "sdk rectify" },
-  { state: 0, label: "sdk reverb" }, { state: 0, label: "sdk room" },
-  { state: 0, label: "sdk tremolo" }, { state: 0, label: "sdk unitdelay" },
+  { state: 0, label: "velvet comb" },
   { state: 1, label: "mystery rpk" },
 ];
 /* Demo-only fast-RAM model, roughly the device's: NAM and the reverbs are
@@ -4198,7 +4185,7 @@ if (typeof document !== "undefined") {
     $("managerBtn").hidden = false;
     $("topSaveBtn").disabled = false;
     $("topSaveBtn").hidden = false;
-    $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · ${label}`;
+    $("appInfo").textContent = `${hello.name} ${hello.version} · Editor ${EDITOR_VERSION}`;
     await refreshAll();
     setStatus("Connected · RBOX95");
     startPolling();
@@ -4303,7 +4290,7 @@ if (typeof document !== "undefined") {
         $("managerBtn").hidden = false;
         $("topSaveBtn").disabled = false;
         $("topSaveBtn").hidden = false;
-        $("appInfo").textContent = `${hello.name} ${hello.version} · protocol ${hello.protocol} · demo (simulated Box)`;
+        $("appInfo").textContent = `${hello.name} ${hello.version} · Editor ${EDITOR_VERSION} · demo (simulated Box)`;
         await refreshAll();
         setStatus("Demo connected.");
         startPolling();
@@ -4431,6 +4418,7 @@ if (typeof document !== "undefined") {
   const params = new URLSearchParams(location.search);
   if (params.get("demo") === "1") {
     S.demo = true;
+    $("demoBackLink").hidden = false;
     $("connectBtn").textContent = "Connect demo Box";
     connect();
   }

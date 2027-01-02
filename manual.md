@@ -216,6 +216,23 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.24
+
+- Web editor demo: added a bottom-of-page link back to the live editor
+  (**THIS IS A DEMO EDITOR. CLICK HERE TO GO BACK TO THE LIVE EDITOR.**).
+
+### 1.0.23
+
+- Web editor demo: removed the `JClones*`, `sdk*` and `reverb2` effects from the demo
+  effect catalog.
+
+### 1.0.22
+
+- Web editor: added editor versioning (**Editor 1.0.1**). The connected header now shows
+  `RBOX95 <app version> · Editor 1.0.1` (port label removed); **Editor protocol 1.** moved
+  into the "Open this page in Chrome or Edge" help text; **?demo=1** there now links to the
+  demo URL.
+
 ### 1.0.21
 
 - Web editor: renaming a preset now removes invalid (non-printable-ASCII) characters and
