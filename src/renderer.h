@@ -16,8 +16,8 @@
 #define BOX_PRESET_NAME_LEN 16U
 #define BOX_UI_MAIN_PRESET 0U
 #define BOX_UI_MAIN_SCENE 1U
-#define BOX_UI_MAIN_VOLUME 2U
-#define BOX_UI_MAIN_GLOBAL 3U
+#define BOX_UI_MAIN_GLOBAL 2U
+#define BOX_UI_MAIN_VOLUME 3U
 #define BOX_UI_MAIN_SAVE 4U
 #define BOX_UI_MAIN_EFFECT0 5U
 /* The second header box beside the preset number: the active scene

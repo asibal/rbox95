@@ -5,8 +5,8 @@ the five factory engines (**Gate, Comp, Resona, NAM, Cab** — each at most once
 RPK effects, up to eight effects in total, turn individual effects off, rearrange the order,
 and save the result to one of twelve preset slots.
 
-The main page shows your chain as pedals, plus the header row: preset, scene, volume and
-settings; **SAVE** sits at the bottom left as the last item in the cursor order, and the CPU
+The main page shows your chain as pedals, plus the header row: preset, scene, settings and
+volume; **SAVE** sits at the bottom left as the last item in the cursor order, and the CPU
 percentage is shown at the bottom right. Next to the preset number is a small **S** box that selects a **scene**, handled like
 the preset header: focus it, click it, turn Encoder 1 to choose a scene, click again to apply
 it. It reads just **S** while the preset has no S2–S5 scenes, and shows the scene number
@@ -92,7 +92,7 @@ backup/restore.
   - **ADD EFFECT** — append the effect at the end of the chain (move it afterwards with the
     long-press gesture if you want it elsewhere).
 - **Save**: click **SAVE** at the bottom left or double-click the left encoder. A small yellow dot next to the preset number means the chain
-  has unsaved changes. Saving over a slot that already holds a preset asks you to confirm: the
+  has unsaved changes. Pressing **SAVE** when there are no unsaved changes shows **SAVED. UNCHANGED**. Saving over a slot that already holds a preset asks you to confirm: the
   tile then reads **SAVE?**; click again to overwrite.
 - **Save As**: long-press **SAVE** — the tile then shows the current preset number instead of
   "SAVE". Turn the left encoder to choose another preset number, then click to save the chain
@@ -236,6 +236,38 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.117
+
+- The no-changes save toast now reads **SAVED. UNCHANGED**.
+
+### 1.0.116
+
+- Pressing **SAVE** with no unsaved changes still re-saves the preset as before; only the
+  toast message changes to **UNCHANGED**.
+
+### 1.0.115
+
+- Main screen: pressing **SAVE** (or double-clicking the left encoder) when the preset has no
+  unsaved changes shows the toast **UNCHANGED**.
+
+### 1.0.114
+
+- Main screen: reverted the scene box to read just **S** when no extra scene exists yet.
+
+### 1.0.113
+
+- Main screen: the scene box reads **S+** when no extra scene exists yet.
+
+### 1.0.112
+
+- Main screen: swapped the positions of the volume and settings header buttons (cursor order
+  follows the visual left-to-right order).
+
+### 1.0.111
+
+- Main screen: effect tiles are always left-aligned in the 2x4 grid, and unused slots show
+  non-selectable empty placeholder boxes (dashed like the ADD tile, without the **+**).
 
 ### 1.0.110
 

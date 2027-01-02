@@ -498,9 +498,9 @@ static void draw_param_overlay(uint16_t *fb, const char *title,
 #define HEADER_H          27
 #define HEADER_PRESET_X   0
 #define HEADER_PRESET_W   183
-#define HEADER_VOLUME_X   239
+#define HEADER_VOLUME_X   272
 #define HEADER_VOLUME_W   40
-#define HEADER_SETTINGS_X 282
+#define HEADER_SETTINGS_X 239
 #define HEADER_SETTINGS_W 30
 
 static void draw_scene_box(uint16_t *fb, uint8_t scene_index,
@@ -655,7 +655,8 @@ static void draw_plus_glyph(uint16_t *fb, int cx, int cy, int arm, uint32_t colo
     fill(fb, cx - 2, cy - arm, 5, arm * 2 + 1, color);
 }
 
-static void draw_effect_slot(uint16_t *fb, int x, int y, int w, bool selected)
+static void draw_effect_slot(uint16_t *fb, int x, int y, int w,
+                             bool selected, bool with_plus)
 {
     uint32_t edge = selected ? UI_CYAN : UI_GRID;
     uint32_t glyph = selected ? UI_CYAN : UI_LABEL;
@@ -673,32 +674,23 @@ static void draw_effect_slot(uint16_t *fb, int x, int y, int w, bool selected)
         fill(fb, x + 1, y + 2 + i, 1, seg, edge);
         fill(fb, x + w - 2, y + 2 + i, 1, seg, edge);
     }
-    draw_plus_glyph(fb, x + w / 2, y + 19, 7, glyph);
+    if (with_plus) {
+        draw_plus_glyph(fb, x + w / 2, y + 19, 7, glyph);
+    }
     if (selected) {
         fill(fb, x + (w - 42) / 2, y + 43, 42, 2, UI_CYAN);
     }
 }
 
-/* Horizontal tile layout: four tiles fill the full screen width with the
- * same 10 px gap between them (widths 72/73/73/72); fewer are centred. */
-static int main_tile_layout(uint8_t row_tiles, uint8_t col, int *width)
+/* Horizontal tile layout: the four columns fill the full screen width
+ * with the same 10 px gap (widths 72/73/73/72); rows are always left-aligned. */
+static int main_tile_layout(uint8_t col, int *width)
 {
-    const int gap = 10;
+    static const int ws[4] = { 72, 73, 73, 72 };
+    static const int xs[4] = { 0, 82, 165, 248 };
 
-    if (row_tiles >= 4U) {
-        static const int ws[4] = { 72, 73, 73, 72 };
-        static const int xs[4] = { 0, 82, 165, 248 };
-
-        *width = ws[col & 3U];
-        return xs[col & 3U];
-    } else {
-        int w = 73;
-        int total = (int)row_tiles * w + ((int)row_tiles - 1) * gap;
-        int start = ((int)BOX_UI_WIDTH - total) / 2;
-
-        *width = w;
-        return start + (int)col * (w + gap);
-    }
+    *width = ws[col & 3U];
+    return xs[col & 3U];
 }
 
 static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
@@ -716,26 +708,25 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
     if (count == 0U) {
         text_center(fb, 160, 47, "EMPTY CHAIN", UI_MUTED, 1, 1);
     }
-    /* Two rows of up to four tiles, row-major; a full row spans the screen. */
-    for (i = 0U; i < tiles; ++i) {
+    /* Fixed 2x4 grid, row-major, always left-aligned; unused slots are
+     * non-selectable empty placeholders shaped like the ADD tile. */
+    for (i = 0U; i < 8U; ++i) {
         uint8_t row = (uint8_t)(i / 4U);
         uint8_t col = (uint8_t)(i % 4U);
-        uint8_t row_first = (uint8_t)(row * 4U);
-        uint8_t row_tiles = (uint8_t)(tiles - row_first);
         int w;
-        int x;
+        int x = main_tile_layout(col, &w);
         int y = 55 + (int)row * 50;
         bool selected = state->selected_main_item == (uint8_t)(BOX_UI_MAIN_EFFECT0 + i);
         bool enabled;
         uint8_t art;
         const char *pack = NULL;
 
-        if (row_tiles > 4U) {
-            row_tiles = 4U;
+        if (i >= tiles) {
+            draw_effect_slot(fb, x, y, w, false, false);
+            continue;
         }
-        x = main_tile_layout(row_tiles, col, &w);
         if (i >= count) {
-            draw_effect_slot(fb, x, y, w, selected);
+            draw_effect_slot(fb, x, y, w, selected, true);
             continue;
         }
         enabled = state->effect_enabled[i] && !state->effects_bypass;

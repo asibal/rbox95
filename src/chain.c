@@ -62,7 +62,7 @@
 #define TOAST_MS 2500U
 #define BOX_UI_VALUE_MAX 32U /* wider value cells for long pack labels / (OLD) */
 
-enum { MAIN_PRESET, MAIN_SCENE, MAIN_VOLUME, MAIN_GLOBAL, MAIN_SAVE, MAIN_EFFECT0 };
+enum { MAIN_PRESET, MAIN_SCENE, MAIN_GLOBAL, MAIN_VOLUME, MAIN_SAVE, MAIN_EFFECT0 };
 enum { GESTURE_PRESS, GESTURE_LONG, GESTURE_COUNT };
 enum {
     ACTION_PRESET_UP, ACTION_PRESET_DOWN, ACTION_GATE, ACTION_COMP, ACTION_RESONA, ACTION_NAM,
@@ -508,7 +508,7 @@ static bool effect_slot_selected(void)
  * (effects and ADD), then SAVE last (bottom left). */
 static uint8_t main_nav_pos(uint8_t item)
 {
-    if (item <= MAIN_GLOBAL) {
+    if (item < MAIN_SAVE) {
         return item;
     }
     if (item == MAIN_SAVE) {
@@ -4802,9 +4802,16 @@ static void primary_action(void)
                 g_volume_popup_until = 0U;
             }
             break;
-        case MAIN_SAVE:
-            (void)save_current_preset(false, false);
+        case MAIN_SAVE: {
+            bool unchanged = g_preset_slot >= 0 && g_slot_used[g_preset_slot] &&
+                             !g_preset_dirty && !g_preset_conflict &&
+                             !g_preset_save_as;
+
+            if (save_current_preset(false, false) == 0 && unchanged) {
+                show_toast("SAVED. UNCHANGED"); /* still re-saved; toast only */
+            }
             break;
+        }
         default:
             if (effect_slot_selected()) {
                 open_add_screen();
@@ -4893,7 +4900,14 @@ static void save_action(void)
         g_view == BOX_VIEW_SCENES || g_preset_save_as) {
         return;
     }
-    (void)save_current_preset(false, false);
+    {
+        bool unchanged = g_preset_slot >= 0 && g_slot_used[g_preset_slot] &&
+                         !g_preset_dirty && !g_preset_conflict;
+
+        if (save_current_preset(false, false) == 0 && unchanged) {
+            show_toast("SAVED. UNCHANGED"); /* still re-saved; toast only */
+        }
+    }
 }
 
 static void encoder1_long_action(void)
