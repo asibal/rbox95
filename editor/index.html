@@ -346,6 +346,32 @@ const PRESET_SETTING_KEYS = {
       return ms <= 3000 ? String(ms) : null;
     },
   },
+  PARALLEL: {
+    id: 2,
+    label: "Parallel",
+    defaultValue: "1",
+    description: "Parallel: runs this effect block in parallel with the next effect block in the chain. Enter the earlier block number (1-7). Leave both effects enabled; absent or invalid keeps the normal serial chain.",
+    validate: v => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 7
+      ? null : "Parallel must be a whole number from 1 to 7.",
+    encode: v => [Number(v)],
+    decode: b => {
+      if (b.length !== 1) return null;
+      return b[0] >= 1 && b[0] <= 7 ? String(b[0]) : null;
+    },
+  },
+  PARALLEL_MIX: {
+    id: 3,
+    label: "Parallel Mix",
+    defaultValue: "50",
+    description: "Parallel Mix: percentage sent to the Parallel effect block (1-100); the next effect gets the rest. Optional — absent means 50/50.",
+    validate: v => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 100
+      ? null : "Parallel Mix must be a whole number from 1 to 100.",
+    encode: v => [Number(v)],
+    decode: b => {
+      if (b.length !== 1) return null;
+      return b[0] >= 1 && b[0] <= 100 ? String(b[0]) : null;
+    },
+  },
 };
 const PRESET_SETTING_KEY_BY_ID = {};
 for (const [k, def] of Object.entries(PRESET_SETTING_KEYS)) PRESET_SETTING_KEY_BY_ID[def.id] = k;
@@ -376,6 +402,7 @@ function presetSettingsBytesValid(bytes) {
     if (seen.has(id)) return false;
     seen.add(id);
     if (id === 1 && vl !== 2) return false;
+    if ((id === 2 || id === 3) && vl !== 1) return false;
     for (let i = 0; i < vl; i++) if (bytes[pos + i] >= 128) return false;
     pos += vl;
   }
@@ -2400,10 +2427,28 @@ if (typeof document !== "undefined") {
       </div></div>`;
   }
 
+  function parallelPairIndices() {
+    if (S.chain && S.chain.bypass) return null;
+    const entries = activePresetSettingEntries();
+    const entry = entries.find(e => e.key === "PARALLEL");
+    if (!entry) return null;
+    const block = Number(entry.value);
+    if (!Number.isInteger(block) || block < 1 || block > 7) return null;
+    const fx = S.chain && S.chain.fx ? S.chain.fx : [];
+    if (block >= fx.length) return null;
+    const a = block - 1, b = block;
+    if (!fx[a].enabled || !fx[b].enabled) return null;
+    if (fx[a].missing || fx[b].missing) return null;
+    return { a, b };
+  }
+
   function fxHtml(idx, x) {
     const bank = x.kind === 1 && x.engine in ENGINE_BANK ? ENGINE_BANK[x.engine] : -1;
     const models = bank >= 0 ? (S.models.get(bank) || []) : [];
-    const badges = [`<span class="badge">${x.kind === 1 ? "FACTORY" : "RPK"}</span>`];
+    const pair = parallelPairIndices();
+    const isParallel = !!pair && (idx === pair.a || idx === pair.b);
+    const typeLabel = isParallel ? "PARALLEL" : (x.kind === 1 ? "FACTORY" : "RPK");
+    const badges = [`<span class="badge">${typeLabel}</span>`];
     if (x.missing) badges.push(`<span class="badge bad">MISSING RPK</span>`);
     if (x.fault) badges.push(`<span class="badge bad">FAULT — RELOAD EFFECTS on the Box</span>`);
     const onHtml = `<label class="fx-on"><input type="checkbox" data-act="enabled" data-fx="${idx}" ${x.enabled ? "checked" : ""}> On</label>`;

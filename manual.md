@@ -29,13 +29,24 @@ the preset and saved with **SAVE**.
 **Preset Settings** (Web Editor → **Preset Settings**, after **Add an effect**) are optional
 key/value settings stored with the preset. The editor lists them with **Edit** and **Delete**
 buttons and an **Add Preset Setting** button; the name is chosen from a predefined dropdown
-(currently **Scene Fade Speed**, stored as `SCENE_FADE_SPEED`) and the value is entered next to it, with
+(**Scene Fade Speed**, stored as `SCENE_FADE_SPEED`; **Parallel**, stored as `PARALLEL`; and
+**Parallel Mix**, stored as `PARALLEL_MIX`) and the value is entered next to it, with
 key-specific help and validation in the page. The **Scene Fade Speed** value is pre-filled with
 1500 when its key is selected. The **SCENE_FADE_SPEED** key takes a whole number from 0 to 3000 (milliseconds):
 when scenes are switched on a preset that has it, the changed parameter values fade smoothly
 over that time instead of jumping; absent or 0 keeps the normal instant switch. Switching scenes
 again while a fade is running retargets from the current values, and changing the fade speed
 while it runs retimes the remaining fade; editing a parameter or saving finishes the fade first.
+The **PARALLEL** key takes a block number 1–7 (counting all blocks, including off ones): that
+effect block and the next block run in parallel from the preceding signal, and their outputs
+mix into the following effect block (or the chain output if they are last). Both blocks must be
+on; an absent or invalid **PARALLEL** value, or either block being off, keeps the normal serial
+chain. **PARALLEL_MIX** (1–100, optional) sets the mix percentage for the **PARALLEL** block;
+the next block gets the rest, and absent/invalid defaults to 50/50. Mix gains apply to each
+branch output. Parallel routing is read from the preset's settings when it loads (and active
+preset settings saved in the editor rebuild the live graph immediately). The two blocks in the
+active parallel pair show a white line in the upper part of their rectangles on the Box main
+page and the label **PARALLEL** instead of **FACTORY**/**RPK** in the web editor.
 The same key cannot be used twice on one preset. Settings are saved immediately on the box from
 the editor and are included in preset export/import (importing a preset file with no settings
 clears the overwritten preset's settings); only the web editor edits them.
@@ -203,6 +214,42 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.20
+
+- Parallel fixes from review: settings saves/empty-slot/reload-store now roll back or
+  fail instead of leaving the indicators out of sync when a graph rebuild is refused;
+  the **PARALLEL** indicators (Box line and web-editor badge) now hide for missing-RPK
+  placeholders and while the preset is bypassed; `cg_rebuild_parallel()` clamps an
+  invalid mix to 50. AGENTS.md now names the full editor_cloudflare.sh path.
+
+### 1.0.19
+
+- Fixed **LOAD FAILED** when loading a preset that falls back to the destroy-first
+  load path (for example preset 10): the dry graph commit duplicated the output routes,
+  so the platform rejected it and the load aborted.
+
+### 1.0.18
+
+- Preset Settings: **PARALLEL** now accepts only block numbers 1–7; 8 is invalid because
+  block 8 has no next block to run in parallel with.
+
+### 1.0.17
+
+- Parallel effects indicators: on the Box main page, both rectangles in the active parallel
+  pair show a white line inside the upper part of the rectangle above the name (name position
+  unchanged). In the web editor, the two parallel effects show the label **PARALLEL** instead
+  of **FACTORY**/**RPK**.
+
+### 1.0.16
+
+- Preset Settings: new **PARALLEL** (block number 1–7) and optional **PARALLEL_MIX** (1–100,
+  default 50) keys run the chosen effect block in parallel with the next block and mix their
+  outputs (PARALLEL_MIX to the chosen block, the remainder to the next) into the following
+  effect block or the chain output. Both blocks must be on; invalid settings fall back to the
+  normal serial chain. Active preset settings saved in the web editor apply immediately; other
+  presets apply on load. Web editor Preset Settings includes both keys with validation,
+  export/import, and demo support.
 
 ### 1.0.15
 

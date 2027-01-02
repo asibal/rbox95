@@ -87,6 +87,18 @@ void cg_set_mute_wet(bool mute);
  * (see graph_sources) follows cg_set_usb_stereo — stereo wet is MAIN, split
  * wet is the chain tail — both dry when bypassed. */
 int cg_rebuild(bool bypass);
+/* Parallel preset effect pair: PARALLEL is the 1-based block number of the
+ * earlier effect; blocks PARALLEL and PARALLEL+1 run in parallel from the
+ * preceding signal and mix (PARALLEL_MIX percent to the earlier branch, the
+ * rest to the later) into the next enabled effect or the chain tail. block=0
+ * is off; both effects must exist and be enabled, otherwise the serial chain
+ * is used unchanged. */
+void cg_set_parallel(uint8_t block, uint8_t mix);
+uint8_t cg_parallel_block(void);
+uint8_t cg_parallel_mix(void);
+/* Same as cg_rebuild with an explicit parallel pair (used while a preset load
+ * is still uncommitted; the active pair is only changed on success). */
+int cg_rebuild_parallel(bool bypass, uint8_t block, uint8_t mix);
 int cg_commit_dry(void);
 /* Commit dry, then destroy every live instance and empty the chain. On a
  * failed dry commit the live graph (and chain) is left untouched and the

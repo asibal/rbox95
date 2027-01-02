@@ -363,6 +363,25 @@ static bool effect_enabled(uint8_t e)
     return x && x->enabled;
 }
 
+/* True for both effects of the active parallel pair (the PARALLEL preset
+ * setting pair, when both blocks exist and are enabled). */
+static bool effect_parallel_active(uint8_t e)
+{
+    uint8_t block = cg_parallel_block();
+
+    if (g_bypass != 0) {
+        return false;
+    }
+    if (block < 1U || block >= g_fx_count) {
+        return false;
+    }
+    if (e != (uint8_t)(block - 1U) && e != block) {
+        return false;
+    }
+    return g_fx[block - 1U].enabled && g_fx[block - 1U].handle != 0U &&
+           g_fx[block].enabled && g_fx[block].handle != 0U;
+}
+
 static const char *effect_title(uint8_t e)
 {
     fx_t *x = effect_at(e);
@@ -1267,12 +1286,23 @@ static void scene_fade_cancel(void)
     g_fade_duration_ms = 0U;
 }
 
-static uint16_t preset_settings_fade_speed(const uint8_t *data, uint32_t len)
+typedef struct {
+    uint16_t fade_speed_ms;
+    uint8_t parallel_block; /* 0 = off; 1..7 = earlier block number */
+    uint8_t parallel_mix;    /* percent to the earlier block, default 50 */
+} preset_settings_cfg_t;
+
+static bool preset_settings_parse(const uint8_t *data, uint32_t len,
+                                  preset_settings_cfg_t *out)
 {
     uint32_t pos = 0U;
 
-    if (!data) {
-        return 0U;
+    out->fade_speed_ms = 0U;
+    out->parallel_block = 0U;
+    out->parallel_mix = 50U;
+    if (!data || len == 0U || len > CS_PRESET_SETTINGS_MAX ||
+        !cs_preset_settings_valid(data, len)) {
+        return false;
     }
     while (pos + 2U <= len) {
         uint8_t id = data[pos];
@@ -1280,30 +1310,48 @@ static uint16_t preset_settings_fade_speed(const uint8_t *data, uint32_t len)
 
         pos += 2U;
         if (pos + vl > len) {
-            return 0U;
+            return false;
         }
         if (id == CS_PRESET_SETTING_SCENE_FADE_SPEED && vl == 2U) {
             uint16_t ms = (uint16_t)data[pos] |
                           (uint16_t)((uint16_t)data[pos + 1U] << 7);
 
-            return ms <= 3000U ? ms : 0U;
+            out->fade_speed_ms = ms <= 3000U ? ms : 0U;
+        } else if (id == CS_PRESET_SETTING_PARALLEL && vl == 1U) {
+            uint8_t v = data[pos];
+
+            if (v >= 1U && v < CG_MAX_FX) {
+                out->parallel_block = v;
+            }
+        } else if (id == CS_PRESET_SETTING_PARALLEL_MIX && vl == 1U) {
+            uint8_t v = data[pos];
+
+            if (v >= 1U && v <= 100U) {
+                out->parallel_mix = v;
+            }
         }
         pos += vl;
     }
-    return 0U;
+    if (out->parallel_block == 0U) {
+        out->parallel_mix = 50U;
+    }
+    return pos == len;
 }
 
 static void preset_settings_load(const uint8_t *data, uint32_t len)
 {
-    if (!data || len == 0U || len > CS_PRESET_SETTINGS_MAX ||
-        !cs_preset_settings_valid(data, len)) {
+    preset_settings_cfg_t cfg;
+
+    if (!preset_settings_parse(data, len, &cfg)) {
         g_preset_settings_len = 0U;
         g_fade_speed_ms = 0U;
+        cg_set_parallel(0U, 50U);
         return;
     }
     memcpy(g_preset_settings, data, len);
     g_preset_settings_len = (uint8_t)len;
-    g_fade_speed_ms = preset_settings_fade_speed(g_preset_settings, len);
+    g_fade_speed_ms = cfg.fade_speed_ms;
+    cg_set_parallel(cfg.parallel_block, cfg.parallel_mix);
 }
 
 static void scenes_load_from_slot(const cs_slot_t *slot)
@@ -2013,7 +2061,8 @@ enum {
  * caller falls back to the legacy destroy-first path. g_bypass must already
  * hold the slot's bypass; saved[] holds the pre-load chain (structs + Q). */
 static int apply_slot_diff(const cs_slot_t *slot, fx_t *saved,
-                           uint8_t saved_count, int saved_bypass)
+                           uint8_t saved_count, int saved_bypass,
+                           uint8_t parallel_block, uint8_t parallel_mix)
 {
     static fx_t next[CG_MAX_FX]; /* hoisted: two fx arrays + locals are a lot of stack */
     bool claimed[CG_MAX_FX];
@@ -2022,7 +2071,9 @@ static int apply_slot_diff(const cs_slot_t *slot, fx_t *saved,
     uint16_t reuse_q[CG_MAX_FX][CG_MAX_PARAMS];
     uint8_t reuse_qcount[CG_MAX_FX];
     uint8_t staged = 0U;
-    bool need_rebuild = (g_bypass != saved_bypass);
+    bool need_rebuild = (g_bypass != saved_bypass) ||
+        cg_parallel_block() != parallel_block ||
+        cg_parallel_mix() != parallel_mix;
     uint8_t e;
 
     if (slot->count > CG_MAX_FX) {
@@ -2116,7 +2167,8 @@ static int apply_slot_diff(const cs_slot_t *slot, fx_t *saved,
     }
     memcpy(g_fx, next, sizeof(g_fx));
     g_fx_count = slot->count;
-    if (need_rebuild && cg_rebuild(g_bypass != 0) != RESONA_OK) {
+    if (need_rebuild &&
+        cg_rebuild_parallel(g_bypass != 0, parallel_block, parallel_mix) != RESONA_OK) {
         uint8_t k;
 
         /* Refused commit: the previous graph is still routed. Restore any
@@ -2156,11 +2208,13 @@ static bool apply_slot(const cs_slot_t *slot, int index)
     fx_t saved[CG_MAX_FX];
     uint8_t saved_count = g_fx_count;
     int saved_bypass = g_bypass;
+    preset_settings_cfg_t cfg;
     int rc_build;
     uint32_t t0 = now();
     char line[64];
 
     model_pending_cancel(); /* the load supersedes any unapplied model scroll */
+    (void)preset_settings_parse(slot->settings, slot->settings_len, &cfg);
     memcpy(saved, g_fx, sizeof(saved));
     /* Capture Q while the handles are alive, for the rollback below
      * (recreate_saved_chain's own prefill would find them destroyed). */
@@ -2178,7 +2232,8 @@ static bool apply_slot(const cs_slot_t *slot, int index)
     g_bypass = slot->bypass ? 1 : 0;
     g_enc2_effect_valid = false; /* identity at any index is unknown now */
     {
-        int drc = apply_slot_diff(slot, saved, saved_count, saved_bypass);
+        int drc = apply_slot_diff(slot, saved, saved_count, saved_bypass,
+                                  cfg.parallel_block, cfg.parallel_mix);
 
         if (drc == DIFF_ROLLBACK) {
             show_toast("LOAD FAILED");
@@ -2254,7 +2309,7 @@ static bool apply_slot(const cs_slot_t *slot, int index)
             cg_destroy_item(&item);
         }
     }
-    rc_build = cg_rebuild(g_bypass != 0);
+    rc_build = cg_rebuild_parallel(g_bypass != 0, cfg.parallel_block, cfg.parallel_mix);
     if (rc_build != RESONA_OK) {
         /* The platform refused the new graph: put the previous chain
          * back (fresh instances) rather than show a preset that is
@@ -2354,6 +2409,8 @@ static bool load_slot(int index)
 static bool activate_empty_slot(int index)
 {
     static char label[24];
+    uint8_t was_parallel_block = cg_parallel_block();
+    uint8_t was_parallel_mix = cg_parallel_mix();
 
     if (index < 0 || index >= cs_slot_count() || g_slot_used[index]) {
         return false;
@@ -2373,6 +2430,14 @@ static bool activate_empty_slot(int index)
     g_scene_target = 1U;
     clear_scenes();
     preset_settings_load(NULL, 0U);
+    if (cg_parallel_block() != was_parallel_block ||
+        cg_parallel_mix() != was_parallel_mix) {
+        if (cg_rebuild(g_bypass != 0) != RESONA_OK) {
+            /* Keep the indicators on the graph that is still playing. */
+            cg_set_parallel(was_parallel_block, was_parallel_mix);
+            P->log("rbox95: empty-slot rebuild failed");
+        }
+    }
     snapshot_base_from_live();
     preset_blink_stop();
     store_save_settings();
@@ -4837,6 +4902,7 @@ static void render_ui(void)
 
         state.effect_enabled[i] = x->enabled != 0U;
         state.effect_tripped[i] = x->fault != 0U;
+        state.effect_parallel[i] = effect_parallel_active(i);
         state.effect_pack_name[i] = effect_builtin(i) ? NULL : effect_title(i);
         state.effect_art[i] = effect_builtin(i) ? (uint8_t)(x->engine - RESONA_ENGINE_GATE) : NONE;
     }
@@ -6469,6 +6535,17 @@ static void wx_handle(const resona_app_event *ev)
             break;
         }
         if ((int)slot == g_preset_slot) {
+            preset_settings_cfg_t cfg;
+
+            (void)preset_settings_parse(data, len, &cfg);
+            /* Build with the new pair first; only commit the globals if the
+             * platform accepts the graph (a failed commit keeps the old one). */
+            if (cg_rebuild_parallel(g_bypass != 0, cfg.parallel_block,
+                                    cfg.parallel_mix) != RESONA_OK) {
+                P->log("rbox95: preset settings rebuild failed");
+                status = WX_ST_FAILED;
+                break;
+            }
             preset_settings_load(data, len);
             scene_fade_retime();
         }
@@ -6539,6 +6616,8 @@ static void wx_handle(const resona_app_event *ev)
         int was_bypass = g_bypass;
         bool was_split = g_usb_split;
         bool was_mute = g_mute_wet;
+        uint8_t was_parallel_block = cg_parallel_block();
+        uint8_t was_parallel_mix = cg_parallel_mix();
 
         /* Re-read everything from app_store after a raw import: directory,
          * settings, slot cache and the user catalog. The playing chain
@@ -6560,8 +6639,14 @@ static void wx_handle(const resona_app_event *ev)
         }
         scan_entries();
         if (g_bypass != was_bypass || g_usb_split != was_split ||
-            g_mute_wet != was_mute) {
-            (void)cg_rebuild(g_bypass != 0);
+            g_mute_wet != was_mute ||
+            cg_parallel_block() != was_parallel_block ||
+            cg_parallel_mix() != was_parallel_mix) {
+            if (cg_rebuild(g_bypass != 0) != RESONA_OK) {
+                /* Keep the indicators on the graph that is still playing. */
+                cg_set_parallel(was_parallel_block, was_parallel_mix);
+                P->log("rbox95: reload-store rebuild failed");
+            }
         }
         clear_scenes();
         snapshot_base_from_live();

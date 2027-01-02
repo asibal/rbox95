@@ -93,6 +93,12 @@ on the box and ship with the web page itself (e.g. GitHub Pages); verify them in
 instead (e.g. the `?demo=1` fake). The build/install loop applies only when Box-side code
 changes.
 
+**Whenever the web editor is updated, automatically run the
+`/Users/asibal/Documents/Resona Lab/editor_cloudflare.sh` shell script (in the parent Resona
+Lab folder, not in this repo) and don't wait for it to finish.** Run it in the
+background (fire-and-forget) so the update is deployed to the Cloudflare DEV URL
+without blocking the task.
+
 **Deploying the web editor — Cloudflare for development, GitHub Pages for
 production:** the canonical production web-editor PWA is the GitHub Pages URL
 `https://asibal.github.io/rbox95/editor/` (the repo manifest's `id`,

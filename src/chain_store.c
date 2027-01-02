@@ -936,6 +936,10 @@ bool cs_preset_settings_valid(const uint8_t *data, uint32_t len)
         if (id == CS_PRESET_SETTING_SCENE_FADE_SPEED && vl != 2U) {
             return false;
         }
+        if ((id == CS_PRESET_SETTING_PARALLEL ||
+             id == CS_PRESET_SETTING_PARALLEL_MIX) && vl != 1U) {
+            return false;
+        }
         for (uint32_t i = 0U; i < vl; ++i) {
             if (data[pos + i] >= 0x80U) {
                 return false;

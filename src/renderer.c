@@ -175,7 +175,7 @@ static uint32_t dim_rgb24(uint32_t rgb)
 }
 
 static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
-                             uint32_t color, bool enabled)
+                             uint32_t color, bool enabled, bool parallel)
 {
     const char *next = tile_display_name(name);
     uint16_t pixel = rgb565(color);
@@ -186,6 +186,10 @@ static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
 
     fill565(fb, x + 2, y + 1, 52, 62,
             enabled ? pixel : dim_rgb565(pixel));
+    if (parallel) {
+        /* White marker in the upper part of the tile, above the name. */
+        fill(fb, x + 8, y + 6, 42, 2, text_rgb);
+    }
     /* NAM-size text (scale 2, spacing 1): at most 4 characters per line,
      * two lines, everything beyond the first 8 characters is truncated. */
     while (next[n] && n < 8U) {
@@ -209,13 +213,14 @@ static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
 }
 
 static void draw_effect_art(uint16_t *fb, uint8_t role, int x, int y,
-                            bool selected, bool enabled, const char *pack)
+                            bool selected, bool enabled, const char *pack,
+                            bool parallel)
 {
     if (pack) {
-        draw_effect_tile(fb, x + 1, y, pack, pack_tile_color(pack), enabled);
+        draw_effect_tile(fb, x + 1, y, pack, pack_tile_color(pack), enabled, parallel);
     } else {
         draw_effect_tile(fb, x + 1, y, factory_tile_name(role),
-                         factory_tile_color(role), enabled);
+                         factory_tile_color(role), enabled, parallel);
     }
     if (selected) {
         fill(fb, x + 8, y + 68, 42, 2, UI_CYAN);
@@ -703,7 +708,8 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
                    state->effect_pack_name[e] : "RPK";
             art = 0U;
         }
-        draw_effect_art(fb, art, x, 80, selected, enabled, pack);
+        draw_effect_art(fb, art, x, 80, selected, enabled, pack,
+                        state->effect_parallel[e]);
         if (state->effect_tripped[e]) {
             /* Bypassed by its time guard: a red mark in the corner. */
             fill(fb, x + 47, 81, 6, 6, UI_RED);

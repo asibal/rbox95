@@ -67,6 +67,7 @@ typedef struct {
     bool effect_slot;     /* the ADD tile after the last pedal (item BOX_UI_MAIN_EFFECT0 + effect_count) */
     bool effect_enabled[BOX_UI_MAX_EFFECTS];
     bool effect_tripped[BOX_UI_MAX_EFFECTS]; /* bypassed by its time guard */
+    bool effect_parallel[BOX_UI_MAX_EFFECTS]; /* in the active parallel pair */
     const char *effect_pack_name[BOX_UI_MAX_EFFECTS]; /* NULL: built-in engine */
     uint8_t effect_art[BOX_UI_MAX_EFFECTS]; /* built-in artwork 0..4, or 0xFF for an RPK */
     bool reorder_mode;

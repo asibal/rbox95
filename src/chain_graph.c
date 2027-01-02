@@ -91,6 +91,35 @@ void cg_set_mute_wet(bool mute)
     g_mute_wet = mute;
 }
 
+/* Optional parallel pair from the active preset's PARALLEL setting: 1-based
+ * earlier block number (0 = off) and PARALLEL_MIX percentage for that block. */
+static uint8_t g_parallel_block;
+static uint8_t g_parallel_mix = 50U;
+
+void cg_set_parallel(uint8_t block, uint8_t mix)
+{
+    if (block < 1U || block > CG_MAX_FX) {
+        g_parallel_block = 0U;
+        g_parallel_mix = 50U;
+        return;
+    }
+    if (mix < 1U || mix > 100U) {
+        mix = 50U;
+    }
+    g_parallel_block = block;
+    g_parallel_mix = mix;
+}
+
+uint8_t cg_parallel_block(void)
+{
+    return g_parallel_block;
+}
+
+uint8_t cg_parallel_mix(void)
+{
+    return g_parallel_mix;
+}
+
 void cg_init(const resona_platform *platform)
 {
     P = platform;
@@ -528,16 +557,24 @@ void cg_move_item(uint8_t from, uint8_t to)
 
 /* ---- graph --------------------------------------------------------------------- */
 
-static int graph_connect(uint32_t source, uint32_t destination,
-                         uint8_t source_channel, uint8_t destination_channel)
+static int graph_connect_gain(uint32_t source, uint32_t destination,
+                              uint8_t source_channel, uint8_t destination_channel,
+                              float gain)
 {
     if (g_graph.count >= CG_MAX_ROUTES) {
         return RESONA_ERR_FULL;
     }
     g_graph.routes[g_graph.count++] = (resona_effect_route){
-        source, destination, 1.0f, source_channel, destination_channel, 0U
+        source, destination, gain, source_channel, destination_channel, 0U
     };
     return RESONA_OK;
+}
+
+static int graph_connect(uint32_t source, uint32_t destination,
+                         uint8_t source_channel, uint8_t destination_channel)
+{
+    return graph_connect_gain(source, destination, source_channel, destination_channel,
+                              1.0f);
 }
 
 static int graph_commit(void)
@@ -549,7 +586,10 @@ static int graph_commit(void)
     return P->effects_graph_set(&g);
 }
 
-static int graph_sources(uint32_t tail)
+/* Route one or two chain tails to the device output and USB capture. In serial
+ * mode tail2 is 0; a parallel pair at the end of the chain has two tails with
+ * their mix gains. */
+static int graph_sources(uint32_t tail1, float gain1, uint32_t tail2, float gain2)
 {
     /* USB/Bluetooth monitoring to Output as on the factory App. USB capture to
      * the computer/DAW is either stereo wet (MAIN, the post-EQ device mix, on
@@ -560,72 +600,152 @@ static int graph_sources(uint32_t tail)
     if (graph_connect(RESONA_EFFECT_USB, RESONA_EFFECT_OUTPUT, 0U, 0U) != RESONA_OK ||
         graph_connect(RESONA_EFFECT_USB, RESONA_EFFECT_OUTPUT, 1U, 1U) != RESONA_OK ||
         graph_connect(RESONA_EFFECT_BLUETOOTH, RESONA_EFFECT_OUTPUT, 0U, 0U) != RESONA_OK ||
-        graph_connect(RESONA_EFFECT_BLUETOOTH, RESONA_EFFECT_OUTPUT, 1U, 1U) != RESONA_OK ||
-        graph_connect(g_usb_stereo_wet ? RESONA_EFFECT_MAIN : tail,
-                      RESONA_EFFECT_CAPTURE, 0U, 0U) != RESONA_OK) {
+        graph_connect(RESONA_EFFECT_BLUETOOTH, RESONA_EFFECT_OUTPUT, 1U, 1U) != RESONA_OK) {
         return RESONA_ERR_FULL;
     }
-    if (g_usb_stereo_wet) {
-        if (graph_connect(RESONA_EFFECT_MAIN, RESONA_EFFECT_CAPTURE, 1U, 1U) != RESONA_OK) {
+    if (!g_mute_wet) {
+        if (graph_connect_gain(tail1, RESONA_EFFECT_OUTPUT, 0U, 0U, gain1) != RESONA_OK ||
+            graph_connect_gain(tail1, RESONA_EFFECT_OUTPUT, 0U, 1U, gain1) != RESONA_OK) {
             return RESONA_ERR_FULL;
         }
-    } else if (graph_connect(RESONA_EFFECT_GUITAR, RESONA_EFFECT_CAPTURE, 0U, 1U) != RESONA_OK) {
-        return RESONA_ERR_FULL;
+        if (tail2 != 0U &&
+            (graph_connect_gain(tail2, RESONA_EFFECT_OUTPUT, 0U, 0U, gain2) != RESONA_OK ||
+             graph_connect_gain(tail2, RESONA_EFFECT_OUTPUT, 0U, 1U, gain2) != RESONA_OK)) {
+            return RESONA_ERR_FULL;
+        }
+    }
+    if (g_usb_stereo_wet) {
+        if (graph_connect(RESONA_EFFECT_MAIN, RESONA_EFFECT_CAPTURE, 0U, 0U) != RESONA_OK ||
+            graph_connect(RESONA_EFFECT_MAIN, RESONA_EFFECT_CAPTURE, 1U, 1U) != RESONA_OK) {
+            return RESONA_ERR_FULL;
+        }
+    } else {
+        if (graph_connect_gain(tail1, RESONA_EFFECT_CAPTURE, 0U, 0U, gain1) != RESONA_OK) {
+            return RESONA_ERR_FULL;
+        }
+        if (tail2 != 0U &&
+            graph_connect_gain(tail2, RESONA_EFFECT_CAPTURE, 0U, 0U, gain2) != RESONA_OK) {
+            return RESONA_ERR_FULL;
+        }
+        if (graph_connect(RESONA_EFFECT_GUITAR, RESONA_EFFECT_CAPTURE, 0U, 1U) != RESONA_OK) {
+            return RESONA_ERR_FULL;
+        }
     }
     return RESONA_OK;
 }
 
-int cg_rebuild(bool bypass)
+int cg_rebuild_parallel(bool bypass, uint8_t parallel_block, uint8_t parallel_mix)
 {
     uint32_t prev = RESONA_EFFECT_GUITAR;
+    uint32_t tail1 = RESONA_EFFECT_GUITAR;
+    float gain1 = 1.0f;
+    uint32_t tail2 = 0U;
+    float gain2 = 0.0f;
 
+    if (parallel_mix < 1U || parallel_mix > 100U) {
+        parallel_mix = 50U;
+    }
     g_graph.count = 0U;
     if (!bypass) {
-        for (uint8_t i = 0U; i < g_fx_count; ++i) {
-            if (!g_fx[i].enabled || g_fx[i].handle == 0U) {
-                continue;
+        bool parallel_ok = false;
+        uint8_t first = 0U;
+
+        if (parallel_block >= 1U && parallel_block < g_fx_count &&
+            g_fx[parallel_block - 1U].enabled &&
+            g_fx[parallel_block - 1U].handle != 0U &&
+            g_fx[parallel_block].enabled &&
+            g_fx[parallel_block].handle != 0U) {
+            parallel_ok = true;
+            first = (uint8_t)(parallel_block - 1U);
+        }
+        if (parallel_ok) {
+            uint8_t i;
+            uint8_t next;
+            float mix = (float)parallel_mix / 100.0f;
+
+            for (i = 0U; i < first; ++i) {
+                if (!g_fx[i].enabled || g_fx[i].handle == 0U) {
+                    continue;
+                }
+                if (graph_connect(prev, g_fx[i].handle, 0U, 0U) != RESONA_OK) {
+                    g_graph.count = 0U;
+                    return RESONA_ERR_FULL;
+                }
+                prev = g_fx[i].handle;
             }
-            if (graph_connect(prev, g_fx[i].handle, 0U, 0U) != RESONA_OK) {
+            /* Split before the pair; mix gains are applied at the branch
+             * outputs so each effect still sees full level. */
+            if (graph_connect(prev, g_fx[first].handle, 0U, 0U) != RESONA_OK ||
+                graph_connect(prev, g_fx[first + 1U].handle, 0U, 0U) != RESONA_OK) {
                 g_graph.count = 0U;
                 return RESONA_ERR_FULL;
             }
-            prev = g_fx[i].handle;
+            next = (uint8_t)(first + 2U);
+            while (next < g_fx_count &&
+                   (!g_fx[next].enabled || g_fx[next].handle == 0U)) {
+                ++next;
+            }
+            if (next < g_fx_count) {
+                uint32_t merge = g_fx[next].handle;
+
+                if (graph_connect_gain(g_fx[first].handle, merge, 0U, 0U, mix) != RESONA_OK ||
+                    graph_connect_gain(g_fx[first + 1U].handle, merge, 0U, 0U,
+                                       1.0f - mix) != RESONA_OK) {
+                    g_graph.count = 0U;
+                    return RESONA_ERR_FULL;
+                }
+                prev = merge;
+                for (i = (uint8_t)(next + 1U); i < g_fx_count; ++i) {
+                    if (!g_fx[i].enabled || g_fx[i].handle == 0U) {
+                        continue;
+                    }
+                    if (graph_connect(prev, g_fx[i].handle, 0U, 0U) != RESONA_OK) {
+                        g_graph.count = 0U;
+                        return RESONA_ERR_FULL;
+                    }
+                    prev = g_fx[i].handle;
+                }
+                tail1 = prev;
+            } else {
+                tail1 = g_fx[first].handle;
+                gain1 = mix;
+                tail2 = g_fx[first + 1U].handle;
+                gain2 = 1.0f - mix;
+            }
+        } else {
+            uint8_t i;
+
+            for (i = 0U; i < g_fx_count; ++i) {
+                if (!g_fx[i].enabled || g_fx[i].handle == 0U) {
+                    continue;
+                }
+                if (graph_connect(prev, g_fx[i].handle, 0U, 0U) != RESONA_OK) {
+                    g_graph.count = 0U;
+                    return RESONA_ERR_FULL;
+                }
+                prev = g_fx[i].handle;
+            }
+            tail1 = prev;
         }
     }
-    {
-        int rc = RESONA_OK;
-
-        if (!g_mute_wet) {
-            rc = graph_connect(prev, RESONA_EFFECT_OUTPUT, 0U, 0U);
-            if (rc == RESONA_OK) {
-                rc = graph_connect(prev, RESONA_EFFECT_OUTPUT, 0U, 1U);
-            }
-        }
-        if (rc == RESONA_OK) {
-            rc = graph_sources(prev);
-        }
-        if (rc != RESONA_OK) {
-            g_graph.count = 0U;
-            return RESONA_ERR_FULL;
-        }
+    if (graph_sources(tail1, gain1, tail2, gain2) != RESONA_OK) {
+        g_graph.count = 0U;
+        return RESONA_ERR_FULL;
     }
     return graph_commit();
 }
 
+int cg_rebuild(bool bypass)
+{
+    return cg_rebuild_parallel(bypass, g_parallel_block, g_parallel_mix);
+}
+
 int cg_commit_dry(void)
 {
-    int rc = RESONA_OK;
+    int rc;
 
     g_graph.count = 0U;
-    if (!g_mute_wet) {
-        rc = graph_connect(RESONA_EFFECT_GUITAR, RESONA_EFFECT_OUTPUT, 0U, 0U);
-        if (rc == RESONA_OK) {
-            rc = graph_connect(RESONA_EFFECT_GUITAR, RESONA_EFFECT_OUTPUT, 0U, 1U);
-        }
-    }
-    if (rc == RESONA_OK) {
-        rc = graph_sources(RESONA_EFFECT_GUITAR);
-    }
+    rc = graph_sources(RESONA_EFFECT_GUITAR, 1.0f, 0U, 0.0f);
     if (rc != RESONA_OK) {
         g_graph.count = 0U;
         return RESONA_ERR_FULL;

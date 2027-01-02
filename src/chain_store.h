@@ -56,6 +56,8 @@
 #define CS_SCENE_COUNT    4U /* optional scenes S2..S5 (index 0 = S2) */
 #define CS_PRESET_SETTINGS_MAX 192U /* PST1 payload bytes */
 #define CS_PRESET_SETTING_SCENE_FADE_SPEED 1U /* SCENE_FADE_SPEED key id (u16 7-bit LE ms) */
+#define CS_PRESET_SETTING_PARALLEL 2U /* PARALLEL key id (u8 block number 1..7) */
+#define CS_PRESET_SETTING_PARALLEL_MIX 3U /* PARALLEL_MIX key id (u8 percent 1..100) */
 #define CS_SETTINGS_VERSION 2U /* settings region format (unchanged) */
 #define CS_DIR_VERSION    2U   /* directory format (unchanged) */
 #define CS_RECORD_VERSION 3U   /* preset record format ('RCS2' envelope) */

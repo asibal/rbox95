@@ -11,7 +11,8 @@ web-editor protocol handling (`src/chain.c`) and the web editor
 Preset Settings are optional, per-preset-slot settings edited **only in the
 web editor**. They are stored as a compact typed TLV payload in the `PST1`
 section of the v3 preset record. The box validates the generic TLV structure
-and interprets only the keys it recognizes (`SCENE_FADE_SPEED` today); unknown key
+and interprets only the keys it recognizes (`SCENE_FADE_SPEED`, `PARALLEL`,
+`PARALLEL_MIX`); unknown key
 IDs are preserved in the payload but ignored when the preset loads.
 
 Old text-format `PST1` version-1 sections are **not** read or migrated: they
@@ -53,6 +54,8 @@ Generic validation (`cs_preset_settings_valid`):
 - `SCENE_FADE_SPEED` (`key_id = 1`) must have `value_len = 2` (its value is two
   7-bit groups: `ms = value[0] | (value[1] << 7)`, little-endian; valid range
   0–3000 ms, invalid/out-of-range values are ignored by the device).
+- `PARALLEL` (`key_id = 2`) and `PARALLEL_MIX` (`key_id = 3`) must have `value_len = 1`
+  (one 7-bit-safe byte).
 - Unknown `key_id`s are structurally accepted and preserved verbatim; the
   device ignores them when interpreting behavior.
 - Malformed `PST1` is ignored on load (base preset loads with no settings;
@@ -115,6 +118,39 @@ Records with no settings remain byte-for-byte identical to a plain v3 record.
   first.
 - Zero, absent or invalid `SCENE_FADE_SPEED` keeps the existing instant scene
   switching behavior.
+
+### 3.2 `PARALLEL` — key ID 2
+
+- Value encoding: one 7-bit-safe byte, block number 1–7 (counts all blocks,
+  including disabled ones; 8 is invalid because block 8 has no next block).
+- Web-editor label: **Parallel**, value validation whole number 1–7.
+- Device behavior: when present with a valid block number `p`, blocks `p` and
+  `p + 1` run in parallel from the signal preceding block `p`; their outputs
+  mix (gains from `PARALLEL_MIX`) into the next enabled block after them, or
+  into the chain output if there is none. Both blocks must exist and be
+  enabled (and have live instances); otherwise the normal serial chain is
+  built.
+
+### 3.3 `PARALLEL_MIX` — key ID 3
+
+- Value encoding: one 7-bit-safe byte, percentage 1–100.
+- Web-editor label: **Parallel Mix**, value validation whole number 1–100,
+  optional (default 50).
+- Device behavior: percentage of the mix sent to the earlier (`PARALLEL`)
+  branch; the later branch receives `100 - value`. Absent or invalid values use
+  50 (equal mix).
+
+### 3.4 Applying parallel routing
+
+- The preset's settings are parsed when a preset loads and the parallel routing
+  is part of the graph built by that load (and any later graph rebuild while
+  the preset is active, using the loaded block number). Saving settings for the
+  active preset in the web editor also updates them and rebuilds the live graph
+  immediately. Preset settings are per slot and independent of scenes. When a
+  valid `PARALLEL` pair is active (both blocks enabled with live instances and
+  not bypassed), the Box main page draws a white line in the upper part of both
+  effect rectangles, and the web editor labels both effects **PARALLEL** instead
+  of **FACTORY**/**RPK**.
 
 ## 4. Web-editor protocol (WX SysEx)
 
