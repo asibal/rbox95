@@ -197,6 +197,13 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.165
+
+- Micro Room (a lightweight Schroeder reverb running at half rate — darker and
+  smoother, and cheaper on CPU than Micro Reverb) now ships bundled with RBOX95:
+  installing RBOX95 also installs it, ready to add from the ADD EFFECT page.
+  Presets saved with Micro Room keep working and pick up its updated knob steps.
+
 ### 0.2.164
 
 - Web editor Preset Settings key renamed from `FADE_SPEED` to `SCENE_FADE_SPEED` (label

@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "graph": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "input",
+        "kind": "input",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      },
+      {
+        "id": "output",
+        "kind": "output",
+        "x": 0.0,
+        "y": 0.0,
+        "params": {},
+        "expose": {},
+        "options": {}
+      }
+    ],
+    "cables": [
+      {
+        "from": "input.out",
+        "to": "output.in"
+      }
+    ]
+  },
+  "synced": {
+    "flow": "fd8b84bcbc6f993a",
+    "code": "834fad60f6f6695b"
+  }
+}

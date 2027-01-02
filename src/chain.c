@@ -2480,7 +2480,7 @@ static void fallback_pack_id(pack_item_t *it)
 {
     /* Firmware older than entry_pack_id: the entry list carries only display
      * names, so resolve through a compiled catalog of the supported pack IDs
-     * (Micro Gain, Micro EQ, Micro Delay, Micro Reverb, Micro Chorus,
+     * (Micro Gain, Micro EQ, Micro Delay, Micro Reverb, Micro Room, Micro Chorus,
      * Micro Flanger and Micro Tremolo from the App-owned algorithms/micro-*
      * projects and supported community packs), then accept a raw entry name
      * that is itself a reverse-DNS ID. Anything else stays ID ? until the
@@ -2493,6 +2493,7 @@ static void fallback_pack_id(pack_item_t *it)
         {"micro eq", "org.tonio.rbox95.fx.eq"}, /* five-band EQ in algorithms/micro-eq */
         {"micro delay", "org.tonio.rbox95.fx.delay"}, /* digital delay in algorithms/micro-delay */
         {"micro reverb", "org.tonio.rbox95.fx.reverb"}, /* freeverb in algorithms/micro-reverb */
+        {"micro room", "org.tonio.rbox95.fx.room"}, /* Schroeder 24 kHz reverb in algorithms/micro-room */
         {"itg strobo tuner", "org.itg.strobo-tuner-dsp"},
         {"toire-2a", "com.livtra.toire-2a"},
         {"micro centaur", "org.rbox95.centaur"}, /* Micro Centaur in the klon project */

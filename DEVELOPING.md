@@ -62,7 +62,8 @@ tail-extension added after `effects_status` in SDK 1.1.0 (`RESONA_PLATFORM_VERSI
 `cg_has_entry_pack_id()` checks `P->size` before touching the tail pointer; on older firmware
 the App falls back to a compiled catalog of the supported workspace and community pack IDs (Micro Gain
 `org.tonio.rbox95.fx.gain`, Micro EQ `org.tonio.rbox95.fx.eq`, Micro Delay
-`org.tonio.rbox95.fx.delay`, Micro Reverb `org.tonio.rbox95.fx.reverb`, Micro Chorus
+`org.tonio.rbox95.fx.delay`, Micro Reverb `org.tonio.rbox95.fx.reverb`, Micro Room
+`org.tonio.rbox95.fx.room`, Micro Chorus
 `org.tonio.rbox95.fx.chorus`, Micro Flanger `org.tonio.rbox95.fx.flanger` and Micro
 Tremolo `org.tonio.rbox95.fx.tremolo`, from the App-owned `algorithms/micro-*` projects)
 matched by entry name, and marks anything else `ID ?`. The standalone SDK example
@@ -92,12 +93,13 @@ save/reboot restore can only be verified on a box.
 
 ## Packaging the app + effect packs (one install for users)
 
-The seven Micro packs are App-owned algorithms nested in `algorithms/micro-gain`,
+The eight Micro packs are App-owned algorithms nested in `algorithms/micro-gain`,
 `algorithms/micro-eq`, `algorithms/micro-delay`, `algorithms/micro-reverb`,
-`algorithms/micro-chorus`, `algorithms/micro-flanger` and `algorithms/micro-tremolo`
-(ids `org.tonio.rbox95.fx.gain` / `.eq` / `.delay` / `.reverb` / `.chorus` / `.flanger` /
-`.tremolo` — an owned algorithm's ID must start with the app's ID plus `.fx.`). Lab
-discovers them (`resona-lab app algorithms .` lists all seven), so releasing from this
+`algorithms/micro-room`, `algorithms/micro-chorus`, `algorithms/micro-flanger` and
+`algorithms/micro-tremolo`
+(ids `org.tonio.rbox95.fx.gain` / `.eq` / `.delay` / `.reverb` / `.room` / `.chorus` /
+`.flanger` / `.tremolo` — an owned algorithm's ID must start with the app's ID plus
+`.fx.`). Lab discovers them (`resona-lab app algorithms .` lists all eight), so releasing from this
 project —
 Creator Lab GUI upload, or `resona-lab app prepare-install .` followed by
 `resona-lab app install-plan <plan>` — ships the app and its packs as one Community
@@ -115,6 +117,7 @@ $LAB pack build algorithms/micro-gain     # algorithms/micro-gain/build/org-toni
 $LAB pack build algorithms/micro-eq       # .../org-tonio-rbox95-fx-eq.rpk
 $LAB pack build algorithms/micro-delay    # .../org-tonio-rbox95-fx-delay.rpk
 $LAB pack build algorithms/micro-reverb   # .../org-tonio-rbox95-fx-reverb.rpk
+$LAB pack build algorithms/micro-room     # .../org-tonio-rbox95-fx-room.rpk
 $LAB pack build algorithms/micro-chorus   # .../org-tonio-rbox95-fx-chorus.rpk
 $LAB pack build algorithms/micro-flanger  # .../org-tonio-rbox95-fx-flanger.rpk
 $LAB pack build algorithms/micro-tremolo  # .../org-tonio-rbox95-fx-tremolo.rpk
@@ -123,6 +126,7 @@ $LAB app bundle \
   --algorithm algorithms/micro-eq/build/org-tonio-rbox95-fx-eq.rpk \
   --algorithm algorithms/micro-delay/build/org-tonio-rbox95-fx-delay.rpk \
   --algorithm algorithms/micro-reverb/build/org-tonio-rbox95-fx-reverb.rpk \
+  --algorithm algorithms/micro-room/build/org-tonio-rbox95-fx-room.rpk \
   --algorithm algorithms/micro-chorus/build/org-tonio-rbox95-fx-chorus.rpk \
   --algorithm algorithms/micro-flanger/build/org-tonio-rbox95-fx-flanger.rpk \
   --algorithm algorithms/micro-tremolo/build/org-tonio-rbox95-fx-tremolo.rpk \

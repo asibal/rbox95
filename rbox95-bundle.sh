@@ -30,12 +30,13 @@ fi
 
 cd "$PROJECT"
 
-# 1. Rebuild the seven bundled effect packs (App-owned algorithms/) and the app
+# 1. Rebuild the eight bundled effect packs (App-owned algorithms/) and the app
 echo "==> 1/5 Rebuilding effect packs and app"
 "$LAB" pack build algorithms/micro-gain
 "$LAB" pack build algorithms/micro-eq
 "$LAB" pack build algorithms/micro-delay
 "$LAB" pack build algorithms/micro-reverb
+"$LAB" pack build algorithms/micro-room
 "$LAB" pack build algorithms/micro-chorus
 "$LAB" pack build algorithms/micro-flanger
 "$LAB" pack build algorithms/micro-tremolo
@@ -48,6 +49,7 @@ echo "==> 2/5 Creating bundle"
   --algorithm algorithms/micro-eq/build/org-tonio-rbox95-fx-eq.rpk \
   --algorithm algorithms/micro-delay/build/org-tonio-rbox95-fx-delay.rpk \
   --algorithm algorithms/micro-reverb/build/org-tonio-rbox95-fx-reverb.rpk \
+  --algorithm algorithms/micro-room/build/org-tonio-rbox95-fx-room.rpk \
   --algorithm algorithms/micro-chorus/build/org-tonio-rbox95-fx-chorus.rpk \
   --algorithm algorithms/micro-flanger/build/org-tonio-rbox95-fx-flanger.rpk \
   --algorithm algorithms/micro-tremolo/build/org-tonio-rbox95-fx-tremolo.rpk \
