@@ -25,7 +25,7 @@ enum { PM_IDLE = 0, PM_NEED_NEXT };
 static const resona_platform *P;
 static bool g_avail;
 static bool g_avail_valid;
-static uint8_t g_pending_mask;
+static uint16_t g_pending_mask;
 static uint8_t g_state;
 static uint8_t *g_rec_buf;
 static cs_slot_t *g_slot_buf;
@@ -397,7 +397,7 @@ static void pm_scan(void)
 {
     uint8_t dir[PM_DIR_HDR + PM_DIR_ENTRIES_MAX * PM_DIR_ENTRY];
     int entries = 0;
-    uint8_t old_mask = 0U;
+    uint16_t old_mask = 0U;
     bool has_new = false;
 
     g_avail = false;
@@ -417,7 +417,7 @@ static void pm_scan(void)
         }
         cls = pm_classify(off, len, crc);
         if (cls == PM_CLASS_OLD) {
-            old_mask |= (uint8_t)(1U << slot);
+            old_mask |= (uint16_t)(1U << slot);
         } else if (cls == PM_CLASS_NEW) {
             has_new = true;
             break;
@@ -526,7 +526,7 @@ void preset_migrate_pump(void)
         return;
     }
     while (slot < (int)CS_MAX_SLOTS &&
-           (g_pending_mask & (uint8_t)(1U << slot)) == 0U) {
+           (g_pending_mask & (uint16_t)(1U << slot)) == 0U) {
         ++slot;
     }
     if (slot >= (int)CS_MAX_SLOTS) {
@@ -538,7 +538,7 @@ void preset_migrate_pump(void)
         P->app_store_read(off, g_rec_buf, len) != RESONA_OK ||
         !pm_parse_old_slot(g_rec_buf, len, g_slot_buf)) {
         P->log("rbox95: preset migration: skipped unreadable old slot");
-        g_pending_mask &= (uint8_t)~(1U << slot);
+        g_pending_mask &= (uint16_t)~(1U << slot);
         return;
     }
     /* Normalize legacy truthiness and reject fields the v3 parser does not
@@ -551,29 +551,29 @@ void preset_migrate_pump(void)
         if (r->kind == FX_KIND_FACTORY) {
             if (r->engine < RESONA_ENGINE_GATE || r->engine > RESONA_ENGINE_CAB) {
                 P->log("rbox95: preset migration: skipped invalid old effect");
-                g_pending_mask &= (uint8_t)~(1U << slot);
+                g_pending_mask &= (uint16_t)~(1U << slot);
                 return;
             }
         } else if (r->kind == FX_KIND_PACK) {
             if (r->engine != 0U) {
                 P->log("rbox95: preset migration: skipped invalid old pack");
-                g_pending_mask &= (uint8_t)~(1U << slot);
+                g_pending_mask &= (uint16_t)~(1U << slot);
                 return;
             }
         } else {
             P->log("rbox95: preset migration: skipped invalid old effect kind");
-            g_pending_mask &= (uint8_t)~(1U << slot);
+            g_pending_mask &= (uint16_t)~(1U << slot);
             return;
         }
     }
     rc = cs_save_slot(slot, g_slot_buf);
     if (rc == RESONA_OK) {
-        g_pending_mask &= (uint8_t)~(1U << slot);
+        g_pending_mask &= (uint16_t)~(1U << slot);
         return;
     }
     if (rc == RESONA_ERR_BUSY) {
         return; /* retry once the store queue drains */
     }
     P->log("rbox95: preset migration: could not save converted slot");
-    g_pending_mask &= (uint8_t)~(1U << slot);
+    g_pending_mask &= (uint16_t)~(1U << slot);
 }
