@@ -198,6 +198,12 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.2
+
+- Main screen: input and output level meters now map the platform's 0–9 levels
+  correctly across the 10 segments, instead of clamping the top level and reaching
+  full scale (red) too early.
+
 ### 1.0.1
 
 - Settings: the dot next to **GLOBAL EQ** now only appears when Global EQ is enabled

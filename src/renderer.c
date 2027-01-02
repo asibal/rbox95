@@ -302,8 +302,9 @@ static void format_volume(char out[4], uint8_t volume)
 
 static void meter(uint16_t *fb, int x, int y, uint8_t level)
 {
-    unsigned clamped = level > 8U ? 8U : level;
-    unsigned lit = (clamped * 10U + 4U) / 8U;
+    /* P->meters reports 0..9; spread that across the 10 segments. */
+    unsigned clamped = level > 9U ? 9U : level;
+    unsigned lit = (clamped * 10U + 4U) / 9U;
     unsigned i;
 
     for (i = 0U; i < 10U; ++i) {
