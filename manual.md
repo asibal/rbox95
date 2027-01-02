@@ -237,6 +237,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.110
+
+- Main screen: the selected **SAVE** button shows a full rectangular highlight background
+  (no left cursor line), matching the preset item’s selection style.
+
 ### 1.0.109
 
 - Preset rename limit (8 characters) now synced to the mobile controller and shared demo fake;

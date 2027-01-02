@@ -766,7 +766,7 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
 
         format_preset_index(index, state->preset_index, state->preset_valid);
         if (save_selected) {
-            fill(fb, 1, 151, 56, 18, UI_CYAN_DIM);
+            fill(fb, 0, 150, 58, 19, UI_CYAN_DIM);
         }
         text_center(fb, 29, 153,
                     state->preset_save_as ? index :
