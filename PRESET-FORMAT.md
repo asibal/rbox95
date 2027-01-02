@@ -18,9 +18,10 @@ Applies to the preset slot records stored in the App's 4 KiB `app_store`.
 The settings region, slot directory and auxiliary blobs keep their existing
 format below (they are not part of the preset-record format change).
 
-This is a fresh preset record format. There is no migration from v2
-(`RCS1`): an old preset record is ignored and reads as a blank/empty slot
-(see [Old records and the device store](#old-records-and-the-device-store)).
+This is a fresh preset record format. Old v2 (`RCS1`) preset records are
+migrated once at boot to the current `RCS2` v4 format (see
+[Old records and the device store](#old-records-and-the-device-store));
+any old record that cannot be migrated is ignored and reads as a blank slot.
 Preset Settings are **not** implemented in this change; the envelope is
 designed so additive sections (such as a future Preset Settings document)
 can be added without changing the record framework.
@@ -219,17 +220,16 @@ bytes; plus 8-byte section header = 55 bytes.
 - The directory format is still `RCD1` version 2, and the settings region is
   still `RCH3` version 2. Existing device settings, user catalog entries and
   custom MIDI map entries continue to load unchanged.
-- Slot records written by older builds use the old `RCS1` (v2) magic/version.
-  The current parser rejects them, so **every old preset slot reads as an empty
-  (blank) slot**; no old preset is migrated or converted.
-- On boot/load, an old record is never rewritten just because it was not
-  understood. The old bytes stay on flash, and the slot directory entries
-  still point to them. Only when the user saves a preset into that slot is
-  the slot record replaced by a new `RCS2` record (the directory entry is
-  updated at the usual commit point). Old records in other slots remain
-  untouched until each of those slots is saved or compacted away.
-- Because this build treats an old slot as empty, it starts with a blank
-  preset in the active slot; saving then creates the first v4 record.
+- Slot records written by the released build use the old `RCS1` (v2)
+  magic/version. At initial boot the isolated migration module scans all
+  preset slots and converts valid `RCS1` v2 records directly to the current
+  `RCS2` v4 format, saving each through the normal stepped store path, then
+  shows a **Presets migrated** toast.
+- A slot that cannot be read, parsed, validated, serialized, or saved is
+  ignored that boot and is **not saved**; its old bytes stay on flash and the
+  slot reads as blank until it is saved normally. Migration never stops the
+  device from being used, crashes, or reboots automatically. It allocates its
+  temporary buffers only when old records are found and frees them when done.
 
 ## Human-readable representation
 
@@ -341,6 +341,10 @@ The framework is intentionally generic:
 
 ## Version history
 
+- **1.0.76** — Boot migration restored as an isolated module: scans all
+  preset slots at startup, converts valid `RCS1` v2 records directly to
+  `RCS2` v4, saves them immediately, shows **Presets migrated**, and ignores
+  any problematic slot without saving it.
 - **1.0.30** — Record format v4 (`RCS2`): removed `pack_crc32` from the
   `RFX1` pack effect block; an RPK effect is identified by `pack_id` only.
   Starting clean (no old slot records; old records read as blank).

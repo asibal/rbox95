@@ -236,6 +236,12 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.76
+
+- On boot, old-format (`RCS1` v2) presets are automatically migrated and saved to the current
+  preset format, followed by a **Presets migrated** toast. Presets that cannot be migrated are
+  ignored and left unsaved.
+
 ### 1.0.75
 
 - The duplicate-RPK error message now reads **ERR: DUPLICATE RPK** instead of

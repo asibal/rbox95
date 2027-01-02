@@ -90,6 +90,27 @@ internal record format (`RCS2` in `PRESET-FORMAT.md`), which is an implementatio
   preserve backward-compatible import; update the relevant tests and docs (`manual.md`,
   and `PRESET-FORMAT.md` when the device record changes).
 
+## Preset migration and released baseline
+
+- **Current released build reference:** RBOX95 **0.2.156** (Platform firmware **1.06**),
+  preset format: **RCS1 version 2**. The current development build uses `RCS2` version 4;
+  boot migration converts released `RCS1` v2 presets directly to `RCS2` v4 (intermediate
+  unreleased versions are disregarded).
+- **On device boot, scan all presets. If an old version of the preset structure is found,
+  immediately migrate it to the new version and save it, then show a toast message:
+  "Presets migrated". If any issue is encountered, ignore it and do not save that preset.**
+  Migration must never prevent the device from being used, crash, or force an automatic
+  reboot.
+- Keep the preset migration code separate and easy to remove in future updates (duplicated
+  old parser/directory reader in `src/preset_migrate.c` / `src/preset_migrate.h`, with only
+  small marked hooks in `src/chain.c` and one source entry in `resona.project.json`). Code
+  duplication inside the migration module is acceptable if it reduces removal risk.
+- Migration must not consume CPU/memory resources when not in use: run only during initial
+  bootup, allocate temporary buffers only when old presets are actually found, and free all
+  temporary memory when its job is done.
+- **This is the default behavior on future updates that change the app store data structure
+  in a non-backward-compatible way.**
+
 ## The loop
 
 ```sh
