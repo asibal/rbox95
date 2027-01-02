@@ -222,6 +222,25 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.35
+
+- Boot LED: the startup blink period is now 500 ms (250 ms white / 250 ms
+  black per cycle, three cycles), followed by the steady-white hold until
+  Encoder 1 or Encoder 2 is moved or pressed.
+
+### 1.0.34
+
+- Boot LED: the startup blink period is now 250 ms (125 ms white / 125 ms
+  black per cycle, three cycles). After blinking, the light stays steady
+  white until Encoder 1 or Encoder 2 is moved or pressed, then returns to
+  the normal LED meanings.
+
+### 1.0.33
+
+- Boot LED: on startup the status light blinks white/black three times
+  (500 ms per colour, 3 s in total), then returns to the normal LED
+  meanings (hover, edit, pulse, bypass).
+
 ### 1.0.32
 
 - Version detection fixes: duplicate versions are grouped by pack ID only and only

@@ -47,6 +47,8 @@
 #define POPUP_MS 1500U
 #define LED_PULSE_MS 350U
 #define LED_BYPASS_FLASH_MS 200U
+#define BOOT_LED_PERIOD_MS 500U /* full white+black cycle; each colour is half */
+#define BOOT_LED_BLINKS 3U
 #define TIMER_POLL 1U
 #define TIMER_STORE 2U /* stepped app-store writes (one flash write per tick) */
 #define TIMER_STEP 3U  /* coalesced rapid preset steps (knob-rest load) */
@@ -302,6 +304,10 @@ static uint32_t g_volume_popup_until;
 static uint8_t g_cc127_value;
 static uint32_t g_led_until;
 static uint32_t g_led_pulse;
+static bool g_boot_led_active; /* blinking */
+static bool g_boot_led_hold;   /* steady white, waiting for encoder input */
+static bool g_boot_led_release;
+static uint32_t g_boot_led_until;
 static box_ui_render_state_t g_main_state;
 static bool g_meter_valid;
 static uint8_t g_meter_in, g_meter_out;
@@ -5000,12 +5006,82 @@ static void led_pulse(uint8_t gesture)
     g_led_until = now() + LED_PULSE_MS;
 }
 
+/* Initial-boot LED signature: blink white/black BOOT_LED_BLINKS times at a
+ * BOOT_LED_PERIOD_MS full-cycle period (the blink animation shows its
+ * primary colour for the first half of each period, secondary for the
+ * second), then stay steady white until either encoder is moved or pressed,
+ * then release custom RGB control (NULL) so the normal legacy
+ * hover/edit/pulse/bypass states resume. The platform schedules the blink,
+ * so this only sets it up; poll_led owns the phase transitions. Encoder
+ * activity during the blink is remembered: the blink still completes, but
+ * the steady-white hold is then skipped. Non-fatal if RGB is unavailable or
+ * held by a Lab override. */
+static void boot_led_blink_start(void)
+{
+    resona_rgb_config c;
+
+    if (!P->rgb_set || !P->rgb_get) {
+        return;
+    }
+    c = resona_rgb_solid(255U, 255U, 255U, 255U); /* primary white, secondary black */
+    c.animation = RESONA_RGB_BLINK;
+    c.period_ms = BOOT_LED_PERIOD_MS;
+    if (!resona_rgb_valid(&c) || P->rgb_set(&c) != RESONA_OK) {
+        P->log("led: boot blink not applied");
+        return;
+    }
+    g_boot_led_until = now() + BOOT_LED_PERIOD_MS * BOOT_LED_BLINKS;
+    g_boot_led_active = true;
+    g_boot_led_hold = false;
+    g_boot_led_release = false;
+}
+
+/* Any ENC1/ENC2 move or press ends the steady-white hold (applied by
+ * poll_led on the next frame, so the legacy mode is re-applied cleanly). */
+static void boot_led_input_seen(void)
+{
+    if (g_boot_led_active || g_boot_led_hold) {
+        g_boot_led_release = true;
+    }
+}
+
 static void poll_led(void)
 {
     static uint32_t led_last = UINT32_MAX; /* sentinel: no LED value is ~0u */
     uint32_t t = now();
     uint32_t led;
 
+    if (g_boot_led_active) {
+        if ((int32_t)(t - g_boot_led_until) < 0) {
+            return; /* boot blink owns the light */
+        }
+        g_boot_led_active = false;
+        if (g_boot_led_release) {
+            /* Encoder already touched during the blink: skip the hold. */
+            g_boot_led_release = false;
+            (void)P->rgb_set(NULL); /* release custom; legacy resumes below */
+            led_last = UINT32_MAX;
+        } else {
+            /* Blink cycles done: hold steady white until encoder input. */
+            resona_rgb_config c = resona_rgb_solid(255U, 255U, 255U, 255U);
+
+            if (P->rgb_set(&c) == RESONA_OK) {
+                g_boot_led_hold = true;
+            } else {
+                (void)P->rgb_set(NULL); /* stop the cyclic blink either way */
+                led_last = UINT32_MAX;
+            }
+            return;
+        }
+    } else if (g_boot_led_hold) {
+        if (!g_boot_led_release) {
+            return; /* steady white owns the light */
+        }
+        g_boot_led_hold = false;
+        g_boot_led_release = false;
+        (void)P->rgb_set(NULL); /* release custom; legacy resumes below */
+        led_last = UINT32_MAX;  /* re-apply the current legacy mode this frame */
+    }
     if (g_bypass) {
         led = ((t / LED_BYPASS_FLASH_MS) & 1U) ? RESONA_LED_BYPASS : RESONA_LED_OFF;
     } else if (g_led_pulse && (int32_t)(t - g_led_until) < 0) {
@@ -5455,6 +5531,7 @@ static int app_init(void *state, const resona_platform *platform)
     if (g_solo_cfg_active && solo_mode_begin()) {
         /* Reboot-solo: the picked pack plays as the preset and draws its
          * own screen. The graph is never taken (effects_begin skipped). */
+        boot_led_blink_start();
         g_dirty = true;
         return 0;
     }
@@ -5518,6 +5595,7 @@ static int app_init(void *state, const resona_platform *platform)
     sync_input_policy();
     midi_channel_refresh();
     (void)P->timer_start(TIMER_POLL, 500U, 0U);
+    boot_led_blink_start();
     snprintf(line, sizeof(line), "rbox95: init %lums slot=%d",
              (unsigned long)(now() - t0), active);
     P->log(line);
@@ -7012,6 +7090,12 @@ static void app_event(void *state, const resona_app_event *ev)
             P->reboot(); /* does not return on the device */
         }
         return;
+    }
+    /* The first ENC1/ENC2 move or press ends the boot LED's steady-white
+     * hold (raw key-down covers press-on-down encoders). */
+    if (ev->kind == RESONA_APP_EV_INPUT ||
+        (ev->kind == RESONA_APP_EV_KEY && ev->u.key.down && ev->u.key.key <= 1U)) {
+        boot_led_input_seen();
     }
     if (g_solo_mode) {
         /* Preset-chain solo: the pack owns both encoders (except Encoder 1
