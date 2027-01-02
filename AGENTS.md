@@ -64,6 +64,32 @@ These paths are specific to this Mac — quote them in shell commands, as they c
 - Do not automatically edit the **"Open this page in Chrome or Edge..."** help paragraph in
   the web editor (`editor/index.html`); the user edits that text manually.
 
+## Preset export contract
+
+The exported preset JSON (**Export Preset** / **Export All Presets (zip)**, consumed by
+**Import Preset**) is the durable, user-owned backup format and the source of truth for
+keeping presets across app updates and internal storage changes. It outranks the device's
+internal record format (`RCS2` in `PRESET-FORMAT.md`), which is an implementation detail.
+
+- Keep the JSON human-readable, simple, and consistent with the existing format
+  (`"format": "RBOX95 Preset"`, `version` 2; one preset per file). The exported file must
+  identify its data-structure format/version (and may include the Box/app version). Do not
+  expose raw internal storage records or storage-layout details.
+- This is different from the Device Manager's raw backup/restore, which is generally only
+  compatible with the Box/app version that exported it. Preset export files are portable and
+  self-describing, but importing is not guaranteed to work on every Box/app version (for
+  example, effects, models, or newer features may be unavailable). Do not block import solely
+  because of a Box/app version mismatch: attempt a best-effort import and report anything that
+  was skipped or unsupported.
+- Previously exported files must stay importable across future app versions and internal
+  record changes. Prefer additive, optional fields and tolerant import (ignore unknown
+  fields; apply sensible defaults when optional data is absent).
+- Never silently break compatibility with an existing exported preset file. Any deliberately
+  incompatible change must be explicitly requested by the user and documented.
+- Changes to export/import or internal preset storage must keep both working together and
+  preserve backward-compatible import; update the relevant tests and docs (`manual.md`,
+  and `PRESET-FORMAT.md` when the device record changes).
+
 ## The loop
 
 ```sh

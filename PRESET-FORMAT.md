@@ -1,5 +1,18 @@
 # Preset Record Format v4 (Greenfield Section Envelope)
 
+> **Contract:** the exported human-readable preset JSON (web editor **Export Preset** /
+> **Export All Presets (zip)** / **Import Preset**) is the durable, user-owned backup
+> format and outranks this internal device record format. Internal records (`RCS2`, etc.)
+> are implementation details that may evolve; exported files must stay simple, readable,
+> consistent, and self-describing (data-structure format/version, optionally Box/app
+> version), and importable across updates. Unlike Device Manager backup/restore (raw storage,
+> generally tied to the exporting Box/app version), preset import must not be blocked solely
+> by a version mismatch, though success is not guaranteed on every Box/app version; attempt
+> best-effort import and report skipped/unsupported parts. Prefer additive/optional fields
+> and tolerant import, and never silently break older exported files unless explicitly
+> directed. Changes to this record format must keep export/import working and preserve
+> backward-compatible import.
+
 Status: **implemented in 0.2.157; field-range validation tightened in 0.2.158; `PST1` preset settings added in 0.2.160 (typed TLV payload v2 in 0.2.163)** (`src/chain_store.c` / `src/chain_store.h`).
 Applies to the preset slot records stored in the App's 4 KiB `app_store`.
 The settings region, slot directory and auxiliary blobs keep their existing
