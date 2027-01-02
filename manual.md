@@ -225,6 +225,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.37
+
+- Web editor (Editor 1.0.6): **Add an effect** no longer shows the visible label beside
+  the effect dropdown; the dropdown now uses the full width like the Presets dropdown.
+
 ### 1.0.36
 
 - Web editor (Editor 1.0.5): **More..** now includes **Export All Presets (zip)** after **Import
