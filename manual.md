@@ -237,6 +237,14 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.128
+
+- Main screen: the bottom-right CPU readout label is shortened to **C:** (e.g. **C:99%**).
+
+### 1.0.127
+
+- Toast messages now always use white text and a white left border.
+
 ### 1.0.126
 
 - Main screen: the selected **SAVE** container has a rounded top-right corner matching an

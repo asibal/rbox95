@@ -777,14 +777,14 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
          * 5 px from the bottom; only the numeric value is white. */
         char num[4];
         uint32_t shown = state->cpu_percent > 99U ? 99U : state->cpu_percent;
-        int x = (int)BOX_UI_WIDTH - 10 - 78; /* "CPU:00%" + 2 px before % */
+        int x = (int)BOX_UI_WIDTH - 10 - 56; /* "C:00%" + 2 px before % */
 
         snprintf(num, sizeof(num), "%02u", (unsigned)shown);
-        text(fb, x, 153, "CPU:", UI_MUTED, 2, 1);
-        text(fb, x + 44, 153, num, 0xFFFFFFU, 2, 1);
-        text(fb, x + 68, 153, "%", UI_MUTED, 2, 1);
+        text(fb, x, 153, "C:", UI_MUTED, 2, 1);
+        text(fb, x + 22, 153, num, 0xFFFFFFU, 2, 1);
+        text(fb, x + 46, 153, "%", UI_MUTED, 2, 1);
     } else {
-        text(fb, (int)BOX_UI_WIDTH - 10 - 78, 153, "CPU:--%", UI_MUTED, 2, 1);
+        text(fb, (int)BOX_UI_WIDTH - 10 - 54, 153, "C:--%", UI_MUTED, 2, 1);
     }
     box_ui_render_main_overlay(fb,state);
 }
@@ -1169,11 +1169,12 @@ void box_ui_render_toast(uint16_t *fb, const char *title, const char *message)
     if (!fb) {
         return;
     }
-    draw_popup_panel(fb, UI_RED);
-    text(fb, 20, 82, title ? title : "", UI_MUTED, 2, 1);
+    draw_popup_panel(fb, 0xFFFFFFU);
+    text(fb, 20, 82, title ? title : "", 0xFFFFFFU, 2, 1);
     scale = text_width(message, 3, 2) <= 284 ? 3 :
             (text_width(message, 2, 2) <= 284 ? 2 : 1);
-    text(fb, 20, scale == 3 ? 112 : 116, message ? message : "", UI_RED, scale, scale == 3 ? 2 : 1);
+    text(fb, 20, scale == 3 ? 112 : 116, message ? message : "",
+         0xFFFFFFU, scale, scale == 3 ? 2 : 1);
 }
 
 void box_ui_render_controls(uint16_t *fb, const box_ui_control_t *controls,
