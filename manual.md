@@ -128,8 +128,8 @@ backup/restore.
   when any effect is missing, scenes and Preset Settings are not imported. Device Settings and Global EQ are
   currently not supported in the web editor — use the Box's own Settings page for those.
   Below the preset slots, a **Scenes** row switches between S1–S5 and can add a scene (a copy
-  of the current one) or delete the active scene — the same rules as on the Box, including
-  saving unsaved changes first when switching.
+  of the current one), duplicate the current scene (on S2–S5), or delete the current scene
+  — the same rules as on the Box, including saving unsaved changes first when switching.
   The Device Manager also has a **Batch Import/Export Effect IDs** button that opens its
   bulk JSON import/export section, and holds **Custom Midi Control** entries (add/delete
   only, up to 20), which map MIDI CCs to effect parameters; see the MIDI paragraph above.
@@ -139,7 +139,9 @@ backup/restore.
   FX header highlight and the Connect button), **Top bar background color**, **Page
   background color** and **Top bar controls background color** (the Preset dropdown, Scene
   dropdown and Save button together), listing every color from the Computer Hope HTML color
-  table. FX block sections use the page background color.
+  table. The three top bar controls always share the same height, use a 2px LightGray border
+  with 9px padding, and have no focus border/outline. FX block sections use the page
+  background color.
   Add `?demo=1` to the page address to preview it against a simulated Box, no hardware needed.
   For effects the box cannot yet identify, the separate page in `web/` (`web/index.html`,
   also hostable via GitHub Pages — see `web/README.md`) reads an effect's ID from its
@@ -228,6 +230,31 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.71
+
+- Web editor (Editor 1.0.40): removed the **Top bar controls border width**, **border color**
+  and **padding** touch settings; their defaults (2px, LightGray `#d3d3d3`, 9px) are now
+  applied directly.
+
+### 1.0.70
+
+- Web editor (Editor 1.0.39): toast messages span the full editor width with square corners.
+  The scene buttons now name the current scene (**Delete Scene: S2**), and when on S2–S5 a
+  **Duplicate Scene: S2** convenience button appears after **Add Scene**.
+
+### 1.0.69
+
+- Web editor (Editor 1.0.38): top bar control defaults are now border width **2px**, border
+  color **LightGray** (`#d3d3d3`) and padding **9px**. The three top bar controls always
+  share the same height, and the focus border/outline on them is removed.
+
+### 1.0.68
+
+- Web editor (Editor 1.0.37): Touch Control Settings gained **Top bar controls border width**
+  (px, default 1), **Top bar controls border color** (default DimGray `#696969`) and **Top
+  bar controls padding** (px, default 8) for the Preset dropdown, Scene dropdown and Save
+  button.
 
 ### 1.0.67
 

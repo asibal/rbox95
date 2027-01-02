@@ -34,18 +34,24 @@
   #headerControls { align-items: center; margin-top: 0.5rem; }
   #headerControls select { margin: 0 0 0 auto; }
   #topbar { position: fixed; top: 0; left: 0; right: 0; max-width: 880px; margin: 0 auto; z-index: 30;
-    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: .6rem;
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; gap: .6rem;
     padding: .45rem .8rem; background: var(--topbar-bg, #0000ff); border-bottom: 1px solid #8886; box-sizing: border-box; }
   #topbar[hidden] { display: none; }
   #topbar[hidden] ~ header { margin-top: 0; }
   #topbar[hidden] + #statusToast { top: .5rem; }
   #topbar select { margin: 0; width: 100%; min-width: 0; box-sizing: border-box; }
   #topbar button { width: 100%; box-sizing: border-box; }
-  #presetSel, #sceneSel { background: var(--controls-bg, #f0f8ff); color: var(--controls-fg, #000000); }
+  #topbar select:focus, #topbar select:focus-visible,
+  #topbar button:focus, #topbar button:focus-visible { outline: none; box-shadow: none; }
+  #presetSel, #sceneSel { background: var(--controls-bg, #f0f8ff); color: var(--controls-fg, #000000);
+    border: 2px solid #d3d3d3;
+    padding: 9px; }
   #connectBtn:not(.connected) { background: var(--accent-color, #1e90ff); color: var(--accent-fg, #ffffff);
     padding: 0.6rem 1.2rem; }
   #topSaveBtn { font-family: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre;
-    padding: var(--ctl-top-save-pad, 8px); background: var(--controls-bg, #f0f8ff); color: var(--controls-fg, #000000); }
+    padding: var(--ctl-top-save-pad, 9px);
+    background: var(--controls-bg, #f0f8ff); color: var(--controls-fg, #000000);
+    border: 2px solid #d3d3d3; }
   button { font: inherit; padding: .25rem .7rem; cursor: pointer; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
   button:disabled { opacity: .45; cursor: default; }
   select, input[type="number"], input[type="text"] { font: inherit; background: #2b2b2b; color: #e8e8e8; border: 1px solid #555; border-radius: 4px; }
@@ -54,8 +60,8 @@
   input[type="checkbox"] { accent-color: #3000e0; }
   .status { opacity: .8; font-size: .9rem; }
   .error { color: #ff6b5e; font-weight: 600; }
-  #statusToast { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 29;
-    max-width: calc(880px - 2rem); padding: .35rem .8rem; border-radius: 6px;
+  #statusToast { position: fixed; top: 58px; left: 0; right: 0; z-index: 29;
+    max-width: 880px; margin: 0 auto; padding: .35rem .8rem; border-radius: 0; box-sizing: border-box;
     background: var(--accent-color, #1e90ff); color: var(--accent-fg, #ffffff); border: 1px solid #8886; font-size: .9rem;
     box-shadow: 0 4px 12px rgba(0, 0, 0, .3); pointer-events: none; }
   #statusToast[hidden] { display: none; }
@@ -349,7 +355,7 @@ slot afterwards to hear it.</p>
  * ====================================================================== */
 const HEAD = [0xf0, 0x7d, 0x42, 0x33];
 /* Web editor version, shown after the Box app version once connected. */
-const EDITOR_VERSION = "1.0.36";
+const EDITOR_VERSION = "1.0.40";
 const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04,
   SET_ENABLED: 0x05, SET_MODEL: 0x06, GET_MODELS: 0x07, SET_VARIANT: 0x08,
   GET_PACKS: 0x09, ADD_PACK: 0x0a, REMOVE_FX: 0x0b, MOVE_FX: 0x0c,
@@ -2228,7 +2234,7 @@ if (typeof document !== "undefined") {
     loadOpacity: 0.5, topbarColor: "#f5f5f5", pageColor: "#343434",
     controlsBgColor: "#f8f8ff" };
   const touchCfg = Object.assign({}, TOUCH_DEFAULTS);
-  const TOUCH_CFG_VERSION = 32;
+  const TOUCH_CFG_VERSION = 35;
   const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function normHex(raw) {
     const m = HEX_RE.exec(String(raw).trim());
@@ -2367,6 +2373,9 @@ if (typeof document !== "undefined") {
       if (raw.v < 30) delete raw.controlsBgColor;
       if (raw.v < 31) { delete raw.popColor; delete raw.fxHeadActiveBgColor; delete raw.accentColor; }
       if (raw.v < 32) delete raw.fxBgColor;
+      if (raw.v < 33) { delete raw.controlsBorderW; delete raw.controlsPad; delete raw.controlsBorderColor; }
+      if (raw.v < 34) { delete raw.controlsBorderW; delete raw.controlsPad; delete raw.controlsBorderColor; }
+      if (raw.v < 35) { delete raw.controlsBorderW; delete raw.controlsPad; delete raw.controlsBorderColor; }
       delete raw.initSwipe;
     }
     touchCfgFrom(raw);
@@ -3769,7 +3778,8 @@ if (typeof document !== "undefined") {
     return `<h2>Scenes</h2>
       <div class="row">
         <button data-act="addscene" ${supported && !full ? "" : "disabled"}>Add Scene</button>
-        <button data-act="deletescene" ${supported && active > 1 ? "" : "disabled"}>Delete Current Scene</button>
+        ${active > 1 ? `<button data-act="addscene" ${supported && !full ? "" : "disabled"}>Duplicate Scene: S${active}</button>` : ""}
+        <button data-act="deletescene" ${supported && active > 1 ? "" : "disabled"}>Delete Scene: S${active}</button>
       </div>
       ${supported
         ? `<p class="hint">Save the preset before switching scenes. Unsaved changes are discarded.<br>
