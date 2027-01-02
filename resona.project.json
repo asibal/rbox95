@@ -1,7 +1,7 @@
 {
   "name": "RBOX95",
   "id": "org.tonio.rbox95",
-  "version": "0.2.158",
+  "version": "0.2.159",
   "api": 1,
   "description": "Multi effects chain with 8 slots. Supports RPK and factory effects: NAM, Cab, Compressor, Modulation, EQ, Delay, Reverb, etc. Main features: gapless scenes, web editor, midi support, USB wet+dry recording. Based on the original factory chain SDK code.",
   "kind": "app",
@@ -9,6 +9,7 @@
     "src/chain.c",
     "src/chain_graph.c",
     "src/chain_store.c",
+    "src/preset_migrate.c",
     "src/renderer.c"
   ]
 }

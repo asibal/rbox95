@@ -208,6 +208,24 @@ bytes; plus 8-byte section header = 55 bytes.
 - Because this build treats an old slot as empty, it starts with a blank
   preset in the active slot; saving then creates the first v3 record.
 
+### Temporary migration option (0.2.159)
+
+While the store has at least one valid old `RCS1` slot record **and** no valid
+new `RCS2` slot record yet, the box shows **GO TO SETTINGS TO MIGRATE YOUR
+PRESETS.** at boot and adds a temporary **MIGRATE PRESETS** row as the last
+Settings option. Selecting it converts every valid old slot to `RCS2`
+(preserving its effects, parameters, scenes, name and bypass; legacy
+truthiness bytes are normalized), writes the converted slots through the
+normal stepped store API, and then restarts the box. Empty old slots stay
+empty; catalog, extension and settings regions are untouched.
+
+As soon as any preset is saved in the new format, the migration row and boot
+reminder disappear and old `RCS1` slots remain blank and untouched. The
+migration implementation is isolated in `src/preset_migrate.c` /
+`src/preset_migrate.h` (own duplicated old-v2 parser; small hooks marked
+`TEMPORARY` in `src/chain.c`); deleting those files and hooks removes the
+feature without leaving compatibility code in the core store.
+
 ## Human-readable representation
 
 This is a conceptual JSON view of the logical preset, **not** the literal
@@ -319,6 +337,9 @@ The framework is intentionally generic:
 
 ## Version history
 
+- **0.2.159** — Temporary on-device migration of old `RCS1` presets to
+  `RCS2` via Settings (**MIGRATE PRESETS**) and boot reminder; isolated in
+  `preset_migrate.c`.
 - **0.2.158** — Parser enforces the documented `bypass`/`enabled` 0–1 range
   and factory engine 1–5 / pack engine 0 ranges; valid records are unchanged.
 - **0.2.157** — Record format v3 (`RCS2`) introduced: Greenfield section
