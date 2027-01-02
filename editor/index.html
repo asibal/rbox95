@@ -323,11 +323,16 @@ const SETTINGS_PAGE = 96; /* keeps GET_PRESET_SETTINGS replies small on BLE */
  * lives here unless the Box interprets the key (FADE_SPEED). */
 const PRESET_SETTING_KEYS = {
   FADE_SPEED: {
-    description: "Scene Fade Speed: when scene is changed, this fades the changed scene parameters. Enter value in ms.",
+    label: "Scene Fade Speed",
+    description: "Scene Fade Speed: when scene is changed, this fades the changed scene parameters. Enter value in ms (0-3000).",
     validate: v => /^\d+$/.test(v) && Number(v) >= 0 && Number(v) <= 3000
-      ? null : "FADE_SPEED must be a whole number from 0 to 3000.",
+      ? null : "Scene Fade Speed must be a whole number from 0 to 3000.",
   },
 };
+function presetSettingDisplayLabel(key) {
+  const def = PRESET_SETTING_KEYS[key];
+  return def && def.label ? def.label : key;
+}
 function normalizePresetSettingKey(raw) {
   return String(raw == null ? "" : raw).toUpperCase()
     .replace(/[^A-Z0-9_]/g, "_").slice(0, 24);
@@ -2972,7 +2977,7 @@ if (typeof document !== "undefined") {
       if (!used) body += `<p class="hint">Save this preset before adding preset settings.</p>`;
       if (entries.length) {
         body += `<ul class="presetSettingsList">` + entries.map(e =>
-          `<li><code>${esc(e.key)}</code>: <span>${esc(e.value)}</span>
+          `<li><span class="presetSettingLabel">${esc(presetSettingDisplayLabel(e.key))}</span>: <span>${esc(e.value)}</span>
             <button data-act="editps" data-key="${esc(e.key)}">Edit</button>
             <button data-act="delps" data-key="${esc(e.key)}">Delete</button></li>`).join("") + `</ul>`;
       } else if (used) {
@@ -2989,9 +2994,9 @@ if (typeof document !== "undefined") {
           const key = available.includes(presetSettingsNewKey) ? presetSettingsNewKey : available[0];
           const def = PRESET_SETTING_KEYS[key];
           const opts = available.map(k =>
-            `<option value="${k}" ${k === key ? "selected" : ""}>${k}</option>`).join("");
+            `<option value="${k}" ${k === key ? "selected" : ""}>${esc(presetSettingDisplayLabel(k))}</option>`).join("");
           body += `<div id="presetSettingAddForm">
-            <div class="row"><label>Key <select id="presetSettingKey" data-act="pskey">${opts}</select></label></div>
+            <div class="row"><label>Name <select id="presetSettingKey" data-act="pskey">${opts}</select></label></div>
             <p id="presetSettingKeyInfo" class="hint">${esc(def ? def.description : "")}</p>
             <div class="row"><label>Value <input type="text" id="presetSettingValue" data-act="psvalue"
               value="${esc(presetSettingsNewValue)}" maxlength="192"></label></div>
@@ -3381,7 +3386,7 @@ if (typeof document !== "undefined") {
       const entries = activePresetSettingEntries();
       const entry = entries.find(e => e.key === key);
       if (!entry) return;
-      const input = prompt(`Value for ${key}:`, entry.value);
+      const input = prompt(`Value for ${presetSettingDisplayLabel(key)}:`, entry.value);
       if (input === null) return;
       const value = input.trim();
       const err = presetSettingError(entries, key, value, key);

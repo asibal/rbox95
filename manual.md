@@ -28,9 +28,9 @@ before switching to store your tweaks in the scene you're leaving; scenes are st
 the preset and saved with **SAVE**.
 **Preset Settings** (Web Editor → **Preset Settings**, after **Add an effect**) are optional
 key/value settings stored with the preset. The editor lists them with **Edit** and **Delete**
-buttons and an **Add Preset Setting** button; the key is chosen from a predefined dropdown
-(currently **FADE_SPEED**) and the value is entered next to it, with key-specific help and
-validation in the page. The **FADE_SPEED** key takes a whole number from 0 to 3000 (milliseconds):
+buttons and an **Add Preset Setting** button; the name is chosen from a predefined dropdown
+(currently **Scene Fade Speed**, stored as `FADE_SPEED`) and the value is entered next to it, with
+key-specific help and validation in the page. The **FADE_SPEED** key takes a whole number from 0 to 3000 (milliseconds):
 when scenes are switched on a preset that has it, the changed parameter values fade smoothly
 over that time instead of jumping; absent or 0 keeps the normal instant switch. The same key
 cannot be used twice on one preset. Settings are saved immediately on the box from the editor
@@ -196,6 +196,12 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.161
+
+- Web editor Preset Settings: each setting displays its friendly name (for example **Scene Fade
+  Speed** instead of `FADE_SPEED`), the Add form uses **Name** for the key selector, and the
+  **Scene Fade Speed** help text now notes the 0–3000 ms range.
 
 ### 0.2.160
 

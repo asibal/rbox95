@@ -125,8 +125,11 @@ bytes; with the maximum 192 bytes of text the section is 202 bytes.
 
 - Value: whole decimal milliseconds, **0–3000** (web-editor-only validation;
   the box also rejects/ignores invalid values).
+- Web-editor display label: **Scene Fade Speed** (the stored key remains
+  `FADE_SPEED`; the editor always displays the label when one is defined).
 - Web-editor help text (page only, not stored): “Scene Fade Speed: when scene
-  is changed, this fades the changed scene parameters. Enter value in ms.”
+  is changed, this fades the changed scene parameters. Enter value in ms
+  (0-3000).”
 - Device behavior: when `FADE_SPEED` is present with a valid non-zero value
   **and optional scenes exist**, switching scenes adjusts the changed
   parameters gradually over the given time. All changed parameters interpolate
@@ -167,8 +170,10 @@ Commands after `0x21`:
 - Shows the active preset's saved settings as a list; each entry has **Edit**
   (a prompt dialog to change the value) and **Delete** buttons.
 - **Add Preset Setting** button opens a form with:
-  - **Key** dropdown of predefined keys (currently only `FADE_SPEED`), with
-    the selected key's web-only help message shown below it;
+  - **Name** dropdown of predefined keys (currently only **Scene Fade
+    Speed**, stored as `FADE_SPEED`), with the selected key's web-only help
+    message shown below it. The editor displays each key's `label` when
+    defined, falling back to the raw key;
   - **Value** text field;
   - Add / Cancel buttons. Keys already set cannot be added again (dropdown
     filters them and the editor validates uniqueness).
