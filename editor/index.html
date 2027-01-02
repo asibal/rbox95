@@ -303,7 +303,7 @@ slot afterwards to hear it.</p>
  * ====================================================================== */
 const HEAD = [0xf0, 0x7d, 0x42, 0x33];
 /* Web editor version, shown after the Box app version once connected. */
-const EDITOR_VERSION = "1.0.4";
+const EDITOR_VERSION = "1.0.5";
 const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04,
   SET_ENABLED: 0x05, SET_MODEL: 0x06, GET_MODELS: 0x07, SET_VARIANT: 0x08,
   GET_PACKS: 0x09, ADD_PACK: 0x0a, REMOVE_FX: 0x0b, MOVE_FX: 0x0c,
@@ -1999,8 +1999,8 @@ if (typeof document !== "undefined") {
   loadingEmoji.addEventListener("click", () => {
     if (loadingPreview) stopLoadingPreview();
   });
-  async function runBleAction(fn) {
-    if (!(S.transport instanceof BleMidiTransport)) return fn();
+  async function runBleAction(fn, forceLoading = false) {
+    if (!forceLoading && !(S.transport instanceof BleMidiTransport)) return fn();
     bleActionDepth++;
     syncLoadingState();
     try {
@@ -2514,6 +2514,7 @@ if (typeof document !== "undefined") {
       ${presetIoVisible ? `<div class="row">
         <button data-act="exportpreset">Export Preset</button>
         <button data-act="importpreset">Import Preset</button>
+        <button data-act="exportallpresets">Export All Presets (zip)</button>
         <input type="file" id="presetImportFile" accept=".json,application/json" hidden>
       </div>` : ""}`;
   }
@@ -2601,162 +2602,240 @@ if (typeof document !== "undefined") {
     return packLabel || raw || null;
   }
 
+  async function buildPresetExportDoc(opts = {}) {
+    const packs = opts.packs || await S.client.getPacks();
+    let catalog = opts.catalog;
+    if (!catalog) {
+      try { catalog = await S.client.getCatalog(); } catch (_) { catalog = []; }
+    }
+    const modelCache = opts.modelCache || new Map();
+    async function modelsFor(bank) {
+      if (!modelCache.has(bank)) {
+        try {
+          const models = await S.client.getModels(bank);
+          modelCache.set(bank, models);
+          S.models.set(bank, models);
+        } catch (_) {
+          modelCache.set(bank, S.models.get(bank) || []);
+        }
+      }
+      return modelCache.get(bank);
+    }
+    async function snapshot() {
+      const chain = await S.client.getChain();
+      const fxStates = [];
+      for (let i = 0; i < chain.fx.length; i++) {
+        const fx = chain.fx[i];
+        const rows = toDisplayParams(fx, await S.client.getFxParams(i));
+        const bank = fx.kind === 1 && fx.engine in ENGINE_BANK ? ENGINE_BANK[fx.engine] : -1;
+        let modelName = null;
+        if (bank >= 0) {
+          const models = await modelsFor(bank);
+          modelName = fx.modelPos >= 0 && models[fx.modelPos]
+            ? (models[fx.modelPos].name || `Slot ${fx.modelPos + 1}`) : "Auto";
+        }
+        const packHit = fx.kind === 1 ? null :
+          (packs.find(p => p.state !== 4 && p.label.toLowerCase() === String(fx.title || "").toLowerCase())
+            || packs.find(p => p.state !== 4 && normEffectName(p.label) === normEffectName(fx.title))
+            || packs.find(p => p.label.toLowerCase() === String(fx.title || "").toLowerCase())
+            || packs.find(p => normEffectName(p.label) === normEffectName(fx.title)));
+        fxStates.push({
+          fx, rows, modelName,
+          packLabel: packHit ? packHit.label : null,
+        });
+      }
+      return { chain, fxStates };
+    }
+    function buildEffectObject(state) {
+      const { fx, rows, modelName, packLabel } = state;
+      const parameters = rows.map((row, pi) => {
+        const value = Number(row.value);
+        return {
+          name: row.name || `Parameter ${pi + 1}`,
+          value: Number.isFinite(value) ? Number(value.toFixed(6)) : value,
+        };
+      });
+      const eff = {
+        title: fx.title,
+        kind: fx.kind === 1 ? "FACTORY" : "RPK",
+        id: effectExportId(fx, packLabel, catalog),
+        enabled: !!fx.enabled,
+      };
+      if (fx.kind === 1) {
+        eff.engine = ENGINE_TITLES[fx.engine] || String(fx.engine);
+        if (fx.engine === 1) eff.variant = fx.variant === 1 ? "Auto Gate" : "Gate";
+        if (modelName !== null) eff.model = modelName;
+      }
+      eff.parameters = parameters;
+      return eff;
+    }
+    const firstChain = await S.client.getChain();
+    const originalScene = firstChain.scene || 1;
+    const mask = firstChain.presentMask || 0;
+    if (!opts.skipSceneConfirm && mask && S.presets && S.presets.dirty &&
+        !confirm("Exporting scenes switches scenes on the Box and discards unsaved changes to the active scene. Continue?")) return null;
+    let baseSnap;
+    const scenes = [];
+    try {
+      if (mask) await S.client.setScene(1);
+      baseSnap = await snapshot();
+      if (mask) {
+        for (let s = 0; s < 4; s++) {
+          if (!(mask & (1 << s))) continue;
+          const no = s + 2;
+          await S.client.setScene(no);
+          const scSnap = await snapshot();
+          const sceneEffects = [];
+          for (let i = 0; i < baseSnap.fxStates.length; i++) {
+            const base = baseSnap.fxStates[i];
+            const sc = scSnap.fxStates[i];
+            if (!sc) continue;
+            const change = { effect: i + 1, title: base.fx.title };
+            let changed = false;
+            if (!!sc.fx.enabled !== !!base.fx.enabled) {
+              change.enabled = !!sc.fx.enabled;
+              changed = true;
+            }
+            const changedParams = [];
+            const n = Math.max(base.rows.length, sc.rows.length);
+            for (let p = 0; p < n; p++) {
+              const br = base.rows[p], sr = sc.rows[p];
+              if (!br || !sr) {
+                if (br !== sr) {
+                  const src = sr || br;
+                  const val = Number(src.value);
+                  changedParams.push({
+                    name: src.name || `Parameter ${p + 1}`,
+                    value: Number.isFinite(val) ? Number(val.toFixed(6)) : src.value,
+                  });
+                }
+                continue;
+              }
+              const bv = Number(br.value), sv = Number(sr.value);
+              const same = Number.isFinite(bv) && Number.isFinite(sv)
+                ? Math.abs(bv - sv) < 1e-6 : String(br.value) === String(sr.value);
+              if (!same) {
+                changedParams.push({
+                  name: sr.name || br.name || `Parameter ${p + 1}`,
+                  value: Number.isFinite(sv) ? Number(sv.toFixed(6)) : sr.value,
+                });
+              }
+            }
+            if (changedParams.length) {
+              change.parameters = changedParams;
+              changed = true;
+            }
+            if (changed) sceneEffects.push(change);
+          }
+          scenes.push({ scene: no, effects: sceneEffects });
+        }
+      }
+    } finally {
+      if (mask) { try { await S.client.setScene(originalScene); } catch (_) { /* best effort */ } }
+    }
+    const effects = baseSnap.fxStates.map(buildEffectObject);
+    const slot = S.presets ? S.presets.slot : 0;
+    const info = S.presets && S.presets.slots ? S.presets.slots[slot] : null;
+    const presetName = info ? presetDisplayName(slot, info) : "";
+    const doc = {
+      format: "RBOX95 Preset",
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      preset: { slot: slot + 1, name: presetName },
+      bypass: !!baseSnap.chain.bypass,
+      effects,
+      scenes,
+    };
+    if (S.presetSettings && S.presetSettings.supported && S.presetSettings.entries.length) {
+      doc.settings = presetSettingsEntriesToObject(S.presetSettings.entries);
+    }
+    const namePart = String(presetName || "PRESET").trim()
+      .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "PRESET";
+    const datePart = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    return {
+      doc, slot, presetName,
+      filename: `rbox95-preset-${slot + 1}-${namePart}-${datePart}.json`,
+    };
+  }
+
   async function exportPreset() {
     if (!S.client) return;
     try {
       await runBleAction(async () => {
-        const packs = await S.client.getPacks();
-        let catalog = [];
-        try { catalog = await S.client.getCatalog(); } catch (_) { catalog = []; }
-        const modelCache = new Map();
-        async function modelsFor(bank) {
-          if (!modelCache.has(bank)) {
-            try {
-              const models = await S.client.getModels(bank);
-              modelCache.set(bank, models);
-              S.models.set(bank, models);
-            } catch (_) {
-              modelCache.set(bank, S.models.get(bank) || []);
-            }
-          }
-          return modelCache.get(bank);
-        }
-        async function snapshot() {
-          const chain = await S.client.getChain();
-          const fxStates = [];
-          for (let i = 0; i < chain.fx.length; i++) {
-            const fx = chain.fx[i];
-            const rows = toDisplayParams(fx, await S.client.getFxParams(i));
-            const bank = fx.kind === 1 && fx.engine in ENGINE_BANK ? ENGINE_BANK[fx.engine] : -1;
-            let modelName = null;
-            if (bank >= 0) {
-              const models = await modelsFor(bank);
-              modelName = fx.modelPos >= 0 && models[fx.modelPos]
-                ? (models[fx.modelPos].name || `Slot ${fx.modelPos + 1}`) : "Auto";
-            }
-            const packHit = fx.kind === 1 ? null :
-              (packs.find(p => p.state !== 4 && p.label.toLowerCase() === String(fx.title || "").toLowerCase())
-                || packs.find(p => p.state !== 4 && normEffectName(p.label) === normEffectName(fx.title))
-                || packs.find(p => p.label.toLowerCase() === String(fx.title || "").toLowerCase())
-                || packs.find(p => normEffectName(p.label) === normEffectName(fx.title)));
-            fxStates.push({
-              fx, rows, modelName,
-              packLabel: packHit ? packHit.label : null,
-            });
-          }
-          return { chain, fxStates };
-        }
-        function buildEffectObject(state) {
-          const { fx, rows, modelName, packLabel } = state;
-          const parameters = rows.map((row, pi) => {
-            const value = Number(row.value);
-            return {
-              name: row.name || `Parameter ${pi + 1}`,
-              value: Number.isFinite(value) ? Number(value.toFixed(6)) : value,
-            };
-          });
-          const eff = {
-            title: fx.title,
-            kind: fx.kind === 1 ? "FACTORY" : "RPK",
-            id: effectExportId(fx, packLabel, catalog),
-            enabled: !!fx.enabled,
-          };
-          if (fx.kind === 1) {
-            eff.engine = ENGINE_TITLES[fx.engine] || String(fx.engine);
-            if (fx.engine === 1) eff.variant = fx.variant === 1 ? "Auto Gate" : "Gate";
-            if (modelName !== null) eff.model = modelName;
-          }
-          eff.parameters = parameters;
-          return eff;
-        }
-        const firstChain = await S.client.getChain();
-        const originalScene = firstChain.scene || 1;
-        const mask = firstChain.presentMask || 0;
-        if (mask && S.presets && S.presets.dirty &&
-            !confirm("Exporting scenes switches scenes on the Box and discards unsaved changes to the active scene. Continue?")) return;
-        let baseSnap;
-        const scenes = [];
-        try {
-          if (mask) await S.client.setScene(1);
-          baseSnap = await snapshot();
-          if (mask) {
-            for (let s = 0; s < 4; s++) {
-              if (!(mask & (1 << s))) continue;
-              const no = s + 2;
-              await S.client.setScene(no);
-              const scSnap = await snapshot();
-              const sceneEffects = [];
-              for (let i = 0; i < baseSnap.fxStates.length; i++) {
-                const base = baseSnap.fxStates[i];
-                const sc = scSnap.fxStates[i];
-                if (!sc) continue;
-                const change = { effect: i + 1, title: base.fx.title };
-                let changed = false;
-                if (!!sc.fx.enabled !== !!base.fx.enabled) {
-                  change.enabled = !!sc.fx.enabled;
-                  changed = true;
-                }
-                const changedParams = [];
-                const n = Math.max(base.rows.length, sc.rows.length);
-                for (let p = 0; p < n; p++) {
-                  const br = base.rows[p], sr = sc.rows[p];
-                  if (!br || !sr) {
-                    if (br !== sr) {
-                      const src = sr || br;
-                      const val = Number(src.value);
-                      changedParams.push({
-                        name: src.name || `Parameter ${p + 1}`,
-                        value: Number.isFinite(val) ? Number(val.toFixed(6)) : src.value,
-                      });
-                    }
-                    continue;
-                  }
-                  const bv = Number(br.value), sv = Number(sr.value);
-                  const same = Number.isFinite(bv) && Number.isFinite(sv)
-                    ? Math.abs(bv - sv) < 1e-6 : String(br.value) === String(sr.value);
-                  if (!same) {
-                    changedParams.push({
-                      name: sr.name || br.name || `Parameter ${p + 1}`,
-                      value: Number.isFinite(sv) ? Number(sv.toFixed(6)) : sr.value,
-                    });
-                  }
-                }
-                if (changedParams.length) {
-                  change.parameters = changedParams;
-                  changed = true;
-                }
-                if (changed) sceneEffects.push(change);
-              }
-              scenes.push({ scene: no, effects: sceneEffects });
-            }
-          }
-        } finally {
-          if (mask) { try { await S.client.setScene(originalScene); } catch (_) { /* best effort */ } }
-        }
-        const effects = baseSnap.fxStates.map(buildEffectObject);
-        const slot = S.presets ? S.presets.slot : 0;
-        const info = S.presets && S.presets.slots ? S.presets.slots[slot] : null;
-        const presetName = info ? presetDisplayName(slot, info) : "";
-        const doc = {
-          format: "RBOX95 Preset",
-          version: 2,
-          exportedAt: new Date().toISOString(),
-          preset: { slot: slot + 1, name: presetName },
-          bypass: !!baseSnap.chain.bypass,
-          effects,
-          scenes,
-        };
-        if (S.presetSettings && S.presetSettings.supported && S.presetSettings.entries.length) {
-          doc.settings = presetSettingsEntriesToObject(S.presetSettings.entries);
-        }
-        const namePart = String(presetName || "PRESET").trim()
-          .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "PRESET";
-        const datePart = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-        download(`rbox95-preset-${slot + 1}-${namePart}-${datePart}.json`, JSON.stringify(doc, null, 2));
-        setStatus(`Exported preset ${slot + 1} as JSON.`);
+        const built = await buildPresetExportDoc();
+        if (!built) return;
+        download(built.filename, JSON.stringify(built.doc, null, 2));
+        setStatus(`Exported preset ${built.slot + 1} as JSON.`);
       });
     } catch (e) {
       alert("Could not export preset: " + (e.message || e));
+    }
+  }
+
+  async function exportAllPresets() {
+    if (!S.client || !S.presets) return;
+    if (!confirm("Export all presets in zip format?")) return;
+    try {
+      await runBleAction(async () => {
+        const count = S.presets.count;
+        const originalSlot = S.presets.slot;
+        const usedSlots = S.presets.slots.map(s => !!(s && s.used));
+        const files = [];
+        const skipped = [];
+        let switched = false;
+        let attempted = 0;
+        try {
+          const packs = await S.client.getPacks();
+          let catalog = [];
+          try { catalog = await S.client.getCatalog(); } catch (_) { catalog = []; }
+          const modelCache = new Map();
+          for (let slot = 0; slot < count; slot++) {
+            if (!usedSlots[slot]) continue;
+            attempted++;
+            setStatus(`Exporting preset ${slot + 1}/${count}…`);
+            try {
+              switched = true;
+              await S.client.loadPreset(slot);
+              await refreshAll();
+              const built = await buildPresetExportDoc({
+                packs, catalog, modelCache, skipSceneConfirm: true,
+              });
+              if (!built) throw new Error("export was cancelled");
+              files.push({ name: built.filename, text: JSON.stringify(built.doc, null, 2) });
+            } catch (e) {
+              skipped.push(`Preset ${slot + 1}: ${(e && e.message) || e}`);
+            }
+          }
+        } finally {
+          if (switched) {
+            try {
+              await S.client.loadPreset(originalSlot);
+              await refreshAll();
+            } catch (_) { /* best effort */ }
+          }
+        }
+        if (!attempted) {
+          setStatus("No saved presets to export.", true);
+          alert("There are no saved presets to export.");
+          return;
+        }
+        if (!files.length) {
+          setStatus("No presets could be exported.", true);
+          alert("Could not export any presets.\n" + skipped.join("\n"));
+          return;
+        }
+        const datePart = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        downloadBytes(`rbox95-presets-${datePart}.zip`, makeZip(files), "application/zip");
+        const summary = `Exported ${files.length} preset${files.length === 1 ? "" : "s"} as zip.`;
+        if (skipped.length) {
+          setStatus(`${summary} Skipped ${skipped.length} preset${skipped.length === 1 ? "" : "s"}.`, true);
+          alert(`${summary}\nSkipped ${skipped.length} preset${skipped.length === 1 ? "" : "s"}:\n` + skipped.join("\n"));
+        } else {
+          setStatus(summary);
+        }
+      }, true);
+    } catch (e) {
+      alert("Could not export presets: " + (e.message || e));
     }
   }
 
@@ -3583,6 +3662,8 @@ if (typeof document !== "undefined") {
       render();
     } else if (act === "exportpreset") {
       void exportPreset();
+    } else if (act === "exportallpresets") {
+      void exportAllPresets();
     } else if (act === "importpreset") {
       const f = document.getElementById("presetImportFile");
       if (f) f.click();
@@ -3979,12 +4060,79 @@ if (typeof document !== "undefined") {
       return { name, id };
     });
   }
-  function download(name, text) {
+  function downloadBlob(name, blob) {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.href = URL.createObjectURL(blob);
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function download(name, text) {
+    downloadBlob(name, new Blob([text], { type: "application/json" }));
+  }
+  function downloadBytes(name, bytes, type) {
+    downloadBlob(name, new Blob([bytes], { type }));
+  }
+  const CRC32_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      table[n] = c >>> 0;
+    }
+    return table;
+  })();
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) c = CRC32_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  /* Minimal store-only ZIP writer (no extra library needed): each file is
+   * written as UTF-8 text with its CRC32, followed by the central directory. */
+  function makeZip(files) {
+    const enc = new TextEncoder();
+    const now = new Date();
+    const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+    const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 127) << 9)
+      | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+    const u16 = (arr, v) => arr.push(v & 0xff, (v >>> 8) & 0xff);
+    const u32 = (arr, v) => arr.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff);
+    const chunks = [];
+    const central = [];
+    let offset = 0;
+    for (const file of files) {
+      const nameBytes = enc.encode(file.name);
+      const data = file.bytes instanceof Uint8Array ? file.bytes : enc.encode(file.text);
+      const crc = crc32(data);
+      const local = [];
+      u32(local, 0x04034b50); u16(local, 20); u16(local, 0x0800); u16(local, 0);
+      u16(local, dosTime); u16(local, dosDate);
+      u32(local, crc); u32(local, data.length); u32(local, data.length);
+      u16(local, nameBytes.length); u16(local, 0);
+      const localBytes = Uint8Array.from(local);
+      chunks.push(localBytes, nameBytes, data);
+      const entry = [];
+      u32(entry, 0x02014b50); u16(entry, 20); u16(entry, 20); u16(entry, 0x0800); u16(entry, 0);
+      u16(entry, dosTime); u16(entry, dosDate);
+      u32(entry, crc); u32(entry, data.length); u32(entry, data.length);
+      u16(entry, nameBytes.length); u16(entry, 0); u16(entry, 0);
+      u16(entry, 0); u16(entry, 0); u32(entry, 0); u32(entry, offset);
+      central.push(Uint8Array.from(entry), nameBytes);
+      offset += localBytes.length + nameBytes.length + data.length;
+    }
+    let centralSize = 0;
+    for (const c of central) centralSize += c.length;
+    const eocd = [];
+    u32(eocd, 0x06054b50); u16(eocd, 0); u16(eocd, 0);
+    u16(eocd, files.length); u16(eocd, files.length);
+    u32(eocd, centralSize); u32(eocd, offset); u16(eocd, 0);
+    const all = [...chunks, ...central, Uint8Array.from(eocd)];
+    let total = 0;
+    for (const c of all) total += c.length;
+    const out = new Uint8Array(total);
+    let pos = 0;
+    for (const c of all) { out.set(c, pos); pos += c.length; }
+    return out;
   }
   $("mgrAdd").addEventListener("click", async () => {
     const id = $("mgrEffectId").value.trim();

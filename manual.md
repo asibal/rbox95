@@ -117,9 +117,12 @@ backup/restore.
   preset dropdown renames the selected preset on the Box (web only, up to 5 characters; invalid
   characters are removed and longer text is truncated before saving), and
   **Save As** asks for a preset number and stores the playing chain in that slot. The **More..**
-  button after **Save As** reveals **Export Preset** and **Import Preset**: Export downloads the
-  current preset as readable JSON (base chain plus changed effect blocks for each scene), and
-  Import recreates the chain and scenes step by step and saves the current preset automatically
+  button after **Save As** reveals **Export Preset**, **Import Preset** and **Export All Presets
+  (zip)**: Export downloads the current preset as readable JSON (base chain plus changed effect
+  blocks for each scene), and Export All (zip) asks for confirmation, switches through the saved
+  presets, downloads each in the same JSON format as individual files inside one zip, skips any
+  preset that fails (reporting which ones), and returns to the original preset; Import recreates
+  the chain and scenes step by step and saves the current preset automatically
   (installed effects and models must be present on the Box). If an effect cannot be found, Import
   skips it, continues with the remaining effects, and reports the missing effects in one alert;
   when any effect is missing, scenes and Preset Settings are not imported. Device Settings and Global EQ are
@@ -221,6 +224,14 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.36
+
+- Web editor (Editor 1.0.5): **More..** now includes **Export All Presets (zip)** after **Import
+  Preset**. It asks **Export all presets in zip format?**, switches through the saved presets
+  (showing the loading indicator on USB and Bluetooth), downloads each as a JSON file in the
+  same format as **Export Preset** inside one zip, skips presets that fail and reports them, and
+  restores the original preset afterwards.
 
 ### 1.0.35
 
