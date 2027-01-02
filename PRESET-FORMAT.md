@@ -1,6 +1,6 @@
 # Preset Record Format v3 (Greenfield Section Envelope)
 
-Status: **implemented in 0.2.157; field-range validation tightened in 0.2.158; `PST1` preset settings added in 0.2.160** (`src/chain_store.c` / `src/chain_store.h`).
+Status: **implemented in 0.2.157; field-range validation tightened in 0.2.158; `PST1` preset settings added in 0.2.160 (typed TLV payload v2 in 0.2.163)** (`src/chain_store.c` / `src/chain_store.h`).
 Applies to the preset slot records stored in the App's 4 KiB `app_store`.
 The settings region, slot directory and auxiliary blobs keep their existing
 format below (they are not part of the v3 preset-record change).
@@ -96,9 +96,12 @@ Parser rules for the envelope and sections:
   a parseable version-1 `FX` section fails to load).
 - A duplicate `FX`, `SCENES` or `PST1` section (supported version) makes
   the record invalid.
-- The optional `PST1` payload is `u16 text_len` + text (`KEY: value` lines);
-  invalid or malformed settings content is ignored (base preset loads with
-  no settings), while valid content is exposed by `GET_PRESET_SETTINGS`.
+- The optional `PST1` version-2 payload is a sequence of entries
+  `{u8 key_id, u8 value_len, u8 value[value_len]}`, all bytes 7-bit safe,
+  unique non-zero key IDs, total <=192 bytes (see `PRESET-SETTINGS-SPEC.md`).
+  Invalid/malformed settings content is ignored (base preset loads with no
+  settings). Legacy `PST1` version-1 text sections are skipped as unknown;
+  saving that slot overwrites them with the v2 payload (no migration).
 - A malformed `SCENES` payload is ignored and the base preset loads with no
   optional scenes (same rule as `SCENES-SPEC.md §4.2`). Malformed `FX`
   payload makes the record invalid.
@@ -343,8 +346,12 @@ The framework is intentionally generic:
 
 ## Version history
 
+- **0.2.164** — Web-editor key name `FADE_SPEED` renamed to `SCENE_FADE_SPEED`
+  (key ID 1 and storage bytes unchanged).
+- **0.2.163** — `PST1` payload v2 (typed key-ID/value TLV; `SCENE_FADE_SPEED` key
+  ID 1 = 16-bit 7-bit-encoded ms). Old v1 text payload ignored.
 - **0.2.160** — `PST1` preset settings section implemented (human-readable
-  `KEY: value` document) and `FADE_SPEED` scene fade.
+  `KEY: value` document) and `SCENE_FADE_SPEED` scene fade.
 - **0.2.159** — Temporary on-device migration of old `RCS1` presets to
   `RCS2` via Settings (**MIGRATE PRESETS**) and boot reminder; isolated in
   `preset_migrate.c`.

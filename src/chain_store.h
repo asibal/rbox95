@@ -54,7 +54,8 @@
 #define CS_SEC_SCENES_MAGIC 0x314E5352U /* 'RSN1': optional scenes section */
 #define CS_SEC_SETTINGS_MAGIC 0x31545350U /* 'PST1': optional preset settings */
 #define CS_SCENE_COUNT    4U /* optional scenes S2..S5 (index 0 = S2) */
-#define CS_PRESET_SETTINGS_MAX 192U /* bytes of KEY: value text (no NUL) */
+#define CS_PRESET_SETTINGS_MAX 192U /* PST1 payload bytes */
+#define CS_PRESET_SETTING_SCENE_FADE_SPEED 1U /* SCENE_FADE_SPEED key id (u16 7-bit LE ms) */
 #define CS_SETTINGS_VERSION 2U /* settings region format (unchanged) */
 #define CS_DIR_VERSION    2U   /* directory format (unchanged) */
 #define CS_RECORD_VERSION 3U   /* preset record format ('RCS2' envelope) */
@@ -108,9 +109,11 @@ typedef struct cs_slot {
     uint8_t scene_present[CS_SCENE_COUNT];
     uint8_t scene_enabled[CS_SCENE_COUNT][CG_MAX_FX];
     uint16_t scene_q[CS_SCENE_COUNT][CG_MAX_FX][CG_MAX_PARAMS];
-    /* Optional preset settings document (PST1): '\n'-separated
-     * "KEY: value" lines, empty string = no settings section. */
-    char settings[CS_PRESET_SETTINGS_MAX + 1U];
+    /* Optional preset settings payload (PST1 v2): repeated
+     * {u8 key_id, u8 value_len, u8 value[value_len]} entries, all bytes
+     * 7-bit safe. settings_len == 0 means no settings section. */
+    uint8_t settings[CS_PRESET_SETTINGS_MAX];
+    uint8_t settings_len;
 } cs_slot_t;
 
 /* One user-supplied catalog pair: display name (matched case-insensitively
@@ -168,8 +171,8 @@ int cs_save_user_catalog(const cs_catalog_entry_t *entries, int count);
  * longer supports it prunes the orphaned extension on the next Settings
  * save. */
 void cs_register_extension(uint32_t feature_magic);
-/* Generic Preset Settings document validation (empty text is valid/blank). */
-bool cs_preset_settings_valid(const char *text, uint32_t len);
+/* Generic Preset Settings TLV validation (empty payload is valid/blank). */
+bool cs_preset_settings_valid(const uint8_t *data, uint32_t len);
 int cs_load_midi_map(cs_midi_map_entry_t *out, int max_out);
 int cs_save_midi_map(const cs_midi_map_entry_t *entries, int count);
 

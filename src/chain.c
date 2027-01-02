@@ -191,7 +191,8 @@ static bool g_tables_dirty; /* scene tables (or post-import state) diverge from 
 static int g_stored_bypass; /* bypass byte of the stored active slot, as loaded/last saved */
 static bool g_slot_used[CS_MAX_SLOTS];
 static char g_slot_names[CS_MAX_SLOTS][17];
-static char g_preset_settings[CS_PRESET_SETTINGS_MAX + 1U];
+static uint8_t g_preset_settings[CS_PRESET_SETTINGS_MAX];
+static uint8_t g_preset_settings_len;
 static bool g_preset_text_visible = true;
 static uint32_t g_preset_blink_next;
 /* Scenes (SCENES-SPEC.md): the S box behaves like the preset header
@@ -217,7 +218,7 @@ typedef struct {
 } scene_union_t;
 static scene_union_t g_scene_union[CG_MAX_FX];
 static uint8_t g_scene_union_count;
-/* Optional preset setting FADE_SPEED (parsed from g_preset_settings) and the
+/* Optional preset setting SCENE_FADE_SPEED (parsed from g_preset_settings) and the
  * active scene-parameter fade. All changed parameters interpolate in
  * parallel over g_fade_speed_ms; g_fade_mask marks which Q values are in
  * flight and g_fade_start_q keeps each parameter's start Q. */
@@ -1266,70 +1267,43 @@ static void scene_fade_cancel(void)
     g_fade_duration_ms = 0U;
 }
 
-static uint16_t preset_settings_fade_speed(const char *doc)
+static uint16_t preset_settings_fade_speed(const uint8_t *data, uint32_t len)
 {
-    const char *p = doc;
-    uint16_t speed = 0U;
-    bool found = false;
+    uint32_t pos = 0U;
 
-    if (!p) {
+    if (!data) {
         return 0U;
     }
-    while (*p) {
-        const char *end = p;
+    while (pos + 2U <= len) {
+        uint8_t id = data[pos];
+        uint8_t vl = data[pos + 1U];
 
-        while (*end && *end != '\n') {
-            ++end;
+        pos += 2U;
+        if (pos + vl > len) {
+            return 0U;
         }
-        if ((uint32_t)(end - p) > 12U && memcmp(p, "FADE_SPEED: ", 12U) == 0) {
-            uint32_t val = 0U;
+        if (id == CS_PRESET_SETTING_SCENE_FADE_SPEED && vl == 2U) {
+            uint16_t ms = (uint16_t)data[pos] |
+                          (uint16_t)((uint16_t)data[pos + 1U] << 7);
 
-            if (found) {
-                return 0U; /* malformed duplicate -> ignore */
-            }
-            for (const char *v = p + 12; v < end; ++v) {
-                if (*v < '0' || *v > '9') {
-                    return 0U; /* invalid value -> ignore */
-                }
-                val = val * 10U + (uint32_t)(*v - '0');
-                if (val > 3000U) {
-                    return 0U; /* invalid value -> ignore */
-                }
-            }
-            speed = (uint16_t)val;
-            found = true;
+            return ms <= 3000U ? ms : 0U;
         }
-        p = *end ? end + 1 : end;
+        pos += vl;
     }
-    return found ? speed : 0U;
+    return 0U;
 }
 
-static uint32_t text_len_bounded(const char *text, uint32_t cap)
+static void preset_settings_load(const uint8_t *data, uint32_t len)
 {
-    uint32_t n = 0U;
-
-    if (!text) {
-        return 0U;
+    if (!data || len == 0U || len > CS_PRESET_SETTINGS_MAX ||
+        !cs_preset_settings_valid(data, len)) {
+        g_preset_settings_len = 0U;
+        g_fade_speed_ms = 0U;
+        return;
     }
-    while (n < cap && text[n] != '\0') {
-        ++n;
-    }
-    return n;
-}
-
-static void preset_settings_load(const char *text)
-{
-    uint32_t len = text_len_bounded(text, CS_PRESET_SETTINGS_MAX + 1U);
-    if (len > CS_PRESET_SETTINGS_MAX) {
-        len = 0U;
-    }
-    if (len == 0U) {
-        g_preset_settings[0] = '\0';
-    } else {
-        memcpy(g_preset_settings, text, len);
-        g_preset_settings[len] = '\0';
-    }
-    g_fade_speed_ms = preset_settings_fade_speed(g_preset_settings);
+    memcpy(g_preset_settings, data, len);
+    g_preset_settings_len = (uint8_t)len;
+    g_fade_speed_ms = preset_settings_fade_speed(g_preset_settings, len);
 }
 
 static void scenes_load_from_slot(const cs_slot_t *slot)
@@ -1572,7 +1546,7 @@ static void scene_fade_step(uint32_t t)
 }
 
 /* Apply only the enabled flags of scene `no` (graph rebuild when any flag
- * changes); used by the FADE_SPEED path so parameters can ramp after the
+ * changes); used by the SCENE_FADE_SPEED path so parameters can ramp after the
  * commit succeeds. */
 static bool apply_scene_enabled(uint8_t no)
 {
@@ -1813,7 +1787,10 @@ static void scenes_on_structural_edit(void)
 static void slot_from_chain(cs_slot_t *slot, int index)
 {
     memset(slot, 0, sizeof(*slot));
-    memcpy(slot->settings, g_preset_settings, sizeof(slot->settings));
+    if (g_preset_settings_len != 0U) {
+        memcpy(slot->settings, g_preset_settings, g_preset_settings_len);
+        slot->settings_len = g_preset_settings_len;
+    }
     slot->version = CS_RECORD_VERSION;
     slot->count = g_fx_count;
     slot->bypass = (uint8_t)(g_bypass != 0);
@@ -2280,7 +2257,7 @@ slot_applied:
     g_restart_confirm = false;
     g_view = BOX_VIEW_MAIN;
     snapshot_base_from_slot(slot);
-    preset_settings_load(slot->settings);
+    preset_settings_load(slot->settings, slot->settings_len);
     scenes_load_from_slot(slot);
     recompute_scene_union();
     g_selected_effect = 0U;
@@ -2361,7 +2338,7 @@ static bool activate_empty_slot(int index)
     g_scene_index = 1U;
     g_scene_target = 1U;
     clear_scenes();
-    preset_settings_load("");
+    preset_settings_load(NULL, 0U);
     snapshot_base_from_live();
     preset_blink_stop();
     store_save_settings();
@@ -5221,7 +5198,7 @@ static int app_init(void *state, const resona_platform *platform)
              * chain (cg_init zeroed it); effects are added from ADD. */
             (void)cg_rebuild(g_bypass != 0);
             clear_scenes();
-            preset_settings_load("");
+            preset_settings_load(NULL, 0U);
             snapshot_base_from_live();
             g_preset_dirty = true;
         }
@@ -6367,7 +6344,7 @@ static void wx_handle(const resona_app_event *ev)
         uint32_t slot = wx_get_u32(&r);
         uint32_t start = wx_get_u32(&r);
         uint32_t count = wx_get_u32(&r);
-        const char *doc = "";
+        const uint8_t *doc = NULL;
         uint32_t total = 0U;
 
         if (!r.ok || slot >= (uint32_t)cs_slot_count()) {
@@ -6376,11 +6353,11 @@ static void wx_handle(const resona_app_event *ev)
         }
         if ((int)slot == g_preset_slot) {
             doc = g_preset_settings;
-            total = text_len_bounded(doc, (uint32_t)sizeof(g_preset_settings));
+            total = g_preset_settings_len;
         } else if (g_slot_used[slot]) {
             if (cs_load_slot((int)slot, &g_slot_scratch)) {
                 doc = g_slot_scratch.settings;
-                total = text_len_bounded(doc, (uint32_t)sizeof(g_slot_scratch.settings));
+                total = g_slot_scratch.settings_len;
             } else {
                 status = WX_ST_FAILED;
                 break;
@@ -6402,14 +6379,14 @@ static void wx_handle(const resona_app_event *ev)
         wx_put_u32(&out, start);
         wx_put_u8(&out, (uint8_t)count);
         for (uint32_t i = 0U; i < count; ++i) {
-            wx_put_raw(&out, (uint8_t)doc[start + i]);
+            wx_put_raw(&out, doc[start + i]);
         }
         break;
     }
     case WX_CMD_SET_PRESET_SETTINGS: {
         uint32_t slot = wx_get_u32(&r);
         uint32_t len = wx_get_u32(&r);
-        char text[CS_PRESET_SETTINGS_MAX + 1U];
+        uint8_t data[CS_PRESET_SETTINGS_MAX];
         cs_slot_t *rec = &g_slot_scratch;
         int rc;
 
@@ -6423,14 +6400,9 @@ static void wx_handle(const resona_app_event *ev)
             break;
         }
         for (uint32_t i = 0U; i < len; ++i) {
-            text[i] = (char)wx_get_u8(&r);
+            data[i] = wx_get_u8(&r);
         }
-        if (!r.ok) {
-            status = WX_ST_ARG;
-            break;
-        }
-        text[len] = '\0';
-        if (!cs_preset_settings_valid(text, len)) {
+        if (!r.ok || !cs_preset_settings_valid(data, len)) {
             status = WX_ST_ARG;
             break;
         }
@@ -6443,14 +6415,17 @@ static void wx_handle(const resona_app_event *ev)
             break;
         }
         memset(rec->settings, 0, sizeof(rec->settings));
-        memcpy(rec->settings, text, len);
+        if (len != 0U) {
+            memcpy(rec->settings, data, len);
+        }
+        rec->settings_len = (uint8_t)len;
         rc = cs_save_slot((int)slot, rec);
         if (rc != RESONA_OK) {
             status = rc == RESONA_ERR_ARG ? WX_ST_ARG : WX_ST_FAILED;
             break;
         }
         if ((int)slot == g_preset_slot) {
-            preset_settings_load(text);
+            preset_settings_load(data, len);
             if (g_fade_speed_ms == 0U) {
                 scene_fade_finish();
             }
@@ -6537,9 +6512,9 @@ static void wx_handle(const resona_app_event *ev)
         store_load_settings();
         if (g_preset_slot >= 0 && g_preset_slot < cs_slot_count() &&
             cs_load_slot(g_preset_slot, &g_slot_scratch)) {
-            preset_settings_load(g_slot_scratch.settings);
+            preset_settings_load(g_slot_scratch.settings, g_slot_scratch.settings_len);
         } else {
-            preset_settings_load("");
+            preset_settings_load(NULL, 0U);
         }
         scan_entries();
         if (g_bypass != was_bypass || g_usb_split != was_split ||

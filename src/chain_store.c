@@ -795,86 +795,50 @@ void cs_pump(void)
 
 /* ---- preset slot records ------------------------------------------------------- */
 
-/* ---- preset settings text document (PST1) ----------------------------------
- * '\\n'-separated lines "KEY: value"; key [A-Z0-9_]{1,24}, unique, value
- * 1+ printable ASCII 0x20-0x7E, no trailing newline/empty line, <=192 bytes.
- * Empty text means no settings and is valid. */
-static bool ps_key_char(char c)
+/* ---- preset settings TLV payload (PST1 v2) --------------------------------
+ * Repeated entries {u8 key_id, u8 value_len, u8 value[value_len]}, all bytes
+ * 7-bit safe (<0x80), unique key ids, total payload <=192 bytes. Empty payload
+ * means no settings / no section. */
+bool cs_preset_settings_valid(const uint8_t *data, uint32_t len)
 {
-    return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-}
-
-/* Validate one line; return key length (0 = malformed). */
-static uint32_t ps_line_key(const char *line, uint32_t len)
-{
-    uint32_t colon = 0U;
-
-    while (colon < len && line[colon] != ':') {
-        ++colon;
-    }
-    if (colon == 0U || colon > 24U ||
-        colon + 1U >= len || line[colon + 1U] != ' ') {
-        return 0U;
-    }
-    for (uint32_t i = 0U; i < colon; ++i) {
-        if (!ps_key_char(line[i])) {
-            return 0U;
-        }
-    }
-    if (colon + 2U >= len) {
-        return 0U; /* empty value */
-    }
-    for (uint32_t i = colon + 2U; i < len; ++i) {
-        uint8_t c = (uint8_t)line[i];
-
-        if (c < 0x20U || c > 0x7EU) {
-            return 0U;
-        }
-    }
-    return colon;
-}
-
-bool cs_preset_settings_valid(const char *text, uint32_t len)
-{
+    uint8_t seen[16];
     uint32_t pos = 0U;
 
     if (len == 0U) {
         return true;
     }
-    if (!text || len > CS_PRESET_SETTINGS_MAX || text[len - 1U] == '\n') {
+    if (!data || len > CS_PRESET_SETTINGS_MAX) {
         return false;
     }
+    memset(seen, 0, sizeof(seen));
     while (pos < len) {
-        uint32_t end = pos;
-        uint32_t klen;
-        uint32_t p;
+        uint32_t id;
+        uint32_t vl;
 
-        while (end < len && text[end] != '\n') {
-            ++end;
-        }
-        if (end == pos) {
+        if (pos + 2U > len) {
             return false;
         }
-        klen = ps_line_key(text + pos, end - pos);
-        if (klen == 0U) {
+        id = data[pos++];
+        vl = data[pos++];
+        if (id == 0U || id >= 128U || vl == 0U || vl >= 128U ||
+            pos + vl > len) {
             return false;
         }
-        /* Keys must be unique within the document. */
-        for (p = 0U; p < pos; ) {
-            uint32_t pe = p;
-
-            while (pe < len && text[pe] != '\n') {
-                ++pe;
-            }
-            if (pe - p >= klen + 2U && memcmp(text + p, text + pos, klen) == 0 &&
-                text[p + klen] == ':') {
+        if ((seen[id >> 3] & (uint8_t)(1U << (id & 7U))) != 0U) {
+            return false;
+        }
+        seen[id >> 3] |= (uint8_t)(1U << (id & 7U));
+        if (id == CS_PRESET_SETTING_SCENE_FADE_SPEED && vl != 2U) {
+            return false;
+        }
+        for (uint32_t i = 0U; i < vl; ++i) {
+            if (data[pos + i] >= 0x80U) {
                 return false;
             }
-            p = pe < len ? pe + 1U : pe;
         }
-        pos = end < len ? end + 1U : end;
+        pos += vl;
     }
-    return true;
+    return pos == len;
 }
 
 /* Preset record v3 ('RCS2', PRESET-FORMAT.md): fixed envelope header,
@@ -1072,18 +1036,14 @@ static bool serialize_scenes_section(const cs_slot_t *in, uint8_t *buf,
     return section_close(buf, pos, hdr);
 }
 
-/* Preset settings section payload v1: u16 text_len, then the text doc.
- * Omitted entirely when the slot has no settings. */
+/* Preset settings section payload v2: raw TLV entries (see validator). Omitted
+ * entirely when no settings are present. */
 static bool serialize_settings_section(const cs_slot_t *in, uint8_t *buf,
                                        uint32_t cap, uint32_t *pos)
 {
-    uint32_t len;
+    uint32_t len = in->settings_len;
     uint32_t hdr;
 
-    if (in->settings[0] == '\0') {
-        return true;
-    }
-    len = strn_len(in->settings, (uint32_t)sizeof(in->settings));
     if (len == 0U) {
         return true;
     }
@@ -1091,14 +1051,12 @@ static bool serialize_settings_section(const cs_slot_t *in, uint8_t *buf,
         !cs_preset_settings_valid(in->settings, len)) {
         return false;
     }
-    if (!section_open(buf, cap, pos, CS_SEC_SETTINGS_MAGIC, 1U, &hdr)) {
+    if (!section_open(buf, cap, pos, CS_SEC_SETTINGS_MAGIC, 2U, &hdr)) {
         return false;
     }
-    if (*pos + 2U + len > cap) {
+    if (*pos + len > cap) {
         return false;
     }
-    put16(buf, *pos, (uint16_t)len);
-    *pos += 2U;
     memcpy(buf + *pos, in->settings, len);
     *pos += len;
     return section_close(buf, pos, hdr);
@@ -1411,7 +1369,7 @@ static bool parse_slot(const uint8_t *buf, uint32_t len, cs_slot_t *out)
             scene_payload = buf + pstart;
             scene_len = plen;
             has_scenes = true;
-        } else if (type == CS_SEC_SETTINGS_MAGIC && version == 1U) {
+        } else if (type == CS_SEC_SETTINGS_MAGIC && version == 2U) {
             if (buf[pos + 7U] != 0U || has_settings) {
                 return false;
             }
@@ -1432,17 +1390,12 @@ static bool parse_slot(const uint8_t *buf, uint32_t len, cs_slot_t *out)
         memset(out->scene_enabled, 0, sizeof(out->scene_enabled));
         memset(out->scene_q, 0, sizeof(out->scene_q));
     }
-    if (has_settings && settings_len >= 2U) {
-        uint32_t text_len = get16(settings_payload, 0U);
-
-        if (text_len <= CS_PRESET_SETTINGS_MAX &&
-            settings_len == 2U + text_len &&
-            cs_preset_settings_valid((const char *)(settings_payload + 2U), text_len)) {
-            memcpy(out->settings, settings_payload + 2U, text_len);
-            out->settings[text_len] = 0;
-        }
-        /* Malformed PST1 is ignored: preset loads without settings. */
+    if (has_settings && settings_len <= CS_PRESET_SETTINGS_MAX &&
+        cs_preset_settings_valid(settings_payload, settings_len)) {
+        memcpy(out->settings, settings_payload, settings_len);
+        out->settings_len = (uint8_t)settings_len;
     }
+    /* Malformed or old-format PST1 is ignored: preset loads without settings. */
     return true;
 }
 

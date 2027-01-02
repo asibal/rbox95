@@ -29,8 +29,8 @@ the preset and saved with **SAVE**.
 **Preset Settings** (Web Editor → **Preset Settings**, after **Add an effect**) are optional
 key/value settings stored with the preset. The editor lists them with **Edit** and **Delete**
 buttons and an **Add Preset Setting** button; the name is chosen from a predefined dropdown
-(currently **Scene Fade Speed**, stored as `FADE_SPEED`) and the value is entered next to it, with
-key-specific help and validation in the page. The **FADE_SPEED** key takes a whole number from 0 to 3000 (milliseconds):
+(currently **Scene Fade Speed**, stored as `SCENE_FADE_SPEED`) and the value is entered next to it, with
+key-specific help and validation in the page. The **SCENE_FADE_SPEED** key takes a whole number from 0 to 3000 (milliseconds):
 when scenes are switched on a preset that has it, the changed parameter values fade smoothly
 over that time instead of jumping; absent or 0 keeps the normal instant switch. The same key
 cannot be used twice on one preset. Settings are saved immediately on the box from the editor
@@ -196,6 +196,20 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.164
+
+- Web editor Preset Settings key renamed from `FADE_SPEED` to `SCENE_FADE_SPEED` (label
+  remains **Scene Fade Speed**; stored key ID 1 and device behavior are unchanged; old
+  `FADE_SPEED` keys in exported files are no longer recognized).
+
+### 0.2.163
+
+- Preset Settings storage moved to a compact typed TLV section (`PST1` v2: key ID + value
+  length + 7-bit-safe value; Scene Fade Speed is key 1, a 16-bit 7-bit-encoded millisecond
+  value). Old text Preset Settings data is ignored and overwritten on save.
+- Web editor Preset Settings uses the same key IDs/labels; preset export/import still uses the
+  readable key/value object.
 
 ### 0.2.162
 

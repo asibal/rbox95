@@ -318,17 +318,22 @@ const SET = { VOLUME: 0, INPUT_GAIN: 1, LOOPBACK: 2, BT_ENABLE: 3, BT_VOLUME: 4,
   USB_VOLUME: 5, MIDI_CHANNEL: 6, USB_SPLIT: 7 };
 const PRESET_SETTINGS_MAX = 192;
 const SETTINGS_PAGE = 96; /* keeps GET_PRESET_SETTINGS replies small on BLE */
-/* Web-editor-only definitions for Preset Settings keys. Devices store the
- * KEY: value document generically; a known key's description/validation
- * lives here unless the Box interprets the key (FADE_SPEED). */
+/* Web-editor-only definitions for Preset Settings keys. Stored PST1 payload is
+ * a TLV list of {u8 key_id, u8 value_len, u8 value[]} with all bytes 7-bit
+ * safe; the editor maps key IDs to names/labels/types here. */
 const PRESET_SETTING_KEYS = {
-  FADE_SPEED: {
+  SCENE_FADE_SPEED: {
+    id: 1,
     label: "Scene Fade Speed",
     description: "Scene Fade Speed: when scene is changed, this fades the changed scene parameters. Enter value in ms (0-3000).",
     validate: v => /^\d+$/.test(v) && Number(v) >= 0 && Number(v) <= 3000
       ? null : "Scene Fade Speed must be a whole number from 0 to 3000.",
+    encode: v => { const n = Number(v); return [n & 0x7f, (n >> 7) & 0x7f]; },
+    decode: b => b.length === 2 ? String(b[0] | (b[1] << 7)) : null,
   },
 };
+const PRESET_SETTING_KEY_BY_ID = {};
+for (const [k, def] of Object.entries(PRESET_SETTING_KEYS)) PRESET_SETTING_KEY_BY_ID[def.id] = k;
 function presetSettingDisplayLabel(key) {
   const def = PRESET_SETTING_KEYS[key];
   return def && def.label ? def.label : key;
@@ -337,59 +342,81 @@ function normalizePresetSettingKey(raw) {
   return String(raw == null ? "" : raw).toUpperCase()
     .replace(/[^A-Z0-9_]/g, "_").slice(0, 24);
 }
-/* Generic device-side validation mirrored in the editor/FakeBox. */
-function presetSettingsTextValid(text) {
-  if (typeof text !== "string") return false;
-  if (text.length === 0) return true;
-  if (text.length > PRESET_SETTINGS_MAX || text.endsWith("\n")) return false;
+/* Generic device-side PST1 TLV validation mirrored in the editor/FakeBox. */
+function presetSettingsBytesValid(bytes) {
+  if (!Array.isArray(bytes) && !(bytes instanceof Uint8Array)) return false;
+  if (bytes.length === 0) return true;
+  if (bytes.length > PRESET_SETTINGS_MAX) return false;
   const seen = new Set();
-  for (const line of text.split("\n")) {
-    if (!line) return false;
-    const c = line.indexOf(":");
-    if (c <= 0 || c > 24 || line[c + 1] !== " ") return false;
-    const key = line.slice(0, c);
-    if (!/^[A-Z0-9_]{1,24}$/.test(key) || seen.has(key)) return false;
-    const value = line.slice(c + 2);
-    if (!value || !/^[\x20-\x7e]+$/.test(value)) return false;
-    seen.add(key);
+  let pos = 0;
+  while (pos < bytes.length) {
+    if (pos + 2 > bytes.length) return false;
+    const id = bytes[pos], vl = bytes[pos + 1];
+    pos += 2;
+    if (id === 0 || id >= 128 || vl === 0 || vl >= 128 || pos + vl > bytes.length) return false;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    if (id === 1 && vl !== 2) return false;
+    for (let i = 0; i < vl; i++) if (bytes[pos + i] >= 128) return false;
+    pos += vl;
   }
-  return true;
+  return pos === bytes.length;
 }
-function parsePresetSettingsText(text) {
-  if (!text) return [];
-  return String(text).split("\n").filter(Boolean).map(line => {
-    const c = line.indexOf(":");
-    return { key: line.slice(0, c), value: line.slice(c + 2) };
-  });
+function encodePresetSettingsEntries(entries, unknownBytes = []) {
+  const bytes = [];
+  for (const e of entries) {
+    const def = PRESET_SETTING_KEYS[e.key];
+    if (!def) throw new Error(`unknown preset setting "${e.key}"`);
+    const vb = def.encode(e.value);
+    if (!vb || vb.length === 0 || vb.length >= 128) throw new Error("invalid setting value");
+    bytes.push(def.id, vb.length, ...vb);
+  }
+  for (const b of unknownBytes) bytes.push(b);
+  return bytes;
 }
-function serializePresetSettingsEntries(entries) {
-  return entries.map(e => `${e.key}: ${e.value}`).join("\n");
+function decodePresetSettingsBytes(bytes) {
+  const entries = [];
+  const unknown = [];
+  let pos = 0;
+  while (pos + 2 <= bytes.length) {
+    const id = bytes[pos], vl = bytes[pos + 1];
+    if (id === 0 || id >= 128 || vl === 0 || vl >= 128 || pos + 2 + vl > bytes.length) break;
+    const value = bytes.slice(pos + 2, pos + 2 + vl);
+    pos += 2 + vl;
+    const key = PRESET_SETTING_KEY_BY_ID[id];
+    if (key) {
+      const text = PRESET_SETTING_KEYS[key].decode(value);
+      if (text !== null) { entries.push({ key, value: text }); continue; }
+    }
+    for (let i = pos - 2 - vl; i < pos; i++) unknown.push(bytes[i]);
+  }
+  return { entries, unknown };
 }
-/* Preset JSON export uses a key/value object; import also accepts the older
- * settings string document for already-exported files. */
-function presetSettingsToObject(text) {
+function presetSettingsEntriesToObject(entries) {
   const out = {};
-  for (const e of parsePresetSettingsText(text)) out[e.key] = e.value;
+  for (const e of entries) out[e.key] = e.value;
   return out;
 }
-function presetSettingsFromObject(obj) {
+function presetSettingsBytesFromObject(obj) {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
     throw new Error("settings must be a key/value object");
   }
   const entries = [];
   for (const [key, value] of Object.entries(obj)) {
-    if (typeof value !== "string") {
-      throw new Error(`setting "${key}" must be a string value`);
+    if (!PRESET_SETTING_KEYS[key]) throw new Error(`unknown preset setting "${key}"`);
+    if (typeof value !== "string" || !/^[\x20-\x7e]+$/.test(value)) {
+      throw new Error(`setting "${key}" must be a printable ASCII string`);
     }
+    const err = PRESET_SETTING_KEYS[key].validate(value);
+    if (err) throw new Error(err);
     entries.push({ key, value });
   }
-  const text = serializePresetSettingsEntries(entries);
-  if (!presetSettingsTextValid(text)) {
-    throw new Error("settings contains an invalid key or value");
+  const bytes = encodePresetSettingsEntries(entries);
+  if (bytes.length > PRESET_SETTINGS_MAX || !presetSettingsBytesValid(bytes)) {
+    throw new Error("settings are invalid or exceed the size limit");
   }
-  return text;
+  return bytes;
 }
-
 function encU32(v) {
   v = v >>> 0;
   const o = [];
@@ -889,7 +916,7 @@ class Client {
     return (await this.call(CMD.RENAME_PRESET, w.bytes())).u8();
   }
   async getPresetSettings(slot) {
-    let text = "", total = null, max = PRESET_SETTINGS_MAX, start = 0, slotOut = slot;
+    let bytes = [], total = null, max = PRESET_SETTINGS_MAX, start = 0, slotOut = slot;
     for (;;) {
       const w = new Writer(); w.u32(slot); w.u32(start); w.u32(SETTINGS_PAGE);
       const r = await this.call(CMD.GET_PRESET_SETTINGS, w.bytes());
@@ -897,18 +924,16 @@ class Client {
       if (rStart !== start) throw new Error("preset settings page mismatch");
       if (total === null) { total = rTotal; max = rMax; slotOut = rSlot; }
       else if (rTotal !== total) throw new Error("preset settings changed while reading");
-      let chunk = "";
-      for (let i = 0; i < n; i++) chunk += String.fromCharCode(r.u8());
-      text += chunk;
+      for (let i = 0; i < n; i++) bytes.push(r.u8());
       start += n;
-      if (start >= total) return { slot: slotOut, total, max, text };
+      if (start >= total) return { slot: slotOut, total, max, bytes };
       if (!n) throw new Error("short preset settings reply");
     }
   }
-  async setPresetSettings(slot, text) {
-    const bytes = new TextEncoder().encode(String(text == null ? "" : text));
-    const w = new Writer(); w.u32(slot); w.u32(bytes.length);
-    for (const b of bytes) w.u8(b);
+  async setPresetSettings(slot, bytes) {
+    const arr = Array.from(bytes || []);
+    const w = new Writer(); w.u32(slot); w.u32(arr.length);
+    for (const b of arr) w.u8(b);
     return (await this.call(CMD.SET_PRESET_SETTINGS, w.bytes())).u8();
   }
   /* Scene replies are (active scene, present mask, aux): aux is the
@@ -1027,7 +1052,7 @@ class FakeBox {
       usbVolume: 90, midiChannel: 0, usbSplit: true };
     this.eq = { enabled: true, level: 0, bands: [0, 0, 2, 4, 2] };
     this.slot = 0;
-    this.presets = [0, 1, 2, 3].map(i => ({ used: i === 0, name: i === 0 ? "GLASS DRIVE" : "", snap: null, settings: "" }));
+    this.presets = [0, 1, 2, 3].map(i => ({ used: i === 0, name: i === 0 ? "GLASS DRIVE" : "", snap: null, settings: [] }));
     this.presets[0].snap = JSON.stringify({ fx: [1, 2, 3, 4, 5].map(fakeFactoryFx), bypass: false });
     this.scene = 1;
     this.scenePresent = [false, false, false, false]; /* S2..S5 */
@@ -1308,7 +1333,7 @@ class FakeBox {
           }
           this.captureScene(this.scene); /* live values belong to the active scene */
           this.presets[slot].used = true;
-          if (typeof this.presets[slot].settings !== "string") this.presets[slot].settings = "";
+          if (!Array.isArray(this.presets[slot].settings)) this.presets[slot].settings = [];
           /* A first save leaves the name blank (mirrors slot_from_chain). */
           this.presets[slot].snap = this.snapshot();
           this.dirty = false;
@@ -1333,22 +1358,23 @@ class FakeBox {
         case CMD.GET_PRESET_SETTINGS: {
           const slot = r.u32(), start = r.u32(), count = r.u32();
           if (slot < 0 || slot >= this.presets.length) return this.reply(cmd, seq, ST.ARG, null);
-          const doc = this.presets[slot].used ? (this.presets[slot].settings || "") : "";
+          const doc = this.presets[slot].used && Array.isArray(this.presets[slot].settings)
+            ? this.presets[slot].settings : [];
           if (start > doc.length) return this.reply(cmd, seq, ST.ARG, null);
           let n = Math.min(count, PRESET_SETTINGS_MAX, doc.length - start);
           w.u8(slot); w.u32(doc.length); w.u32(PRESET_SETTINGS_MAX); w.u32(start); w.u8(n);
-          for (let i = 0; i < n; i++) w.u8(doc.charCodeAt(start + i));
+          for (let i = 0; i < n; i++) w.u8(doc[start + i]);
           return this.reply(cmd, seq, ST.OK, w);
         }
         case CMD.SET_PRESET_SETTINGS: {
           const slot = r.u32(), len = r.u32();
           if (slot < 0 || slot >= this.presets.length || len > PRESET_SETTINGS_MAX ||
               r.b.length - r.at !== len) return this.reply(cmd, seq, ST.ARG, null);
-          let text = "";
-          for (let i = 0; i < len; i++) text += String.fromCharCode(r.u8());
-          if (!presetSettingsTextValid(text)) return this.reply(cmd, seq, ST.ARG, null);
+          const bytes = [];
+          for (let i = 0; i < len; i++) bytes.push(r.u8());
+          if (!presetSettingsBytesValid(bytes)) return this.reply(cmd, seq, ST.ARG, null);
           if (!this.presets[slot].used) return this.reply(cmd, seq, ST.FAILED, null);
-          this.presets[slot].settings = text;
+          this.presets[slot].settings = bytes;
           w.u8(slot);
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -1528,7 +1554,8 @@ class FakeBox {
 /* Exported for the node protocol test (see DEVELOPING.md); unused in browsers. */
 if (typeof window === "undefined") {
   globalThis.__RBOX95_EDITOR_TEST__ = { Client, FakeBox, Reader, Writer, CMD, ST, FLAG, SET,
-    presetSettingsToObject, presetSettingsFromObject,
+    presetSettingsEntriesToObject, presetSettingsBytesFromObject,
+    encodePresetSettingsEntries, decodePresetSettingsBytes, presetSettingsBytesValid,
     BleMidiTransport, BleMidiDecoder, bleSysExPackets,
     BLE_MIDI_SERVICE_UUID, BLE_MIDI_CHARACTERISTIC_UUID, BLE_MIDI_CHUNK_BYTES };
   globalThis.__BOX3_EDITOR_TEST__ = globalThis.__RBOX95_EDITOR_TEST__; /* pre-rename alias */
@@ -2370,7 +2397,7 @@ if (typeof document !== "undefined") {
    * stores the playing chain in the selected slot. */
   let presetIoVisible = false;
   let presetSettingsAddOpen = false;
-  let presetSettingsNewKey = "FADE_SPEED";
+  let presetSettingsNewKey = "SCENE_FADE_SPEED";
   let presetSettingsNewValue = "";
   function presetsHtml() {
     if (!S.presets) return "";
@@ -2624,8 +2651,8 @@ if (typeof document !== "undefined") {
           effects,
           scenes,
         };
-        if (S.presetSettings && S.presetSettings.supported && S.presetSettings.text) {
-          doc.settings = presetSettingsToObject(S.presetSettings.text);
+        if (S.presetSettings && S.presetSettings.supported && S.presetSettings.entries.length) {
+          doc.settings = presetSettingsEntriesToObject(S.presetSettings.entries);
         }
         const namePart = String(presetName || "PRESET").trim()
           .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "PRESET";
@@ -2741,27 +2768,14 @@ if (typeof document !== "undefined") {
       alert("Could not import preset: the chain can hold at most 8 effects.");
       return;
     }
-    let importedSettings = null;
+    let importedSettingsBytes = null;
     if (doc.settings !== undefined) {
-      let settingsText = null;
       try {
-        settingsText = presetSettingsFromObject(doc.settings);
+        importedSettingsBytes = presetSettingsBytesFromObject(doc.settings);
       } catch (e) {
         alert("Could not import preset: " + (e.message || "invalid Preset Settings."));
         return;
       }
-      if (!presetSettingsTextValid(settingsText)) {
-        alert("Could not import preset: the settings field is not valid Preset Settings.");
-        return;
-      }
-      for (const entry of parsePresetSettingsText(settingsText)) {
-        const def = PRESET_SETTING_KEYS[entry.key];
-        if (def && def.validate) {
-          const err = def.validate(entry.value);
-          if (err) { alert("Could not import preset: " + err); return; }
-        }
-      }
-      importedSettings = settingsText;
     }
     try {
       await runBleAction(async () => {
@@ -2907,7 +2921,7 @@ if (typeof document !== "undefined") {
         }
         if (holeScenes.length) await S.client.savePreset(slot, true);
         if (maxScene) await S.client.setScene(1);
-        if (importedSettings !== null) await S.client.setPresetSettings(slot, importedSettings);
+        if (importedSettingsBytes !== null) await S.client.setPresetSettings(slot, importedSettingsBytes);
         await refreshAll();
         setStatus("Preset imported and saved.");
       });
@@ -2976,17 +2990,21 @@ if (typeof document !== "undefined") {
     const next = entries.map(e => e.key === ignoreKey ? { key, value } : { key: e.key, value: e.value });
     if (!next.some(e => e.key === key)) next.push({ key, value });
     const max = (S.presetSettings && S.presetSettings.max) || PRESET_SETTINGS_MAX;
-    if (serializePresetSettingsEntries(next).length > max) {
+    const unknown = (S.presetSettings && S.presetSettings.unknown) || [];
+    if (encodePresetSettingsEntries(next, unknown).length > max) {
       return `Preset settings can be at most ${max} bytes.`;
     }
     return null;
   }
   async function savePresetSettingsEntries(entries) {
     if (!S.client || !S.chain) return;
-    const text = serializePresetSettingsEntries(entries);
+    const unknown = (S.presetSettings && S.presetSettings.unknown) || [];
+    let bytes;
+    try { bytes = encodePresetSettingsEntries(entries, unknown); }
+    catch (e) { toast(e.message || String(e)); return; }
     try {
       await runBleAction(async () => {
-        await S.client.setPresetSettings(S.chain.slot, text);
+        await S.client.setPresetSettings(S.chain.slot, bytes);
         await refreshAll();
       });
       setStatus("Preset settings saved.");
@@ -3151,11 +3169,12 @@ if (typeof document !== "undefined") {
     }
     try {
       const ps = await S.client.getPresetSettings(S.chain.slot);
+      const decoded = decodePresetSettingsBytes(ps.bytes);
       S.presetSettings = { supported: true, slot: ps.slot, max: ps.max,
-        text: ps.text, entries: parsePresetSettingsText(ps.text) };
+        bytes: ps.bytes, entries: decoded.entries, unknown: decoded.unknown };
     } catch (e) {
       S.presetSettings = { supported: false, slot: S.chain.slot, max: PRESET_SETTINGS_MAX,
-        text: "", entries: [] };
+        bytes: [], entries: [], unknown: [] };
     }
     render();
     await refreshManager();
