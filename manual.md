@@ -198,6 +198,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.1
+
+- Settings: the dot next to **GLOBAL EQ** now only appears when Global EQ is enabled
+  (previously it was always shown).
+
 ### 1.0.0
 
 - Web editor: toggle and choice parameter controls are now dropdowns with the parameter name

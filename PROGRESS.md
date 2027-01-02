@@ -201,6 +201,9 @@ DEVELOPING.md "Still to verify on a box").
   snapshot to the app store; returning reloads the stored preset (legacy snapshot flag
   cleared once at boot, never applied). Store format unchanged (snapshot entry/API
   retained in chain_store, now unused by chain.c).
+- Global EQ dot fix (1.0.1): settings renderer drew the GLOBAL EQ dot whenever the label
+  matched, regardless of `global_eq_enabled`. Now gated on the enabled flag. Web editor has
+  no such dot (Enabled checkbox), so no editor change was needed.
 - Remaining, in order: M0b firmware `entry_pack_id()` (platform owner); device verification of
   the §18 matrix (auto-install when connected per AGENTS.md); optional follow-ups — confirm-on-dirty-load,
   missing-pack parameter restore, Enc2 mapping by identity instead of index.

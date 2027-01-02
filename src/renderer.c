@@ -1004,6 +1004,7 @@ static void render_settings(uint16_t *fb, const box_ui_render_state_t *state)
         text(fb, 18, y + (row_h - 7 * label_scale) / 2,
              state->rows[i].label, fg, label_scale, 1);
         if (state->rows != NULL && state->rows[i].label != NULL &&
+            state->global_eq_enabled &&
             strcmp(state->rows[i].label, "GLOBAL EQ") == 0) {
             int dot_x = 18 + text_width(state->rows[i].label,
                                         label_scale, 1) + 6;
