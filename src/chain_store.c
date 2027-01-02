@@ -21,9 +21,8 @@
 #define CS_CATALOG_IDX  CS_MAX_SLOTS
 #define CS_SNAPSHOT_IDX (CS_MAX_SLOTS + 1U)
 #define CS_EXT_IDX      CS_SNAPSHOT_IDX
-/* Serialization buffer cap for slot/catalog/ext records. 2080 leaves room
- * for a maximum-size old RCS1 slot (2048 bytes) converted to the RCS2
- * envelope (which adds the section header(s), up to 11 bytes). */
+/* Serialization buffer cap for slot/catalog/ext records (2048-byte legacy
+ * cap plus headroom for the RCS2 section headers). */
 #define CS_RECORD_BUF   2080U
 #define CS_COMPACT_BUF  (4096U - (CS_DIR_OFFSET + CS_DIR_HDR + CS_MAX_SLOTS * CS_ENTRY_BYTES))
 #define CS_WRITE_CHUNK  256U
@@ -59,11 +58,6 @@ static uint16_t g_ent_off[CS_DIR_ENTRIES_MAX];
 static uint16_t g_ent_len[CS_DIR_ENTRIES_MAX];
 static uint32_t g_ent_crc[CS_DIR_ENTRIES_MAX];
 static uint8_t g_ent_state[CS_DIR_ENTRIES_MAX]; /* 0 empty, 1 used */
-/* Outcome of the newest completed queued slot write per directory entry:
- * CS_SLOT_SAVE_OK / CS_SLOT_SAVE_FAILED, or CS_SLOT_SAVE_PENDING (queued or
- * no write yet). Read by the temporary migration module to know whether a
- * queued conversion actually committed before clearing its pending bit. */
-static int8_t g_ent_save_result[CS_DIR_ENTRIES_MAX];
 
 /* Feature extensions currently compiled in (see cs_register_extension). The
  * list survives cs_init: it describes this build, not the store contents. */
@@ -141,21 +135,6 @@ static int g_txn_count; /* g_txns[0..g_txn_count-1] valid; [0] is current */
 bool cs_store_busy(void)
 {
     return g_txn_count > 0;
-}
-
-int cs_slot_save_result(int slot)
-{
-    if (slot < 0 || slot >= (int)CS_DIR_ENTRIES_MAX) {
-        return CS_SLOT_SAVE_FAILED;
-    }
-    return (int)g_ent_save_result[slot];
-}
-
-static void slot_result_set(int idx, int result)
-{
-    if (idx >= 0 && idx < (int)CS_DIR_ENTRIES_MAX) {
-        g_ent_save_result[idx] = (int8_t)result;
-    }
 }
 
 static void cs_log_fail(const char *what, int rc)
@@ -308,7 +287,6 @@ void cs_init(const resona_platform *platform)
     memset(g_txns, 0, sizeof(g_txns));
     g_txn_count = 0; /* (re-)init drops any queued writes: RAM state is
                       * reloaded from flash below */
-    memset(g_ent_save_result, 0, sizeof(g_ent_save_result));
     g_restore_valid = false;
     g_settings_image_valid = false;
     if (g_store_size < CS_DIR_OFFSET + CS_DIR_HDR + CS_ENTRY_BYTES + 128U) {
@@ -537,9 +515,8 @@ static void txn_pop(void)
     }
 }
 
-static void txn_end_slot(cs_txn_t *t, int result)
+static void txn_end_slot(cs_txn_t *t)
 {
-    slot_result_set(t->idx, result);
     g_restore_valid = false;
     txn_pop();
 }
@@ -550,7 +527,6 @@ static cs_txn_t *txn_enqueue_slot(int idx)
      * same entry: the newest record wins, the older one never lands. */
     for (int i = 1; i < g_txn_count; ++i) {
         if (g_txns[i].kind == TXN_SLOT && g_txns[i].idx == idx) {
-            slot_result_set(idx, CS_SLOT_SAVE_PENDING);
             return &g_txns[i];
         }
     }
@@ -563,7 +539,6 @@ static cs_txn_t *txn_enqueue_slot(int idx)
     t->kind = TXN_SLOT;
     t->phase = PH_PREP;
     t->idx = idx;
-    slot_result_set(idx, CS_SLOT_SAVE_PENDING);
     return t;
 }
 
@@ -809,7 +784,7 @@ void cs_pump(void)
     switch (t->phase) {
     case PH_PREP:
         if (!txn_prep(t)) { /* failure already logged */
-            txn_end_slot(t, CS_SLOT_SAVE_FAILED);
+            txn_end_slot(t);
         }
         break;
     case PH_PAYLOAD:
@@ -824,7 +799,7 @@ void cs_pump(void)
                 if (g_restore_valid) {
                     t->phase = PH_RESTORE;
                 } else {
-                    txn_end_slot(t, CS_SLOT_SAVE_FAILED);
+                    txn_end_slot(t);
                 }
                 break;
             }
@@ -839,7 +814,7 @@ void cs_pump(void)
                 if (g_restore_valid) {
                     t->phase = PH_RESTORE;
                 } else {
-                    txn_end_slot(t, CS_SLOT_SAVE_FAILED);
+                    txn_end_slot(t);
                 }
                 break;
             }
@@ -857,7 +832,7 @@ void cs_pump(void)
             if (g_restore_valid) {
                 t->phase = PH_RESTORE;
             } else {
-                txn_end_slot(t, CS_SLOT_SAVE_FAILED);
+                txn_end_slot(t);
             }
             break;
         }
@@ -871,7 +846,7 @@ void cs_pump(void)
         if (g_slots > g_entries) {
             g_slots = g_entries;
         }
-        txn_end_slot(t, CS_SLOT_SAVE_OK);
+        txn_end_slot(t);
         break;
     }
     case PH_RESTORE: {
@@ -882,18 +857,18 @@ void cs_pump(void)
                                 g_restore_buf + g_restore_pos, n);
         if (rc != RESONA_OK) {
             cs_log_fail("rollback write", rc);
-            txn_end_slot(t, CS_SLOT_SAVE_FAILED);
+            txn_end_slot(t);
             break;
         }
         g_restore_pos += n;
         if (g_restore_pos < g_restore_len) {
             break; /* keep restoring one chunk per tick */
         }
-        txn_end_slot(t, CS_SLOT_SAVE_FAILED);
+        txn_end_slot(t);
         break;
     }
     default:
-        txn_end_slot(t, CS_SLOT_SAVE_FAILED);
+        txn_end_slot(t);
         break;
     }
 }

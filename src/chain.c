@@ -24,7 +24,6 @@
 
 #include "chain_graph.h"
 #include "chain_store.h"
-#include "preset_migrate.h" /* TEMPORARY preset-data migration */
 #include "renderer.h"
 
 #define ENGINES 5U
@@ -60,7 +59,7 @@ enum {
     SETTING_INPUT_GAIN, SETTING_MIDI_CHANNEL, SETTING_ENC2_PRESS, SETTING_ENC2_LONG,
     SETTING_USB_OUT, SETTING_MUTE_WET, SETTING_SOLO, SETTING_FIRMWARE,
     SETTING_BOX_VERSION, SETTING_CPU_MEM,
-    SETTING_BLE_MIDI, SETTING_RELOAD, SETTING_RESTART, SETTING_MIGRATE,
+    SETTING_BLE_MIDI, SETTING_RELOAD, SETTING_RESTART,
     SETTING_COUNT
 };
 enum { MAP_EFFECT = 0, MAP_GLOBAL_EQ = 1 };
@@ -78,7 +77,7 @@ static const char *const g_setting_names[SETTING_COUNT] = {
     "GLOBAL EQ", "LOOPBACK", "BT", "BT VOLUME", "USB VOLUME",
     "INPUT GAIN", "MIDI CHANNEL", "ENC2 PRESS", "ENC2 LONG", "USB OUT", "MUTE MODE",
     "SOLO EFFECT", "FIRMWARE", "BOX VERSION", "CPU/MEM",
-    "BLE MIDI", "RELOAD EFFECTS", "RESTART DEVICE", "MIGRATE PRESETS",
+    "BLE MIDI", "RELOAD EFFECTS", "RESTART DEVICE",
 };
 static const char *const g_action_names[ACTION_COUNT] = {
     "PRESET +", "PRESET -", "GATE", "COMP", "RESONA", "NAM", "CAB", "BYPASS", "NONE", "GLOBAL EQ",
@@ -997,8 +996,6 @@ static void format_setting_values(char values[BOX_UI_MAX_ROWS][16])
     snprintf(values[SETTING_SOLO], 16, "SELECT");
     snprintf(values[SETTING_RELOAD], 16, "RELOAD");
     snprintf(values[SETTING_RESTART], 16, "%s", g_restart_confirm ? "RESTART?" : "RESTART");
-    snprintf(values[SETTING_MIGRATE], 16, "%s",
-             preset_migrate_busy() ? "WORKING" : "MIGRATE");
     snprintf(values[SETTING_FIRMWARE], 16, "%s", g_dev.platform_version);
     snprintf(values[SETTING_BOX_VERSION], 16, "%s", RESONA_APP_VERSION);
     format_snapshot_percent(cpu_text, g_cpu_pct_valid, g_cpu_pct);
@@ -1006,30 +1003,17 @@ static void format_setting_values(char values[BOX_UI_MAX_ROWS][16])
     snprintf(values[SETTING_CPU_MEM], 16, "%s %s", cpu_text, mem_text);
 }
 
-/* TEMPORARY preset-data migration: the last row is only present while old
- * preset data can still be migrated. Remove with preset_migrate.*. */
-static uint8_t settings_row_count(void)
-{
-    return (uint8_t)(SETTING_COUNT - (preset_migrate_available() ? 0U : 1U));
-}
-
 static uint8_t build_settings_rows(box_ui_row_t rows[BOX_UI_MAX_ROWS],
                                    char values[BOX_UI_MAX_ROWS][16])
 {
-    uint8_t n = 0U;
-
     format_setting_values(values);
     for (uint8_t i = 0U; i < SETTING_COUNT; ++i) {
-        if (i == SETTING_MIGRATE && !preset_migrate_available()) {
-            continue;
-        }
-        set_row(rows, n, g_setting_names[i], values[i],
+        set_row(rows, i, g_setting_names[i], values[i],
                 i != SETTING_FIRMWARE && i != SETTING_BOX_VERSION &&
                 i != SETTING_BLE_MIDI && i != SETTING_CPU_MEM &&
                 i != SETTING_SOLO);
-        ++n;
     }
-    return n;
+    return SETTING_COUNT;
 }
 
 /* ---- App store settings -------------------------------------------------------- */
@@ -1951,7 +1935,6 @@ static int save_current_preset(bool force, bool quiet)
         g_preset_save_as = false;
         return -1;
     }
-    preset_migrate_note_new_preset_saved(); /* TEMPORARY migration hook */
     g_slot_used[index] = true;
     memcpy(g_slot_names[index], slot->name, sizeof(g_slot_names[index]) - 1U);
     g_slot_names[index][16] = '\0';
@@ -4453,7 +4436,6 @@ static void primary_action(void)
         case MAIN_GLOBAL:
             g_view = BOX_VIEW_SETTINGS;
             g_editing = false;
-            preset_migrate_refresh(); /* TEMPORARY migration hook */
             capture_resources_snapshot(); /* snapshot on entry only; never polled */
             break;
         case MAIN_VOLUME:
@@ -4508,11 +4490,6 @@ static void primary_action(void)
                 store_save_settings();
                 reboot_when_store_idle(); /* reboots once the write lands */
                 show_toast("REBOOT REQUESTED");
-            }
-        } else if (g_settings_selected == SETTING_MIGRATE) {
-            /* TEMPORARY migration action: convert old slots, then reboot. */
-            if (preset_migrate_start()) {
-                show_toast("MIGRATING PRESETS");
             }
         } else if (g_settings_selected != SETTING_FIRMWARE &&
                    g_settings_selected != SETTING_BOX_VERSION &&
@@ -5116,7 +5093,7 @@ static void handle_input(const resona_event *e)
                 if (g_editing) {
                     edit_setting(e->value);
                 } else {
-                    g_settings_selected = step_index_clamped(g_settings_selected, e->value, settings_row_count());
+                    g_settings_selected = step_index_clamped(g_settings_selected, e->value, SETTING_COUNT);
                     g_restart_confirm = false;
                 }
             } else if (g_view == BOX_VIEW_GLOBAL_EQ) {
@@ -5251,7 +5228,6 @@ static int app_init(void *state, const resona_platform *platform)
     cg_init(P);
     cs_register_extension(CS_MIDI_MAP_MAGIC);
     cs_init(P);
-    preset_migrate_init(P); /* TEMPORARY migration init */
     store_load_settings();
     /* Stepped store writes run from this timer (started before the solo
      * branch: solo_mode_begin's failure paths also save settings). */
@@ -5326,9 +5302,6 @@ static int app_init(void *state, const resona_platform *platform)
              (unsigned long)(now() - t0), active);
     P->log(line);
     P->log("rbox95: ready");
-    if (preset_migrate_available()) { /* TEMPORARY migration reminder */
-        show_toast("Go to settings to migrate your presets.");
-    }
     g_dirty = true;
     render_ui();
     return 0;
@@ -6807,15 +6780,11 @@ static void app_event(void *state, const resona_app_event *ev)
          * modes (store writes touch no chain state). A deferred reboot
          * fires as soon as the queue has drained. */
         cs_pump();
-        preset_migrate_pump(); /* TEMPORARY migration step */
         if (g_reboot_after_store && !cs_store_busy()) {
             g_reboot_after_store = false;
             P->reboot(); /* does not return on the device */
         }
         return;
-    }
-    if (preset_migrate_busy()) {
-        return; /* TEMPORARY: freeze UI/other events while migrating */
     }
     if (g_solo_mode) {
         /* Preset-chain solo: the pack owns both encoders (except Encoder 1
@@ -6959,7 +6928,7 @@ static void app_frame(void *state, uint32_t ms)
 static const resona_app kApp = {
     RESONA_PLATFORM_VERSION, sizeof(resona_app),
     RESONA_APP_ID, RESONA_APP_NAME, RESONA_APP_VERSION, /* from resona.project.json */
-    0U, 8192U, /* heap budget for temporary preset-migration buffers */
+    0U, 0U, /* state_size, heap_bytes */
     app_init, app_event, app_frame,
 };
 

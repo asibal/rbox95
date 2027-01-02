@@ -218,29 +218,6 @@ bytes; plus 8-byte section header = 55 bytes.
 - Because this build treats an old slot as empty, it starts with a blank
   preset in the active slot; saving then creates the first v3 record.
 
-### Temporary migration option (0.2.159)
-
-While the store has at least one valid old `RCS1` slot record (even if other
-slots already hold new `RCS2` records), the box shows **GO TO SETTINGS TO
-MIGRATE YOUR PRESETS.** at boot and adds a temporary **MIGRATE PRESETS** row as
-the last Settings option. Selecting it waits for any queued store write,
-converts every valid old slot to `RCS2` (preserving its effects, parameters,
-scenes, name and bypass; legacy truthiness bytes are normalized), writes the
-converted slots through the normal stepped store API, waits for each commit,
-and then restarts the box. A failed write stops migration without clearing the
-slot or rebooting, leaving the remaining old slots migratable on a later run
-(and a partial conversion resumes after power loss). Empty old slots stay
-empty; catalog, extension and settings regions are untouched.
-
-Saving a preset in the new format no longer hides the migration row while old
-`RCS1` slots remain in other entries. The
-migration implementation is isolated in `src/preset_migrate.c` /
-`src/preset_migrate.h` (own duplicated old-v2 parser; small hooks marked
-`TEMPORARY` in `src/chain.c`); deleting those files and hooks removes the
-feature without leaving compatibility code in the core store. Removal steps
-and the original old-store backup (`docs/app-store-backup-old-0.2.156.bin`)
-are documented in `docs/removing-preset-migration.md`.
-
 ## Human-readable representation
 
 This is a conceptual JSON view of the logical preset, **not** the literal
@@ -352,6 +329,8 @@ The framework is intentionally generic:
 
 ## Version history
 
+- **1.0.25** — Temporary preset migration removed; old `RCS1` records remain
+  blank and untouched on flash.
 - **1.0.14** — Migration resumed/verified per committed slot, `CS_RECORD_BUF`
   2080 for max-size old-record conversion, malformed duplicate/flags-nonzero
   `PST1` ignored instead of rejecting the preset.
@@ -361,9 +340,6 @@ The framework is intentionally generic:
   ID 1 = 16-bit 7-bit-encoded ms). Old v1 text payload ignored.
 - **0.2.160** — `PST1` preset settings section implemented (human-readable
   `KEY: value` document) and `SCENE_FADE_SPEED` scene fade.
-- **0.2.159** — Temporary on-device migration of old `RCS1` presets to
-  `RCS2` via Settings (**MIGRATE PRESETS**) and boot reminder; isolated in
-  `preset_migrate.c`.
 - **0.2.158** — Parser enforces the documented `bypass`/`enabled` 0–1 range
   and factory engine 1–5 / pack engine 0 ranges; valid records are unchanged.
 - **0.2.157** — Record format v3 (`RCS2`) introduced: Greenfield section

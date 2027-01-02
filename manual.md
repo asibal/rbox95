@@ -153,13 +153,7 @@ discarded, so press **SAVE** first if you want to keep them. USB OUT and MUTE MO
 holds **RELOAD EFFECTS**
 (recreates every effect with its current settings — use this if an effect has been disabled by
 CPU overload, the red marker on its tile) and **RESTART DEVICE** (click twice to confirm); these
-two are the last standard rows, after the read-only **BLE MIDI** row. A temporary
-**MIGRATE PRESETS** row appears after them while the box still holds any presets saved in the
-older preset format (even if newer presets have already been saved, or a previous migration was
-interrupted); selecting it converts those old presets to the new format and restarts the box
-when all conversions have been committed. If a conversion cannot be saved, migration stops
-without discarding the remaining old presets and can be retried (at boot, the box shows **GO TO
-SETTINGS TO MIGRATE YOUR PRESETS.** while that option is available). The other read-only rows near the
+two are the last standard rows, after the read-only **BLE MIDI** row. The other read-only rows near the
 end are **FIRMWARE** (the platform version), **BOX VERSION** (this app's version) and **CPU/MEM**
 (`99% 99%`) — a snapshot of the chain's current CPU and memory usage taken when Settings is
 opened: CPU is the rolling DSP average against the 100% DSP budget, and the memory percentage is
@@ -215,6 +209,11 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.25
+
+- Removed the temporary **MIGRATE PRESETS** option and boot reminder. Old-format presets
+  (`RCS1`) stay untouched on flash and read as blank slots until that slot is saved.
 
 ### 1.0.24
 
