@@ -204,6 +204,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.15
+
+- Micro Room version bumped to 0.3.2 (no functional change).
+
 ### 1.0.14
 
 - Preset migration is now resumable and waits for each converted preset's write to commit

@@ -1,7 +1,7 @@
 {
   "name": "Micro Room",
   "id": "org.tonio.rbox95.fx.room",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "api": 1,
   "description": "Lightweight reverb meant to be used inside RBOX95 Multi FX Box App for the Resona Box. Schroeder comb-and-allpass design running at 24 kHz internally: darker and smoother than the full-rate version, at about half the cost.",
   "sources": [
