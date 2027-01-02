@@ -237,6 +237,10 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.108
+
+- Main screen: the **SAVE** button no longer shows the left cursor line when selected.
+
 ### 1.0.107
 
 - Main screen: the **SAVE** button is hidden while reordering effect tiles.
