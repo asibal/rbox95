@@ -237,6 +237,12 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.134
+
+- Support for the **AC Sim** (`org.vard.ac-sim`), **Gramophone** (`org.example.gramophone`)
+  and **GramophonePlus** (`org.example.gramophoneplus`) RPK effects: they can now be added
+  from the ADD EFFECT page and from the web editor once the pack is installed on the box.
+
 ### 1.0.133
 
 - Main screen: removed the **EMPTY CHAIN** message when the chain is empty.
