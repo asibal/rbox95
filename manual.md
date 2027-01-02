@@ -237,6 +237,20 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.131
+
+- Main screen: added another 3 px gap after **CPU** in the CPU readout.
+
+### 1.0.130
+
+- Main screen: the **%** sign in the CPU readout is scale 1, with more space between
+  **CPU** and the digits.
+
+### 1.0.129
+
+- Main screen: the CPU readout shows small scale-1 **CPU** directly followed by the scale-2
+  percentage (e.g. **CPU99%**), fitting within one effect-tile width.
+
 ### 1.0.128
 
 - Main screen: the bottom-right CPU readout label is shortened to **C:** (e.g. **C:99%**).

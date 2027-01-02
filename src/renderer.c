@@ -774,17 +774,23 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
         text_center(fb, 160, 156, "TURN MOVE  PUSH DONE  HOLD REMOVE", UI_YELLOW, 1, 1);
     } else if (state->cpu_valid) {
         /* Actual CPU percentage, right-aligned 10 px from the right edge and
-         * 5 px from the bottom; only the numeric value is white. */
+         * 5 px from the bottom; only the numeric value is white. "CPU" and "%"
+         * are scale 1, the digits are scale 2 with a 6 px gap after "CPU";
+         * total width fits a tile (52 px). */
         char num[4];
         uint32_t shown = state->cpu_percent > 99U ? 99U : state->cpu_percent;
-        int x = (int)BOX_UI_WIDTH - 10 - 56; /* "C:00%" + 2 px before % */
+        int x = (int)BOX_UI_WIDTH - 10 - 52;
 
         snprintf(num, sizeof(num), "%02u", (unsigned)shown);
-        text(fb, x, 153, "C:", UI_MUTED, 2, 1);
-        text(fb, x + 22, 153, num, 0xFFFFFFU, 2, 1);
-        text(fb, x + 46, 153, "%", UI_MUTED, 2, 1);
+        text(fb, x, 156, "CPU", UI_MUTED, 1, 1);
+        text(fb, x + 23, 153, num, 0xFFFFFFU, 2, 1);
+        text(fb, x + 47, 156, "%", UI_MUTED, 1, 1);
     } else {
-        text(fb, (int)BOX_UI_WIDTH - 10 - 54, 153, "C:--%", UI_MUTED, 2, 1);
+        int x = (int)BOX_UI_WIDTH - 10 - 52;
+
+        text(fb, x, 156, "CPU", UI_MUTED, 1, 1);
+        text(fb, x + 23, 153, "--", UI_MUTED, 2, 1);
+        text(fb, x + 47, 156, "%", UI_MUTED, 1, 1);
     }
     box_ui_render_main_overlay(fb,state);
 }
