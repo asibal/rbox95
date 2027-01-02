@@ -113,6 +113,13 @@ serialization round-trips it unchanged.
   unchanged; if present, it replaces them.
 - Full box backup/restore already covers the settings via raw store pages.
 
+Implementation note: the v3 envelope currently skips unknown sections and
+does not preserve them on re-serialization. When the `PST1` section is added,
+loading a record MUST populate the `cs_slot_t` settings field from that
+section and saving MUST write the section back from `cs_slot_t` on every save
+path (plain SAVE, Save-As, rename); a plain SAVE must never rely on raw
+unknown-section bytes surviving.
+
 ## 4. Web-editor protocol (WX SysEx)
 
 New commands after `0x21`:

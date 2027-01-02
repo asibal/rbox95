@@ -184,6 +184,11 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 0.2.158
+
+- Internal: the new preset-record parser rejects out-of-range bypass, enabled and effect
+  engine bytes; valid presets are unchanged.
+
 ### 0.2.157
 
 - Preset storage uses a new section-based format (no sound or control changes).

@@ -21,7 +21,7 @@
 #define CS_CATALOG_IDX  CS_MAX_SLOTS
 #define CS_SNAPSHOT_IDX (CS_MAX_SLOTS + 1U)
 #define CS_EXT_IDX      CS_SNAPSHOT_IDX
-#define CS_RECORD_BUF   2048U /* worst slot < 900; worst catalog blob < 1800 */
+#define CS_RECORD_BUF   2048U /* serialization buffer cap for slot/catalog/ext records */
 #define CS_COMPACT_BUF  (4096U - (CS_DIR_OFFSET + CS_DIR_HDR + CS_MAX_SLOTS * CS_ENTRY_BYTES))
 #define CS_WRITE_CHUNK  256U
 
@@ -1060,14 +1060,14 @@ static bool parse_fx_section(const uint8_t *buf, uint32_t len, cs_slot_t *out)
         r->enabled = buf[pos + 5U];
         r->model = buf[pos + 6U];
         r->param_count = buf[pos + 7U];
-        if (r->param_count > CG_MAX_PARAMS) {
+        if (r->enabled > 1U || r->param_count > CG_MAX_PARAMS) {
             return false;
         }
         o = pos + 8U;
         if (r->kind == FX_KIND_PACK) {
             uint32_t id_len;
 
-            if (o >= rest) {
+            if (r->engine != 0U || o >= rest) {
                 return false;
             }
             id_len = buf[o++];
@@ -1079,7 +1079,11 @@ static bool parse_fx_section(const uint8_t *buf, uint32_t len, cs_slot_t *out)
             o += id_len;
             r->pack_crc32 = get32(buf, o);
             o += 4U;
-        } else if (r->kind != FX_KIND_FACTORY) {
+        } else if (r->kind == FX_KIND_FACTORY) {
+            if (r->engine < RESONA_ENGINE_GATE || r->engine > RESONA_ENGINE_CAB) {
+                return false;
+            }
+        } else {
             return false;
         }
         if (o + (uint32_t)r->param_count * 2U > rest) {
@@ -1242,7 +1246,7 @@ static bool parse_slot(const uint8_t *buf, uint32_t len, cs_slot_t *out)
     uint32_t end;
 
     if (len < 14U || get32(buf, 0U) != CS_SLOT_MAGIC ||
-        buf[4] != CS_RECORD_VERSION || buf[7] != 0U ||
+        buf[4] != CS_RECORD_VERSION || buf[5] > 1U || buf[7] != 0U ||
         get16(buf, 8U) != len || get32(buf, len - 4U) != crc32_bytes(buf, len - 4U)) {
         return false;
     }

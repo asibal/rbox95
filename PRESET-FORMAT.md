@@ -1,6 +1,6 @@
 # Preset Record Format v3 (Greenfield Section Envelope)
 
-Status: **implemented in 0.2.157** (`src/chain_store.c` / `src/chain_store.h`).
+Status: **implemented in 0.2.157; field-range validation tightened in 0.2.158** (`src/chain_store.c` / `src/chain_store.h`).
 Applies to the preset slot records stored in the App's 4 KiB `app_store`.
 The settings region, slot directory and auxiliary blobs keep their existing
 format below (they are not part of the v3 preset-record change).
@@ -84,8 +84,8 @@ Current section types and versions:
 
 Parser rules for the envelope and sections:
 
-- `magic`, `version` (3), reserved flag (`0`), `total_len == record length`
-  and the CRC32 must all match.
+- `magic`, `version` (3), bypass (`0`/`1`), reserved flag (`0`),
+  `total_len == record length` and the CRC32 must all match.
 - `name_len <= 15` and the name must fit before the CRC.
 - Every section header must fit before the CRC and
   `payload_len` must fit within the record; the sections must consume the
@@ -127,8 +127,9 @@ Each effect block:
 last parameter. Any bytes after the declared parameters inside `block_len`
 are reserved for future additive effect fields and ignored on load. The
 blocks must consume the FX payload exactly (`pos == payload_len`). Parse
-rejects an unknown `kind`, `effect_count > 8`, `param_count > 16`, an
-oversized/truncated block, or missing pack identity bytes.
+rejects an unknown `kind`, `effect_count > 8`, `enabled` outside `0`/`1`,
+`param_count > 16`, a factory `engine` outside 1–5, a pack `engine` other
+than `0`, an oversized/truncated block, or missing pack identity bytes.
 
 ## SCENES section (`RSN1`, version 1)
 
@@ -318,6 +319,8 @@ The framework is intentionally generic:
 
 ## Version history
 
+- **0.2.158** — Parser enforces the documented `bypass`/`enabled` 0–1 range
+  and factory engine 1–5 / pack engine 0 ranges; valid records are unchanged.
 - **0.2.157** — Record format v3 (`RCS2`) introduced: Greenfield section
   envelope, `FX` (`RFX1`) and optional `SCENES` (`RSN1`) sections. Directory
   (`RCD1` v2), settings (`RCH3` v2), catalog (`RCC1`) and extension (`REX1`)
