@@ -30,7 +30,10 @@ TRAIL1: delay,mix,90
 ```
 
 - Split each line on the **first** `:`.
-- Key: `[A-Za-z0-9_.-]{1,24}`; unique within the document.
+- Key: `[A-Z0-9_]{1,24}`; unique within the document. The web editor
+  normalizes typed/pasted keys automatically: lowercase letters `a–z` become
+  uppercase `A–Z`, and every character outside `A–Z`, `0–9`, `_` becomes `_`
+  (for example `trail-1` → `TRAIL_1`, `trail.mode` → `TRAIL_MODE`).
 - Value: printable ASCII `0x20–0x7E`; may contain commas, spaces and colons
   (the text after the first `:` is the complete value). CSV is a value
   convention, not something the box enforces.
@@ -114,7 +117,8 @@ section adds 10 bytes of overhead (8-byte generic section header + 2-byte
   record invalid, matching the duplicate rule for `RFX1`/`RSN1`.
 - `PST1` v1 validation: `payload_len == 2 + text_len`, `text_len <= 192`,
   `flags == 0`, text is printable ASCII `0x20–0x7E` plus `\n` line separators,
-  no NUL/CR, non-empty lines each match `key: value` with a valid unique key,
+  no NUL/CR, non-empty lines each have the form `key: value` with a valid
+  unique key matching `[A-Z0-9_]{1,24}`,
   and no trailing newline. A malformed optional `PST1` payload is ignored
   (the base preset loads with no settings; scenes are unaffected) — a damaged
   settings section must not prevent loading the preset.
@@ -281,6 +285,11 @@ New commands after `0x21` (0x22/0x23 IDs are currently free):
 - Generic `KEY: value` editing/validation; unknown keys are kept; the blank
   textbox means no settings and causes no change to the stored preset format
   (see §2.1).
+- Keys are normalized automatically as they are typed or pasted: lowercase
+  `a–z` → `A–Z`; any other invalid character/symbol (anything outside
+  `A–Z`, `0–9`, `_`) → `_`. The same normalization applies when importing
+  Preset Settings from JSON. The box validates the final `[A-Z0-9_]{1,24}`
+  key format on receipt.
 - Editing is independent of the chain Save Preset flow; saving settings does
   not dirty the live preset.
 - The `?demo=1` fake mirrors both commands, per-slot persistence and the
@@ -294,9 +303,11 @@ New commands after `0x21` (0x22/0x23 IDs are currently free):
 2. Implement the web editor panel and fake.
 3. Tests: blank textbox leaves slot record byte-identical; non-blank record
    round-trip including section order/CRC; malformed `PST1` ignored with base
-   and scenes intact; scene switching and SAVE/Save-As/rename/clear behavior;
-   over-cap rejection; reboot persistence; Web Manager backup/import; old `PST1`
-   drop behavior documented; WX chunking and `?demo=1` fake.
+   and scenes intact; key normalization (lowercase → uppercase, invalid
+   characters → `_`, 24-char limit) on type/paste/import; scene switching and
+   SAVE/Save-As/rename/clear behavior; over-cap rejection; reboot persistence;
+   Web Manager backup/import; old `PST1` drop behavior documented; WX chunking
+   and `?demo=1` fake.
 4. Bump `resona.project.json` version; add a `manual.md` Changes line and
    update `PRESET-FORMAT.md`/this spec's status when implemented.
 
