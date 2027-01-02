@@ -1,6 +1,6 @@
 # Preset Record Format v3 (Greenfield Section Envelope)
 
-Status: **implemented in 0.2.157; field-range validation tightened in 0.2.158** (`src/chain_store.c` / `src/chain_store.h`).
+Status: **implemented in 0.2.157; field-range validation tightened in 0.2.158; `PST1` preset settings added in 0.2.160** (`src/chain_store.c` / `src/chain_store.h`).
 Applies to the preset slot records stored in the App's 4 KiB `app_store`.
 The settings region, slot directory and auxiliary blobs keep their existing
 format below (they are not part of the v3 preset-record change).
@@ -81,6 +81,7 @@ Current section types and versions:
 |---|---|---|---|
 | FX | `RFX1` | 1 | Required, exactly one |
 | SCENES | `RSN1` | 1 | Optional, at most one |
+| PRESET_SETTINGS | `PST1` | 1 | Optional, at most one (`PRESET-SETTINGS-SPEC.md`) |
 
 Parser rules for the envelope and sections:
 
@@ -93,8 +94,11 @@ Parser rules for the envelope and sections:
 - A known section type with an unsupported version, or an unknown type, is
   skipped by `payload_len` (the `FX` section is required, so a record without
   a parseable version-1 `FX` section fails to load).
-- A duplicate `FX` or `SCENES` section (supported version) makes the record
-  invalid.
+- A duplicate `FX`, `SCENES` or `PST1` section (supported version) makes
+  the record invalid.
+- The optional `PST1` payload is `u16 text_len` + text (`KEY: value` lines);
+  invalid or malformed settings content is ignored (base preset loads with
+  no settings), while valid content is exposed by `GET_PRESET_SETTINGS`.
 - A malformed `SCENES` payload is ignored and the base preset loads with no
   optional scenes (same rule as `SCENES-SPEC.md §4.2`). Malformed `FX`
   payload makes the record invalid.
@@ -339,6 +343,8 @@ The framework is intentionally generic:
 
 ## Version history
 
+- **0.2.160** — `PST1` preset settings section implemented (human-readable
+  `KEY: value` document) and `FADE_SPEED` scene fade.
 - **0.2.159** — Temporary on-device migration of old `RCS1` presets to
   `RCS2` via Settings (**MIGRATE PRESETS**) and boot reminder; isolated in
   `preset_migrate.c`.

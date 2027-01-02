@@ -1,165 +1,194 @@
 # Preset Settings — Specification
 
-Status: **planned / not implemented** (working draft).
+Status: **implemented in 0.2.160**.
 
-The preset record format v3 Greenfield section envelope (`PRESET-FORMAT.md`) is
-implemented; this feature's optional section and web-editor UI are not.
-
-Applies to: rbox95 preset record format v3 (`src/chain_store.c` /
-`src/chain_store.h`), web-editor protocol handling in `src/chain.c`, and the
-web editor (`editor/`, including its `?demo=1` fake).
+Applies to: preset record format v3 (`src/chain_store.c` / `src/chain_store.h`),
+web-editor protocol handling (`src/chain.c`) and the web editor
+(`editor/index.html`, including its `?demo=1` fake).
 
 ## 1. Purpose
 
 Preset Settings are optional, extra key/value settings that belong to an
-individual preset slot (for example `TRAIL1: delay,mix,90`). They are edited
-**only in the web editor**; the device UI does not show or edit them.
-
-The box stores the settings as an opaque document: it validates only shape
-(size, printable ASCII, line syntax) and never interprets keys or values.
-That way new settings can be introduced later without a box-side change unless
-a box feature actually consumes that key.
+individual preset slot. They are edited **only in the web editor**; the device
+UI does not show or edit them. The box stores one opaque `KEY: value` text
+document per slot and validates its generic shape (size, printable ASCII, line
+and key syntax, uniqueness), while each known key is interpreted by the box
+only where a feature exists (`FADE_SPEED` today). Unknown keys are preserved
+and ignored when the preset loads.
 
 ## 2. Data format
 
-Canonical document: plain ASCII text, one entry per line, lines separated by
-`\n` (LF, no CRLF), no trailing newline and no empty lines:
+Canonical document: plain ASCII text, one entry per line separated by `\n`
+(LF, no CRLF), no trailing newline and no empty lines:
 
 ```
-TRAIL1: delay,mix,90
+FADE_SPEED: 250
 ```
 
-- Split each line on the **first** `:`.
+- Split each line on the **first** `:`; canonical form is `KEY: value` (one
+  space after the colon, at least one value character).
 - Key: `[A-Z0-9_]{1,24}`; unique within the document. The web editor
-  normalizes typed/pasted keys automatically: lowercase letters `a–z` become
-  uppercase `A–Z`, and every character outside `A–Z`, `0–9`, `_` becomes `_`
-  (for example `trail-1` → `TRAIL_1`, `trail.mode` → `TRAIL_MODE`).
-- Value: printable ASCII `0x20–0x7E`; may contain commas, spaces and colons
-  (the text after the first `:` is the complete value). CSV is a value
-  convention, not something the box enforces.
-- Entry order is preserved. Unknown keys are preserved by both the box and
-  the web editor — a key the current editor does not recognize must never be
-  dropped on read/edit/write.
-- Key semantics are versioned in the key name itself (e.g. `TRAIL2` replaces
-  `TRAIL1`); the box does not enforce semantic versions.
-- Maximum document size: **192 bytes** of text including line separators.
-  The limit is reported by the box so the editor does not hardcode it.
+  normalizes typed/pasted keys: lowercase `a–z` → `A–Z`, any other invalid
+  character/symbol → `_`. The current Add form selects keys from a predefined
+  dropdown, so they are already canonical.
+- Value: printable ASCII `0x20–0x7E`; may contain commas, spaces and colons.
+  Values are not interpreted by the box unless a known key says so.
+- Key semantics are versioned in the key name itself (`FADE_SPEED2` would be a
+  new key); the box does not enforce semantic versions.
+- Maximum document size: **192 bytes** of text including line separators. The
+  limit is reported by the box (`max`) and enforced by the editor and box.
 - Over-cap or malformed requests are rejected (`FULL`/`ARG`), never truncated.
+- Blank/whitespace-only text means no settings (see §2.1).
 
 ### 2.1 Blank / absent settings (optionality rule)
 
-Preset Settings are **purely optional** and must not change the existing
-saved preset record when unused:
+Preset Settings are **purely optional**:
 
-- If the web editor's Preset Settings textbox is **blank** (empty or
-  whitespace-only), nothing is added to the saved preset: no settings section
-  is stored, and the slot record is byte-for-byte the same as a format v3
-  record without settings (only the `RFX1` FX section and optional `RSN1`
-  scenes section — same length, same CRC32).
-- A preset with no settings loads and saves with no preset-settings section;
-  the base preset structure is untouched.
-- Saving a blank textbox never creates an empty settings section and never
-  rewrites other preset data just to record "no settings".
-- Clearing the textbox for a preset that currently has settings removes the
-  settings section (the record shrinks back to the lean form).
-- Absence of the section means "no Preset Settings", identical to a blank
-  document; no default values are implied.
+- A blank document adds nothing to the saved preset: no `PST1` section is
+  stored, and the slot record is byte-for-byte the same as a format v3 record
+  without settings (`RFX1` + optional `RSN1` only — same length, same CRC32).
+- Saving no settings never creates an empty section or rewrites other preset
+  data just to record "no settings".
+- Clearing all settings entries removes the `PST1` section (the record shrinks
+  back to the lean form).
+- Absence of the section means "no Preset Settings", identical to blank.
 
 ## 3. Storage in the v3 Greenfield record
 
-Preset Settings live on the box, attached to a preset **slot** (not to a scene,
-not in browser storage). They are an optional section in the slot record's
-existing v3 section table (`PRESET-FORMAT.md`) — not a trailing append, not a
-separate directory entry and not an extension record.
+Preset Settings are an optional **`PST1`** section in the slot record's v3
+section table (`PRESET-FORMAT.md`), alongside `RFX1` FX and optional `RSN1`
+scenes:
 
 ```
 [RCS2 envelope + name] [RFX1 FX] [RSN1 scenes?] [PST1 settings?] [CRC32]
 ```
 
-Because the v3 envelope is order-independent and length-prefixed, adding this
-section does not change the envelope, directory (`RCD1` v2), settings region
-(`RCH3` v2), catalog (`RCC1`) or extension (`REX1`) formats. With no settings
-the record is byte-for-byte identical to a plain v3 record.
+No directory, settings-region, catalog or extension format change is involved.
 
-### 3.1 Section header and payload
+### 3.1 Section layout
 
-Section type **`PST1`** (4CC bytes `50 53 54 31`; little-endian constant
-`0x31545350U`), section **version 1**, using the standard 8-byte v3 section
-header:
+Section type **`PST1`** (`0x31545350U`, bytes `50 53 54 31`), version **1**,
+standard 8-byte v3 section header:
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Section type `PST1` |
 | 4 | 2 | `payload_len` = `2 + text_len` |
 | 6 | 1 | Section version = `1` |
-| 7 | 1 | Section flags = `0` (reserved) |
-| 8 | 2 | `text_len` (bytes of document text) |
-| 10 | `text_len` | Document text (`\n`-separated entries) |
+| 7 | 1 | Section flags = `0` |
+| 8 | 2 | `text_len` (bytes of document text, 1–192 when present) |
+| 10 | `text_len` | Document text (`KEY: value` lines joined by `\n`) |
 
-Payload layout (offsets relative to the section payload):
+The section is omitted entirely when blank. A non-blank section adds 10 bytes
+of overhead (8-byte section header + 2-byte `text_len`) plus the document
+bytes; with the maximum 192 bytes of text the section is 202 bytes.
 
-| Offset | Size | Field |
-|---|---|---|
-| 0 | 2 | `text_len` (bytes of document text) |
-| 2 | `text_len` | Document text (`\n`-separated entries) |
+### 3.2 Parsing, validation and preservation
 
-The section is omitted entirely when the document is blank; a store without
-any Preset Settings has no `PST1` section and zero extra bytes. A non-blank
-section adds 10 bytes of overhead (8-byte generic section header + 2-byte
-`text_len`) plus the document bytes.
-
-### 3.2 Parsing, validation and forward compatibility
-
-- The v3 parser already walks sections in any order by `payload_len`; the
-  `PST1` section is collected alongside `RFX1` and `RSN1` and parsed after the
-  required FX section (it does not depend on scenes or vice versa).
-- At most one `PST1` v1 section may be present; duplicate `PST1` makes the
-  record invalid, matching the duplicate rule for `RFX1`/`RSN1`.
-- `PST1` v1 validation: `payload_len == 2 + text_len`, `text_len <= 192`,
-  `flags == 0`, text is printable ASCII `0x20–0x7E` plus `\n` line separators,
-  no NUL/CR, non-empty lines each have the form `key: value` with a valid
-  unique key matching `[A-Z0-9_]{1,24}`,
-  and no trailing newline. A malformed optional `PST1` payload is ignored
-  (the base preset loads with no settings; scenes are unaffected) — a damaged
-  settings section must not prevent loading the preset.
-- An older build that does not know `PST1` skips it by `payload_len` (it
-  loads the base preset), but the current v3 parser does **not** carry
-  unknown sections across a re-serialization: if such a build saves that
-  preset, the `PST1` section is dropped. This is the documented v3 behavior
-  until a box feature owns the section.
-- Once implemented, `cs_slot_t` carries the settings text so **every** save
-  path (plain SAVE, Save-As, rename, any scene edit) serializes `PST1` from
-  `cs_slot_t` and loading populates `cs_slot_t` from `PST1`; a plain SAVE must
-  never rely on raw unknown-section bytes surviving. This is the one place
-  future code must not rely on today's drop-unknown behavior.
-- Cap-agnostic: `payload_len` and `text_len` are `u16`, so raising the text cap
-  later is a constant/buffer change, not a format change (still bounded by
-  `CS_RECORD_BUF` 2048 and the store payload space). Worst-case record
-  validity is checked on save; an over-cap record returns `FULL`.
+- The v3 parser collects sections in any order by `payload_len`; `PST1` is
+  independent of `RFX1`/`RSN1`. At most one `PST1` v1 section is allowed;
+  duplicate `PST1` makes the record invalid.
+- `payload_len == 2 + text_len`, `text_len <= 192`, `flags == 0`, and the text
+  must satisfy `cs_preset_settings_valid()` (`KEY: value` per line, key
+  `[A-Z0-9_]{1,24}` unique, printable ASCII value, no empty/trailing line).
+- A malformed `PST1` payload is ignored (the base preset loads with no
+  settings; scenes are unaffected) — a damaged settings section never blocks
+  loading the preset. A malformed section is not rewritten until that slot is
+  saved.
+- `cs_slot_t` carries `settings[193]` (NUL-terminated, empty = none).
+  `serialize_slot()` writes `PST1` from it, and `parse_slot()` fills it; so
+  every save path (plain SAVE, Save-As, rename, scene edit) preserves the
+  document rather than relying on unknown-section retention.
+- Cap-agnostic: `payload_len` and `text_len` are `u16`; changing the text cap
+  later is a constant/buffer change, not a format change (bounded by
+  `CS_RECORD_BUF` 2048 and the store payload space). Over-cap records fail with
+  `FULL` and leave the stored preset intact.
+- The whole record (FX + scenes + settings) must fit `CS_RECORD_BUF` 2048;
+  worst-case validation is checked on save.
 
 ### 3.3 Lifecycle
 
 - Settings are per preset **slot**, independent of scenes; scene switching
   never modifies them.
-- Preset SAVE leaves the slot's settings untouched (and preserves them).
-- SAVE-AS copies settings from the source slot to the target slot.
-- Rename preserves settings.
-- Clear slot / empty slot clears settings.
-- Editing settings saves immediately through its own command and does **not**
-  mark the live preset dirty or trigger a preset SAVE.
-- Preset JSON export/import includes an optional `settings` document. If an
-  older export lacks the field, importing leaves existing slot settings
-  unchanged; if present, it replaces them.
-- Full box backup/restore already covers the settings via raw store pages.
+- Preset SAVE preserves settings; SAVE-AS copies them to the target slot;
+  rename preserves them; clear/empty slot clears them.
+- Editing settings saves immediately through `SET_PRESET_SETTINGS` and does
+  **not** mark the live preset dirty or trigger a preset SAVE.
+- Preset JSON export includes `settings` when non-empty; import replaces the
+  slot's settings only when the field is present (older exports without it
+  leave existing settings unchanged).
+- Full box backup/restore includes the raw `PST1` section via app-store pages.
 
-## 4. Human-readable representation
+## 4. Recognized keys
 
-This is a conceptual JSON view of the logical preset, **not** the literal
-on-flash encoding. Only the raw section text (`text`) is stored and sent over
-the protocol; `entries` shown below is a derived view produced by parsing
-`text` (key/value pairs are never stored separately).
+### 4.1 `FADE_SPEED`
 
-### 4.1 Preset with Preset Settings
+- Value: whole decimal milliseconds, **0–3000** (web-editor-only validation;
+  the box also rejects/ignores invalid values).
+- Web-editor help text (page only, not stored): “Scene Fade Speed: when scene
+  is changed, this fades the changed scene parameters. Enter value in ms.”
+- Device behavior: when `FADE_SPEED` is present with a valid non-zero value
+  **and optional scenes exist**, switching scenes adjusts the changed
+  parameters gradually over the given time. All changed parameters interpolate
+  **simultaneously** (time-based linear interpolation in Q space, updated each
+  app frame); enabled on/off flags still apply immediately (they require one
+  graph commit). The fade starts from the currently live values, so switching
+  again mid-fade retargets from the current intermediate values. A manual
+  parameter edit or SAVE finishes the fade at its target first.
+- If `FADE_SPEED` is zero, absent, or invalid, scene switching behaves exactly
+  as before (instant change). Unknown keys are disregarded when the preset is
+  loaded (but preserved in the stored document).
+
+## 5. Web-editor protocol (WX SysEx)
+
+Commands after `0x21`:
+
+- `WX_CMD_GET_PRESET_SETTINGS` (`0x22`)
+  - Request: `slot` u32, `start` u32, `count` u32.
+  - Reply: `slot` u8, `total` u32, `max` u32 (`192`), `start` u32, `count`
+    u8, then `count` ASCII document bytes (at most 96/request from the editor,
+    at most 192/request accepted by the box; replies stay BLE-safe).
+  - `start > total` returns `ARG`; empty/unused slot returns `total = 0`.
+  - For the active slot the box returns its RAM mirror (immediately reflecting
+    just-saved settings); other used slots are read from their stored record.
+- `WX_CMD_SET_PRESET_SETTINGS` (`0x23`)
+  - Request: `slot` u32, `len` u32, then `len` raw ASCII document bytes
+    (exact remaining request length; `len <= 192`).
+  - Reply: `slot` u8 on success. Status `ARG` for malformed document/length,
+    `FULL` when over cap, `FAILED` for an unused slot or while the store is
+    busy (the store write is queued through the normal stepped path).
+  - A blank document (`len = 0`) clears the `PST1` section entirely.
+- Lengths are five-byte `wx_put_u32` values; string bytes are printable ASCII
+  / `\n`.
+
+## 6. Web editor UI (`editor/index.html`, including `?demo=1` fake)
+
+- **Preset Settings** section appears after **Add an effect**.
+- Shows the active preset's saved settings as a list; each entry has **Edit**
+  (a prompt dialog to change the value) and **Delete** buttons.
+- **Add Preset Setting** button opens a form with:
+  - **Key** dropdown of predefined keys (currently only `FADE_SPEED`), with
+    the selected key's web-only help message shown below it;
+  - **Value** text field;
+  - Add / Cancel buttons. Keys already set cannot be added again (dropdown
+    filters them and the editor validates uniqueness).
+- Key-specific validation (web only): `FADE_SPEED` must be a whole number from
+  0 to 3000; generic validation (key/value syntax and 192-byte total) is
+  mirrored in both editor and box.
+- If the active slot is empty, the section says to save the preset first
+  (settings are stored on a saved preset). Editing/saving settings does not
+  dirty the live chain.
+- `?demo=1` `FakeBox` mirrors `GET/SET_PRESET_SETTINGS`, per-slot persistence,
+  generic validation and unused-slot rejection.
+- Preset export/import includes the `settings` document as described in §3.3.
+- `sw.js` cache name bumped when the page changes.
+
+## 7. Human-readable representation
+
+Conceptual JSON view (not the literal on-flash encoding). Only the raw text
+document is stored/sent; `entries` is a derived view.
+
+### 7.1 Preset with Preset Settings
 
 ```json
 {
@@ -189,11 +218,7 @@ the protocol; `entries` shown below is a derived view produced by parsing
       "scenes": {
         "S2": {
           "effects": [
-            {
-              "effect": 0,
-              "enabled": true,
-              "parameters": { "0": 40000, "1": 20000 }
-            }
+            { "effect": 0, "enabled": true, "parameters": { "0": 40000, "1": 20000 } }
           ]
         }
       }
@@ -201,21 +226,17 @@ the protocol; `entries` shown below is a derived view produced by parsing
     {
       "type": "PST1",
       "version": 1,
-      "format": "lines",
-      "textLength": 45,
-      "text": "TRAIL1: delay,mix,90\nTRAIL1_MODE: normal"
+      "textLength": 15,
+      "text": "FADE_SPEED: 250"
       // derived by parsing "text" — not stored separately:
-      // entries: [
-      //   { "key": "TRAIL1",      "value": "delay,mix,90" },
-      //   { "key": "TRAIL1_MODE", "value": "normal" }
-      // ]
+      // entries: [ { "key": "FADE_SPEED", "value": "250" } ]
     }
   ],
   "crc32": "…"
 }
 ```
 
-### 4.2 Preset without Preset Settings (blank textbox)
+### 7.2 Preset without Preset Settings (blank)
 
 No `PST1` section is emitted; the record is identical to the lean v3 record:
 
@@ -226,96 +247,27 @@ No `PST1` section is emitted; the record is identical to the lean v3 record:
   "name": "Clean Lead",
   "bypass": false,
   "sections": [
-    {
-      "type": "RFX1",
-      "version": 1,
-      "effects": [
-        {
-          "kind": 1,
-          "engine": 1,
-          "variant": 0,
-          "enabled": true,
-          "model": 0,
-          "parameters": [0, 65535]
-        }
-      ]
-    }
+    { "type": "RFX1", "version": 1, "effects": [] }
   ],
   "crc32": "…"
 }
 ```
 
-Clearing an existing settings textbox returns the record to this form: the
-`PST1` section disappears and the slot size/CRC match a preset that never had
-settings.
-
-### 4.3 Example on-flash bytes (conceptual section view)
+### 7.3 On-flash section example
 
 ```
-RCS2 header + "Ambient Pad"
-  RFX1 section: 8-byte header + FX payload
-  RSN1 section: 8-byte header + scenes payload
-  PST1 section: 8-byte header, payload_len=47, version=1, flags=0,
-                text_len=45, "TRAIL1: delay,mix,90\nTRAIL1_MODE: normal"
-CRC32 (whole record)
+PST1 section header: type "PST1", payload_len = 17, version = 1, flags = 0
+payload: text_len = 15 (u16 LE), "FADE_SPEED: 250"
 ```
 
-## 5. Web-editor protocol (WX SysEx)
+## 8. Implementation checklist (completed in 0.2.160)
 
-New commands after `0x21` (0x22/0x23 IDs are currently free):
-
-- `WX_CMD_GET_PRESET_SETTINGS` (`0x22`): request `slot`, `start` (u32, byte
-  offset), `count` (u32); reply carries `slot` (u8), `total` (u32), `start`
-  (u32), and the requested document bytes (capped so one reply frame stays
-  within the existing BLE-safe limits). Chunked from the first version so a
-  larger cap later is additive, not breaking. The reply also reports the box's
-  current maximum document size (cap) for editor validation.
-- `WX_CMD_SET_PRESET_SETTINGS` (`0x23`): offset/chunk-capable replacement of
-  the whole document for a slot; the final chunk commits atomically. A blank
-  document clears the `PST1` section entirely. Requests are bounded by the
-  existing request budget.
-- Lengths are encoded as fixed five-byte `wx_put_u32` values; the box
-  validates the complete document before committing (malformed/over-cap
-  returns `ARG`/`FULL`, never partial writes). Empty slot/greater slot returns
-  `ARG` unless open decision below allows empty slots.
-
-## 6. Web editor (`editor/`, including `?demo=1` fake)
-
-- A **Preset Settings** area/panel in the preset section, edited per slot.
-- Generic `KEY: value` editing/validation; unknown keys are kept; the blank
-  textbox means no settings and causes no change to the stored preset format
-  (see §2.1).
-- Keys are normalized automatically as they are typed or pasted: lowercase
-  `a–z` → `A–Z`; any other invalid character/symbol (anything outside
-  `A–Z`, `0–9`, `_`) → `_`. The same normalization applies when importing
-  Preset Settings from JSON. The box validates the final `[A-Z0-9_]{1,24}`
-  key format on receipt.
-- Editing is independent of the chain Save Preset flow; saving settings does
-  not dirty the live preset.
-- The `?demo=1` fake mirrors both commands, per-slot persistence and the
-  blank = no-op/clear behavior.
-- `sw.js` cache name bumps when editor assets change.
-
-## 7. Rollout checklist
-
-1. Implement `PST1` load/save in `src/chain_store.c` and add the settings text
-   to `cs_slot_t`; implement `GET/SET_PRESET_SETTINGS` in `src/chain.c`.
-2. Implement the web editor panel and fake.
-3. Tests: blank textbox leaves slot record byte-identical; non-blank record
-   round-trip including section order/CRC; malformed `PST1` ignored with base
-   and scenes intact; key normalization (lowercase → uppercase, invalid
-   characters → `_`, 24-char limit) on type/paste/import; scene switching and
-   SAVE/Save-As/rename/clear behavior; over-cap rejection; reboot persistence;
-   Web Manager backup/import; old `PST1` drop behavior documented; WX chunking
-   and `?demo=1` fake.
-4. Bump `resona.project.json` version; add a `manual.md` Changes line and
-   update `PRESET-FORMAT.md`/this spec's status when implemented.
-
-## 8. Open decisions
-
-- Whether a box feature will consume keys such as `TRAIL1`; storage/protocol
-  are the same either way.
-- Whether settings may be set on an empty slot, or only on used slots.
-- Exact cap (currently planned 192 bytes; a smaller 112-byte cap would fit a
-  single 127-byte BLE-MIDI SysEx frame, while the chunked protocol keeps both
-  options open).
+- [x] `PST1` section load/save in `chain_store.c`; `cs_slot_t.settings`; generic
+      `cs_preset_settings_valid()`.
+- [x] `WX_CMD_GET_PRESET_SETTINGS` / `WX_CMD_SET_PRESET_SETTINGS` in `chain.c`;
+      active-slot RAM mirror and store preservation across SAVE/Save-As/rename.
+- [x] `FADE_SPEED` parsing and simultaneous scene-parameter interpolation.
+- [x] Web editor list, Edit/Delete, Add Preset Setting form, `FADE_SPEED` help
+      and 0–3000 validation, no duplicate keys, `?demo=1` fake, export/import.
+- [x] Version bump 0.2.160, `manual.md` Changes/Complete Manual,
+      `PRESET-FORMAT.md`, `editor/sw.js` cache v25.

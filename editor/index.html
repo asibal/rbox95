@@ -140,6 +140,9 @@
   #mgrRpkInfo { color: #888; }
   #managerSection { scroll-margin-top: 56px; }
   #managerSection hr { border: none; border-top: 1px solid #555; margin: 1.2em 0; }
+  .presetSettingsList li { margin: .45rem 0; }
+  .presetSettingsList button { margin-left: .6rem; }
+  #presetSettingAddForm { margin-top: .5rem; }
   @media (max-width: 560px) { .param { grid-template-columns: 7rem 1fr 6rem; } }
 </style>
 </head>
@@ -296,7 +299,8 @@ const CMD = { HELLO: 0x01, GET_CHAIN: 0x02, GET_FX_PARAMS: 0x03, SET_PARAM: 0x04
   GET_USER_CATALOG: 0x14, ADD_USER_CATALOG: 0x15, DEL_USER_CATALOG: 0x16,
   GET_STORE_PAGE: 0x17, SET_STORE_PAGE: 0x18, RELOAD_STORE: 0x19,
   SET_SCENE: 0x1a, ADD_SCENE: 0x1b, DELETE_SCENE: 0x1c, RENAME_PRESET: 0x1d,
-  GET_CPU: 0x1e, GET_MIDI_MAP: 0x1f, ADD_MIDI_MAP: 0x20, DEL_MIDI_MAP: 0x21 };
+  GET_CPU: 0x1e, GET_MIDI_MAP: 0x1f, ADD_MIDI_MAP: 0x20, DEL_MIDI_MAP: 0x21,
+  GET_PRESET_SETTINGS: 0x22, SET_PRESET_SETTINGS: 0x23 };
 const STORE_PAGE = 64; /* store transfer page size for SET/GET_STORE_PAGE */
 /* BLE MIDI hosts cap a single SysEx reply below 256 bytes. Keep every paged
  * reply comfortably under that (worst-case rows: params 54 B, models 29 B,
@@ -312,6 +316,50 @@ const FLAG = { STEPPED: 1, TOGGLE: 2, CHOICE: 4, LOG: 8 };
 /* Setting ids for SET_SETTING (mirror WX_SET_* in chain.c). */
 const SET = { VOLUME: 0, INPUT_GAIN: 1, LOOPBACK: 2, BT_ENABLE: 3, BT_VOLUME: 4,
   USB_VOLUME: 5, MIDI_CHANNEL: 6, USB_SPLIT: 7 };
+const PRESET_SETTINGS_MAX = 192;
+const SETTINGS_PAGE = 96; /* keeps GET_PRESET_SETTINGS replies small on BLE */
+/* Web-editor-only definitions for Preset Settings keys. Devices store the
+ * KEY: value document generically; a known key's description/validation
+ * lives here unless the Box interprets the key (FADE_SPEED). */
+const PRESET_SETTING_KEYS = {
+  FADE_SPEED: {
+    description: "Scene Fade Speed: when scene is changed, this fades the changed scene parameters. Enter value in ms.",
+    validate: v => /^\d+$/.test(v) && Number(v) >= 0 && Number(v) <= 3000
+      ? null : "FADE_SPEED must be a whole number from 0 to 3000.",
+  },
+};
+function normalizePresetSettingKey(raw) {
+  return String(raw == null ? "" : raw).toUpperCase()
+    .replace(/[^A-Z0-9_]/g, "_").slice(0, 24);
+}
+/* Generic device-side validation mirrored in the editor/FakeBox. */
+function presetSettingsTextValid(text) {
+  if (typeof text !== "string") return false;
+  if (text.length === 0) return true;
+  if (text.length > PRESET_SETTINGS_MAX || text.endsWith("\n")) return false;
+  const seen = new Set();
+  for (const line of text.split("\n")) {
+    if (!line) return false;
+    const c = line.indexOf(":");
+    if (c <= 0 || c > 24 || line[c + 1] !== " ") return false;
+    const key = line.slice(0, c);
+    if (!/^[A-Z0-9_]{1,24}$/.test(key) || seen.has(key)) return false;
+    const value = line.slice(c + 2);
+    if (!value || !/^[\x20-\x7e]+$/.test(value)) return false;
+    seen.add(key);
+  }
+  return true;
+}
+function parsePresetSettingsText(text) {
+  if (!text) return [];
+  return String(text).split("\n").filter(Boolean).map(line => {
+    const c = line.indexOf(":");
+    return { key: line.slice(0, c), value: line.slice(c + 2) };
+  });
+}
+function serializePresetSettingsEntries(entries) {
+  return entries.map(e => `${e.key}: ${e.value}`).join("\n");
+}
 
 function encU32(v) {
   v = v >>> 0;
@@ -811,6 +859,29 @@ class Client {
     const w = new Writer(); w.i32(slot); w.str(name);
     return (await this.call(CMD.RENAME_PRESET, w.bytes())).u8();
   }
+  async getPresetSettings(slot) {
+    let text = "", total = null, max = PRESET_SETTINGS_MAX, start = 0, slotOut = slot;
+    for (;;) {
+      const w = new Writer(); w.u32(slot); w.u32(start); w.u32(SETTINGS_PAGE);
+      const r = await this.call(CMD.GET_PRESET_SETTINGS, w.bytes());
+      const rSlot = r.u8(), rTotal = r.u32(), rMax = r.u32(), rStart = r.u32(), n = r.u8();
+      if (rStart !== start) throw new Error("preset settings page mismatch");
+      if (total === null) { total = rTotal; max = rMax; slotOut = rSlot; }
+      else if (rTotal !== total) throw new Error("preset settings changed while reading");
+      let chunk = "";
+      for (let i = 0; i < n; i++) chunk += String.fromCharCode(r.u8());
+      text += chunk;
+      start += n;
+      if (start >= total) return { slot: slotOut, total, max, text };
+      if (!n) throw new Error("short preset settings reply");
+    }
+  }
+  async setPresetSettings(slot, text) {
+    const bytes = new TextEncoder().encode(String(text == null ? "" : text));
+    const w = new Writer(); w.u32(slot); w.u32(bytes.length);
+    for (const b of bytes) w.u8(b);
+    return (await this.call(CMD.SET_PRESET_SETTINGS, w.bytes())).u8();
+  }
   /* Scene replies are (active scene, present mask, aux): aux is the
    * requested scene for setScene, the created scene for addScene (the
    * Box refuses with FAILED once S5 exists), and the deleted scene for
@@ -927,7 +998,7 @@ class FakeBox {
       usbVolume: 90, midiChannel: 0, usbSplit: true };
     this.eq = { enabled: true, level: 0, bands: [0, 0, 2, 4, 2] };
     this.slot = 0;
-    this.presets = [0, 1, 2, 3].map(i => ({ used: i === 0, name: i === 0 ? "GLASS DRIVE" : "", snap: null }));
+    this.presets = [0, 1, 2, 3].map(i => ({ used: i === 0, name: i === 0 ? "GLASS DRIVE" : "", snap: null, settings: "" }));
     this.presets[0].snap = JSON.stringify({ fx: [1, 2, 3, 4, 5].map(fakeFactoryFx), bypass: false });
     this.scene = 1;
     this.scenePresent = [false, false, false, false]; /* S2..S5 */
@@ -1208,6 +1279,7 @@ class FakeBox {
           }
           this.captureScene(this.scene); /* live values belong to the active scene */
           this.presets[slot].used = true;
+          if (typeof this.presets[slot].settings !== "string") this.presets[slot].settings = "";
           /* A first save leaves the name blank (mirrors slot_from_chain). */
           this.presets[slot].snap = this.snapshot();
           this.dirty = false;
@@ -1226,6 +1298,28 @@ class FakeBox {
             return this.reply(cmd, seq, ST.ARG, null);
           }
           this.presets[slot].name = name;
+          w.u8(slot);
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.GET_PRESET_SETTINGS: {
+          const slot = r.u32(), start = r.u32(), count = r.u32();
+          if (slot < 0 || slot >= this.presets.length) return this.reply(cmd, seq, ST.ARG, null);
+          const doc = this.presets[slot].used ? (this.presets[slot].settings || "") : "";
+          if (start > doc.length) return this.reply(cmd, seq, ST.ARG, null);
+          let n = Math.min(count, PRESET_SETTINGS_MAX, doc.length - start);
+          w.u8(slot); w.u32(doc.length); w.u32(PRESET_SETTINGS_MAX); w.u32(start); w.u8(n);
+          for (let i = 0; i < n; i++) w.u8(doc.charCodeAt(start + i));
+          return this.reply(cmd, seq, ST.OK, w);
+        }
+        case CMD.SET_PRESET_SETTINGS: {
+          const slot = r.u32(), len = r.u32();
+          if (slot < 0 || slot >= this.presets.length || len > PRESET_SETTINGS_MAX ||
+              r.b.length - r.at !== len) return this.reply(cmd, seq, ST.ARG, null);
+          let text = "";
+          for (let i = 0; i < len; i++) text += String.fromCharCode(r.u8());
+          if (!presetSettingsTextValid(text)) return this.reply(cmd, seq, ST.ARG, null);
+          if (!this.presets[slot].used) return this.reply(cmd, seq, ST.FAILED, null);
+          this.presets[slot].settings = text;
           w.u8(slot);
           return this.reply(cmd, seq, ST.OK, w);
         }
@@ -1419,7 +1513,7 @@ if (typeof document !== "undefined") {
     c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const S = { client: null, transport: null, input: null, output: null, access: null, demo: false,
     chain: null, fxParams: new Map(), models: new Map(), packs: [], presets: null,
-    hello: null, connecting: false };
+    presetSettings: null, hello: null, connecting: false };
   const pendingParams = new Map();
   let draining = false;
   let pollTimer = null;
@@ -2245,6 +2339,9 @@ if (typeof document !== "undefined") {
    * Box straight away (empty slots become the active, unsaved slot). Save
    * stores the playing chain in the selected slot. */
   let presetIoVisible = false;
+  let presetSettingsAddOpen = false;
+  let presetSettingsNewKey = "FADE_SPEED";
+  let presetSettingsNewValue = "";
   function presetsHtml() {
     if (!S.presets) return "";
     const dirty = S.presets.dirty;
@@ -2497,6 +2594,9 @@ if (typeof document !== "undefined") {
           effects,
           scenes,
         };
+        if (S.presetSettings && S.presetSettings.supported && S.presetSettings.text) {
+          doc.settings = S.presetSettings.text;
+        }
         const namePart = String(presetName || "PRESET").trim()
           .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "PRESET";
         const datePart = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
@@ -2610,6 +2710,21 @@ if (typeof document !== "undefined") {
     if (doc.effects.length > 8) {
       alert("Could not import preset: the chain can hold at most 8 effects.");
       return;
+    }
+    let importedSettings = null;
+    if (doc.settings !== undefined) {
+      if (typeof doc.settings !== "string" || !presetSettingsTextValid(doc.settings)) {
+        alert("Could not import preset: the settings field is not valid Preset Settings.");
+        return;
+      }
+      for (const entry of parsePresetSettingsText(doc.settings)) {
+        const def = PRESET_SETTING_KEYS[entry.key];
+        if (def && def.validate) {
+          const err = def.validate(entry.value);
+          if (err) { alert("Could not import preset: " + err); return; }
+        }
+      }
+      importedSettings = doc.settings;
     }
     try {
       await runBleAction(async () => {
@@ -2755,6 +2870,7 @@ if (typeof document !== "undefined") {
         }
         if (holeScenes.length) await S.client.savePreset(slot, true);
         if (maxScene) await S.client.setScene(1);
+        if (importedSettings !== null) await S.client.setPresetSettings(slot, importedSettings);
         await refreshAll();
         setStatus("Preset imported and saved.");
       });
@@ -2799,6 +2915,95 @@ if (typeof document !== "undefined") {
       <label>Effect <select id="addPack">${opts}</select></label>
       <button data-act="addfx" ${S.chain.fx.length >= 9 ? "disabled" : ""}>Add effect</button></div>
       ${addErrorDetail ? `<p id="addError" class="error" role="alert">${esc(addErrorDetail)}</p>` : ""}`;
+  }
+
+  function activePresetSettingEntries() {
+    return (S.presetSettings && S.presetSettings.entries
+      ? S.presetSettings.entries.map(e => ({ key: e.key, value: e.value })) : []);
+  }
+  function presetSettingError(entries, key, value, ignoreKey) {
+    if (!/^[A-Z0-9_]{1,24}$/.test(key)) {
+      return "Key must be 1-24 characters using A-Z, 0-9 and _.";
+    }
+    if (!value || value.length > 192 || !/^[\x20-\x7e]+$/.test(value)) {
+      return "Value must be one or more printable ASCII characters.";
+    }
+    if (entries.some(e => e.key === key && e.key !== ignoreKey)) {
+      return "That key already exists on this preset.";
+    }
+    const def = PRESET_SETTING_KEYS[key];
+    if (def && def.validate) {
+      const err = def.validate(value);
+      if (err) return err;
+    }
+    const next = entries.map(e => e.key === ignoreKey ? { key, value } : { key: e.key, value: e.value });
+    if (!next.some(e => e.key === key)) next.push({ key, value });
+    const max = (S.presetSettings && S.presetSettings.max) || PRESET_SETTINGS_MAX;
+    if (serializePresetSettingsEntries(next).length > max) {
+      return `Preset settings can be at most ${max} bytes.`;
+    }
+    return null;
+  }
+  async function savePresetSettingsEntries(entries) {
+    if (!S.client || !S.chain) return;
+    const text = serializePresetSettingsEntries(entries);
+    try {
+      await runBleAction(async () => {
+        await S.client.setPresetSettings(S.chain.slot, text);
+        await refreshAll();
+      });
+      setStatus("Preset settings saved.");
+    } catch (e) {
+      toast(e.message || String(e));
+      await refreshAll().catch(() => undefined);
+    }
+  }
+  function presetSettingsHtml() {
+    if (!S.chain) return "";
+    const ps = S.presetSettings;
+    const slot = S.chain.slot;
+    const info = S.presets && S.presets.slots ? S.presets.slots[slot] : null;
+    const used = !!(info && info.used);
+    const entries = activePresetSettingEntries();
+    let body = "";
+    if (!ps || !ps.supported) {
+      body += `<p class="hint">This Box app version does not report preset settings — update the Box app to edit them here.</p>`;
+    } else {
+      if (!used) body += `<p class="hint">Save this preset before adding preset settings.</p>`;
+      if (entries.length) {
+        body += `<ul class="presetSettingsList">` + entries.map(e =>
+          `<li><code>${esc(e.key)}</code>: <span>${esc(e.value)}</span>
+            <button data-act="editps" data-key="${esc(e.key)}">Edit</button>
+            <button data-act="delps" data-key="${esc(e.key)}">Delete</button></li>`).join("") + `</ul>`;
+      } else if (used) {
+        body += `<p class="hint">No preset settings saved.</p>`;
+      }
+      const usedKeys = new Set(entries.map(e => e.key));
+      const available = Object.keys(PRESET_SETTING_KEYS).filter(k => !usedKeys.has(k));
+      if (used) {
+        body += `<div class="row"><button data-act="addps" ${available.length ? "" : "disabled"}>Add Preset Setting</button></div>`;
+        if (!available.length) {
+          body += `<p class="hint">All available keys are already set on this preset.</p>`;
+        }
+        if (presetSettingsAddOpen && available.length) {
+          const key = available.includes(presetSettingsNewKey) ? presetSettingsNewKey : available[0];
+          const def = PRESET_SETTING_KEYS[key];
+          const opts = available.map(k =>
+            `<option value="${k}" ${k === key ? "selected" : ""}>${k}</option>`).join("");
+          body += `<div id="presetSettingAddForm">
+            <div class="row"><label>Key <select id="presetSettingKey" data-act="pskey">${opts}</select></label></div>
+            <p id="presetSettingKeyInfo" class="hint">${esc(def ? def.description : "")}</p>
+            <div class="row"><label>Value <input type="text" id="presetSettingValue" data-act="psvalue"
+              value="${esc(presetSettingsNewValue)}" maxlength="192"></label></div>
+            <div class="row">
+              <button data-act="addpsconfirm">Add</button>
+              <button data-act="addpscancel">Cancel</button>
+            </div>
+          </div>`;
+        }
+      }
+    }
+    return `<h2>Preset Settings</h2>${body}`;
   }
 
   let touchCfgVisible = false;
@@ -2878,7 +3083,7 @@ if (typeof document !== "undefined") {
     if (!S.client || !S.chain) { c.innerHTML = ""; return; }
     c.innerHTML = presetsHtml() + scenesHtml()
       + `<h2>Effects Chain</h2>` + S.chain.fx.map((x, i) => fxHtml(i, x)).join("")
-      + addHtml();
+      + addHtml() + presetSettingsHtml();
     const touchHost = document.getElementById("touchCfgManager");
     if (touchHost) touchHost.innerHTML = touchCfgHtml();
     setTopSaveLabel();
@@ -2903,6 +3108,18 @@ if (typeof document !== "undefined") {
     }
     S.packs = await S.client.getPacks();
     S.presets = await S.client.getPresets();
+    if (presetLoaded) {
+      presetSettingsAddOpen = false;
+      presetSettingsNewValue = "";
+    }
+    try {
+      const ps = await S.client.getPresetSettings(S.chain.slot);
+      S.presetSettings = { supported: true, slot: ps.slot, max: ps.max,
+        text: ps.text, entries: parsePresetSettingsText(ps.text) };
+    } catch (e) {
+      S.presetSettings = { supported: false, slot: S.chain.slot, max: PRESET_SETTINGS_MAX,
+        text: "", entries: [] };
+    }
     render();
     await refreshManager();
   }
@@ -2919,6 +3136,8 @@ if (typeof document !== "undefined") {
       row.value = fromPos(row, Number(el.value));
       paintParam(fx, pidx);
       queueParam(fx, pidx);
+    } else if (act === "psvalue") {
+      presetSettingsNewValue = el.value;
     } else if (act === "touchcfg") {
       const key = el.dataset.key;
       if (key === "popColor") {
@@ -2964,6 +3183,13 @@ if (typeof document !== "undefined") {
     if (!act || !S.client) return;
     const fx = Number(el.dataset.fx), pidx = Number(el.dataset.p);
     const row = () => S.fxParams.get(fx) && S.fxParams.get(fx)[pidx];
+    if (act === "pskey") {
+      presetSettingsNewKey = el.value;
+      const info = PRESET_SETTING_KEYS[el.value];
+      const infoEl = document.getElementById("presetSettingKeyInfo");
+      if (infoEl) infoEl.textContent = info ? info.description : "";
+      return;
+    }
     if (act === "number") {
       const r = row(); if (!r) return;
       const v = parseFloat(el.value);
@@ -3010,6 +3236,8 @@ if (typeof document !== "undefined") {
       act2(() => S.client.loadPreset(slot), true);
     } else if (act === "scene") {
       act2(() => S.client.setScene(Number(el.value)));
+    } else if (act === "psvalue") {
+      presetSettingsNewValue = el.value;
     } else if (act === "touchcfg") {
       const key = el.dataset.key;
       if (key === "popColor") {
@@ -3123,6 +3351,47 @@ if (typeof document !== "undefined") {
       if (no > 1 && confirm(`Delete scene S${no}? The Box switches back to S1. Save the preset to keep the deletion.`)) {
         act2(() => S.client.deleteScene());
       }
+    } else if (act === "addps") {
+      const entries = activePresetSettingEntries();
+      const used = new Set(entries.map(e => e.key));
+      const avail = Object.keys(PRESET_SETTING_KEYS).filter(k => !used.has(k));
+      presetSettingsAddOpen = true;
+      presetSettingsNewKey = avail[0] || "";
+      presetSettingsNewValue = "";
+      render();
+    } else if (act === "addpscancel") {
+      presetSettingsAddOpen = false;
+      presetSettingsNewValue = "";
+      render();
+    } else if (act === "addpsconfirm") {
+      const entries = activePresetSettingEntries();
+      const keyEl = $("presetSettingKey");
+      const valEl = $("presetSettingValue");
+      if (!keyEl || !valEl) return;
+      const key = normalizePresetSettingKey(keyEl.value);
+      const value = valEl.value.trim();
+      const err = presetSettingError(entries, key, value);
+      if (err) { alert(err); return; }
+      entries.push({ key, value });
+      presetSettingsAddOpen = false;
+      presetSettingsNewValue = "";
+      void savePresetSettingsEntries(entries);
+    } else if (act === "editps") {
+      const key = el.dataset.key;
+      const entries = activePresetSettingEntries();
+      const entry = entries.find(e => e.key === key);
+      if (!entry) return;
+      const input = prompt(`Value for ${key}:`, entry.value);
+      if (input === null) return;
+      const value = input.trim();
+      const err = presetSettingError(entries, key, value, key);
+      if (err) { alert(err); return; }
+      entry.value = value;
+      void savePresetSettingsEntries(entries);
+    } else if (act === "delps") {
+      const key = el.dataset.key;
+      const entries = activePresetSettingEntries().filter(e => e.key !== key);
+      void savePresetSettingsEntries(entries);
     }
   });
 
@@ -3690,7 +3959,7 @@ if (typeof document !== "undefined") {
     if (S.input) S.input.onmidimessage = null;
     if (S.client) S.client.close();
     Object.assign(S, { client: null, transport: null, input: null, output: null, chain: null,
-      fxParams: new Map(), models: new Map(), packs: [], presets: null, hello: null });
+      fxParams: new Map(), models: new Map(), packs: [], presets: null, presetSettings: null, hello: null });
     cpuPollSeq++;
     pendingPresetLoadClear = false;
     pendingParams.clear();

@@ -26,6 +26,15 @@ whatever custom MIDI control is mapped to CC 127, alternating values 127 and 0 o
 trigger (starting with 127), without sending an actual MIDI message. Switching scenes discards unsaved changes (yellow dot) — press **SAVE**
 before switching to store your tweaks in the scene you're leaving; scenes are stored with
 the preset and saved with **SAVE**.
+**Preset Settings** (Web Editor → **Preset Settings**, after **Add an effect**) are optional
+key/value settings stored with the preset. The editor lists them with **Edit** and **Delete**
+buttons and an **Add Preset Setting** button; the key is chosen from a predefined dropdown
+(currently **FADE_SPEED**) and the value is entered next to it, with key-specific help and
+validation in the page. The **FADE_SPEED** key takes a whole number from 0 to 3000 (milliseconds):
+when scenes are switched on a preset that has it, the changed parameter values fade smoothly
+over that time instead of jumping; absent or 0 keeps the normal instant switch. The same key
+cannot be used twice on one preset. Settings are saved immediately on the box from the editor
+and are included in preset export/import; only the web editor edits them.
 Over MIDI (honouring the **MIDI CHANNEL** setting, 0 = OMNI): **CC20** = preset down,
 **CC21** = preset up, **CC22** = scene down, **CC23** = scene up, **CC24** with value
 0–4 selects S1–S5 directly, and **Program Change** 0–11 jumps straight to preset slots
@@ -187,6 +196,16 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 0.2.160
+
+- Preset Settings: a new **Preset Settings** section in the web editor (after **Add an effect**)
+  lists the current preset's saved settings with **Edit** / **Delete** and an **Add Preset Setting**
+  button. Keys come from a predefined list (currently **FADE_SPEED**) with web-only help and
+  validation; the same key cannot repeat on one preset. Settings are stored with the preset.
+- **FADE_SPEED** (0–3000 ms): when switching scenes on a preset with this setting, the changed
+  parameters now fade gradually over the given time; absent, zero or invalid values keep the
+  previous instant scene switching.
 
 ### 0.2.159
 
