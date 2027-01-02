@@ -237,6 +237,21 @@ plays the guitar dry around the whole chain.
 
 ## Changes
 
+### 1.0.126
+
+- Main screen: the selected **SAVE** container has a rounded top-right corner matching an
+  effect tile.
+
+### 1.0.125
+
+- Main screen: the selected **SAVE** container extends to the bottom edge and its text is
+  vertically centred.
+
+### 1.0.124
+
+- Main screen: the selected **SAVE** button is cyan with black text, inside a container the
+  width of an effect tile (72 px) flush with the left screen edge.
+
 ### 1.0.123
 
 - Main screen: reverted the inside white/3 px underline to the previous cyan line indicator

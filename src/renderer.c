@@ -740,14 +740,32 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
         char index[4];
         bool save_active = state->preset_conflict || state->preset_save_as;
         bool save_selected = state->selected_main_item == BOX_UI_MAIN_SAVE;
-        uint32_t save_color = save_active ? UI_YELLOW :
-                              (save_selected ? UI_CYAN : UI_INK);
+        uint32_t save_color = save_selected ? UI_BG :
+                              (save_active ? UI_YELLOW : UI_INK);
 
         format_preset_index(index, state->preset_index, state->preset_valid);
         if (save_selected) {
-            fill(fb, 0, 150, 58, 19, UI_CYAN_DIM);
+            /* Same width as the first tile column (72 px), flush left and
+             * touching the bottom edge; top-right corner rounded like a tile. */
+            const int r = 6;
+            int row;
+
+            for (row = 0; row < r; ++row) {
+                int dy2 = 2 * (r - row - 1);
+                int inset;
+
+                for (inset = 0; inset < r; ++inset) {
+                    int dx2 = 2 * (r - inset - 1);
+
+                    if (dx2 * dx2 + dy2 * dy2 <= 4 * r * r) {
+                        break;
+                    }
+                }
+                fill(fb, 0, 150 + row, 72 - inset, 1, UI_CYAN);
+            }
+            fill(fb, 0, 150 + r, 72, 22 - r, UI_CYAN);
         }
-        text_center(fb, 29, 153,
+        text_center(fb, 36, 154,
                     state->preset_save_as ? index :
                     (state->preset_conflict ? "SAVE?" : "SAVE"),
                     save_color, 2, 1);
