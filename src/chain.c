@@ -55,6 +55,7 @@
 #define TIMER_STEP 3U  /* coalesced rapid preset steps (knob-rest load) */
 #define TIMER_MODEL 4U /* coalesced model/variant scroll (knob-rest recreate) */
 #define TIMER_CPU 5U   /* one-shot CPU recording 1s after an add/remove */
+#define TIMER_MAIN_CPU 6U /* main-screen CPU readout, polled every 3 s */
 #define STEP_DEBOUNCE_MS 350U
 #define MODEL_DEBOUNCE_MS 350U
 #define PACK_MAX 37U /* catalog entries: 5 factory engines + up to 32 installed packs */
@@ -501,6 +502,31 @@ static uint8_t main_tile_count(void)
 static bool effect_slot_selected(void)
 {
     return g_selected_main_item == MAIN_EFFECT0 + g_fx_count;
+}
+
+/* Main-page cursor order: preset, S, volume, settings, then the tile grid
+ * (effects and ADD), then SAVE last (bottom left). */
+static uint8_t main_nav_pos(uint8_t item)
+{
+    if (item <= MAIN_GLOBAL) {
+        return item;
+    }
+    if (item == MAIN_SAVE) {
+        return (uint8_t)(4U + main_tile_count());
+    }
+    return (uint8_t)(4U + (item - MAIN_EFFECT0));
+}
+
+static uint8_t main_nav_item(uint8_t pos)
+{
+    if (pos < 4U) {
+        return pos;
+    }
+    pos = (uint8_t)(pos - 4U);
+    if (pos < main_tile_count()) {
+        return (uint8_t)(MAIN_EFFECT0 + pos);
+    }
+    return MAIN_SAVE;
 }
 
 /* ---- sync ---------------------------------------------------------------------- */
@@ -965,6 +991,33 @@ static void capture_resources_snapshot(void)
             g_mem_pct = pct;
             g_mem_pct_valid = true;
         }
+    }
+}
+
+/* Main-screen CPU readout: polled every 3 s (TIMER_MAIN_CPU). Uses the same
+ * rolling DSP mean / budget ratio as the Settings CPU row. */
+static uint32_t g_main_cpu_pct;
+static bool g_main_cpu_valid;
+
+static void poll_main_cpu(void)
+{
+    resona_program_resources r;
+    uint32_t ticks;
+    uint32_t total;
+    uint32_t pct = 0U;
+    bool valid = false;
+
+    if (P && P->program_resources) {
+        memset(&r, 0, sizeof(r));
+        P->program_resources(&r);
+        ticks = r.reserved_ticks ? r.reserved_ticks : r.audio_last_ticks;
+        total = r.budget_ticks ? r.budget_ticks : r.period_ticks;
+        valid = resource_percent(ticks, total, &pct);
+    }
+    if (valid != g_main_cpu_valid || (valid && pct != g_main_cpu_pct)) {
+        g_main_cpu_valid = valid;
+        g_main_cpu_pct = valid ? pct : 0U;
+        g_dirty = true;
     }
 }
 
@@ -4183,7 +4236,13 @@ static void move_main(int delta)
         adjust_master_volume(delta);
         return;
     }
-    g_selected_main_item = step_index_clamped(g_selected_main_item, delta, main_tile_count() + MAIN_EFFECT0);
+    {
+        uint8_t total = (uint8_t)(4U + main_tile_count() + 1U);
+        uint8_t pos = step_index_clamped(main_nav_pos(g_selected_main_item),
+                                         delta, total);
+
+        g_selected_main_item = main_nav_item(pos);
+    }
     g_editing = false;
     g_preset_conflict = false;
     if (g_selected_main_item >= MAIN_EFFECT0 && g_selected_main_item < MAIN_EFFECT0 + g_fx_count) {
@@ -5200,6 +5259,8 @@ static void render_ui(void)
     state.selected_effect = g_selected_effect;
     state.effect_count = count;
     state.effect_slot = g_view == BOX_VIEW_MAIN && g_scene_index == 1U && g_fx_count < CG_MAX_FX;
+    state.cpu_percent = g_main_cpu_pct;
+    state.cpu_valid = g_main_cpu_valid;
     state.reorder_mode = g_reorder_mode;
     state.preset_browse = g_preset_browse;
     state.preset_save = g_preset_browse || g_preset_conflict || g_preset_save_as;
@@ -5670,6 +5731,8 @@ static int app_init(void *state, const resona_platform *platform)
     sync_platform();
     sync_input_policy();
     midi_channel_refresh();
+    poll_main_cpu();
+    (void)P->timer_start(TIMER_MAIN_CPU, 3000U, 0U);
     (void)P->timer_start(TIMER_POLL, 500U, 0U);
     boot_led_blink_start();
     snprintf(line, sizeof(line), "rbox95: init %lums slot=%d",
@@ -6369,14 +6432,14 @@ static void wx_handle(const resona_app_event *ev)
         break;
     }
     case WX_CMD_RENAME_PRESET: {
-        /* Args: slot i32, name string (1-5 printable ASCII — the rename
+        /* Args: slot i32, name string (1-8 printable ASCII — the rename
          * input cap; the slot record itself still stores names up to 15
          * chars, so older longer names load as before). Renames the
          * stored record only: the live chain and its dirty state are
          * untouched, so unsaved tweaks stay unsaved. Empty slots have
          * no record to rename. */
         int32_t slot = wx_get_i32(&r);
-        char name[6]; /* rename input cap: 5 chars + NUL */
+        char name[9]; /* rename input cap: 8 chars + NUL */
         bool name_ok = wx_get_str(&r, name, sizeof(name));
         bool valid = r.ok && name_ok && slot >= 0 && slot < cs_slot_count() &&
                      g_slot_used[slot] && name[0] != '\0';
@@ -7235,6 +7298,8 @@ static void app_event(void *state, const resona_app_event *ev)
             model_pending_flush();
         } else if (ev->u.timer.id == TIMER_CPU) {
             cpu_check_after_op();
+        } else if (ev->u.timer.id == TIMER_MAIN_CPU) {
+            poll_main_cpu();
         } else if (ev->u.timer.id == TIMER_POLL) {
             refresh_chain();
         }

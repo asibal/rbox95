@@ -169,23 +169,32 @@ static uint32_t pack_tile_color(const char *name)
 
 static const char *tile_display_name(const char *name)
 {
+    static const struct {
+        const char *name;
+        const char *shown;
+    } map[] = {
+        { "gate", "gate" },
+        { "comp", "comp" },
+        { "resona", "rsn" },
+        { "nam", "nam" },
+        { "cab", "cab" },
+        { "micro chorus", "cho" },
+        { "micro delay", "dly" },
+        { "micro reverb", "rvb" },
+        { "micro room", "room" },
+        { "micro eq", "eq" },
+        { "micro gain", "gain" },
+        { "micro flanger", "flng" },
+        { "micro tremolo", "trem" },
+    };
+    size_t i;
+
     if (!name) {
         return "RPK";
     }
-    if (name[0] == 'M' || name[0] == 'm') {
-        static const char micro[] = "micro";
-        const char *p = name;
-        size_t i;
-
-        for (i = 0U; i < 5U; ++i) {
-            char c = p[i];
-
-            if (c >= 'A' && c <= 'Z') c = (char)(c - ('A' - 'a'));
-            if (c != micro[i]) break;
-        }
-        if (i == 5U) {
-            while (p[5] == ' ') ++p;
-            if (p[5] != '\0') return p + 5;
+    for (i = 0U; i < sizeof(map) / sizeof(map[0]); ++i) {
+        if (name_equals(name, map[i].name)) {
+            return map[i].shown;
         }
     }
     return name;
@@ -200,57 +209,49 @@ static uint32_t dim_rgb24(uint32_t rgb)
            (uint32_t)((d & 0x1FU) << 3);
 }
 
-static void draw_effect_tile(uint16_t *fb, int x, int y, const char *name,
-                             uint32_t color, bool enabled, bool parallel)
+static void draw_effect_tile(uint16_t *fb, int x, int y, int w,
+                             const char *name, uint32_t color,
+                             bool enabled, bool parallel)
 {
     const char *next = tile_display_name(name);
     uint16_t pixel = rgb565(color);
     uint32_t text_rgb = enabled ? 0xFFFFFFU : dim_rgb24(0xFFFFFFU);
+    const int scale = 3;
+    const int spacing = 1;
+    const int avail_w = w - 5; /* 3 px left and 2 px right inset */
+    size_t max_chars = (size_t)((avail_w + 1) / (5 * scale + spacing));
     char shown[9];
-    char line[2][5];
     size_t n = 0U;
 
-    fill_rounded_rect(fb, x + 2, y + 1, 68, 37, 6,
+    fill_rounded_rect(fb, x, y + 1, w, 37, 6,
                       enabled ? pixel : dim_rgb565(pixel));
     if (parallel) {
         /* White markers above and below the name, symmetric in the tile. */
-        fill(fb, x + 10, y + 3, 52, 2, text_rgb);
-        fill(fb, x + 10, y + 34, 52, 2, text_rgb);
+        fill(fb, x + 8, y + 3, w - 16, 2, text_rgb);
+        fill(fb, x + 8, y + 34, w - 16, 2, text_rgb);
     }
-    /* NAM-size text (scale 2, spacing 1): at most 4 characters per line,
-     * two lines, everything beyond the first 8 characters is truncated. */
-    while (next[n] && n < 8U) {
+    /* Single vertically centred line at scale 3; whatever fits the tile is
+     * shown, the rest is truncated. */
+    while (next[n] && n < max_chars && n < sizeof(shown) - 1U) {
         shown[n] = next[n];
         ++n;
     }
     shown[n] = '\0';
-    if (n <= 4U) {
-        text(fb, x + 8, y + 5, shown, text_rgb, 2, 1);
-    } else {
-        size_t first = (n + 1U) / 2U;
-        size_t i;
-
-        for (i = 0U; i < first; ++i) line[0][i] = shown[i];
-        line[0][first] = '\0';
-        for (i = first; i < n; ++i) line[1][i - first] = shown[i];
-        line[1][n - first] = '\0';
-        text(fb, x + 8, y + 5, line[0], text_rgb, 2, 1);
-        text(fb, x + 8, y + 20, line[1], text_rgb, 2, 1);
-    }
+    text(fb, x + 3, y + 9, shown, text_rgb, scale, spacing);
 }
 
-static void draw_effect_art(uint16_t *fb, uint8_t role, int x, int y,
+static void draw_effect_art(uint16_t *fb, uint8_t role, int x, int y, int w,
                             bool selected, bool enabled, const char *pack,
                             bool parallel)
 {
     if (pack) {
-        draw_effect_tile(fb, x + 1, y, pack, pack_tile_color(pack), enabled, parallel);
+        draw_effect_tile(fb, x, y, w, pack, pack_tile_color(pack), enabled, parallel);
     } else {
-        draw_effect_tile(fb, x + 1, y, factory_tile_name(role),
+        draw_effect_tile(fb, x, y, w, factory_tile_name(role),
                          factory_tile_color(role), enabled, parallel);
     }
     if (selected) {
-        fill(fb, x + 16, y + 43, 42, 2, UI_CYAN);
+        fill(fb, x + (w - 42) / 2, y + 43, 42, 2, UI_CYAN);
     }
 }
 
@@ -494,14 +495,12 @@ static void draw_param_overlay(uint16_t *fb, const char *title,
  * selectable item and follows the preset box's highlight/browsing colours. */
 #define HEADER_Y          18
 #define HEADER_H          27
-#define HEADER_PRESET_X   8
-#define HEADER_PRESET_W   110
-#define HEADER_VOLUME_X   174
+#define HEADER_PRESET_X   0
+#define HEADER_PRESET_W   183
+#define HEADER_VOLUME_X   239
 #define HEADER_VOLUME_W   40
-#define HEADER_SETTINGS_X 217
+#define HEADER_SETTINGS_X 282
 #define HEADER_SETTINGS_W 30
-#define HEADER_SAVE_X     250
-#define HEADER_SAVE_W     62
 
 static void draw_scene_box(uint16_t *fb, uint8_t scene_index,
                            bool selected, bool browse, uint8_t present_mask)
@@ -551,10 +550,8 @@ static void render_main_controls(uint16_t *fb,
     char preset_name[17];
     bool preset_active = state->preset_browse || state->preset_save;
     bool volume_active = state->selected_main_item == BOX_UI_MAIN_VOLUME && state->editing;
-    bool save_active = state->preset_conflict || state->preset_save_as;
     uint32_t preset_color;
     uint32_t volume_color;
-    uint32_t save_color;
 
     format_preset_index(index, state->preset_index, state->preset_valid);
     format_volume(volume, state->master_volume);
@@ -566,8 +563,6 @@ static void render_main_controls(uint16_t *fb,
                    (state->selected_main_item == BOX_UI_MAIN_PRESET ? UI_CYAN : UI_INK);
     volume_color = volume_active ? UI_YELLOW :
                    (state->selected_main_item == BOX_UI_MAIN_VOLUME ? UI_CYAN : UI_INK);
-    save_color = save_active ? UI_YELLOW :
-                 (state->selected_main_item == BOX_UI_MAIN_SAVE ? UI_CYAN : UI_INK);
     if (state->selected_main_item == BOX_UI_MAIN_PRESET) {
         fill(fb, HEADER_PRESET_X, HEADER_Y, HEADER_PRESET_W, HEADER_H, UI_CYAN_DIM);
         fill(fb, HEADER_PRESET_X, HEADER_Y, 3, HEADER_H,
@@ -579,9 +574,6 @@ static void render_main_controls(uint16_t *fb,
     } else if (state->selected_main_item == BOX_UI_MAIN_GLOBAL) {
         fill(fb, HEADER_SETTINGS_X, HEADER_Y, HEADER_SETTINGS_W, HEADER_H, UI_CYAN_DIM);
         fill(fb, HEADER_SETTINGS_X, HEADER_Y, 3, HEADER_H, UI_CYAN);
-    } else if (state->selected_main_item == BOX_UI_MAIN_SAVE) {
-        fill(fb, HEADER_SAVE_X, HEADER_Y, HEADER_SAVE_W, HEADER_H, UI_CYAN_DIM);
-        fill(fb, HEADER_SAVE_X, HEADER_Y, 3, HEADER_H, save_active ? UI_YELLOW : UI_CYAN);
     }
     if (!state->preset_save || state->preset_text_visible) {
         /* One line "<number> <name>" at maximum size for the preset box
@@ -590,7 +582,8 @@ static void render_main_controls(uint16_t *fb,
         char line[24];
         const char *name = preset_name; /* may be blank: shown as-is */
         const int scale = 3;
-        const int max_w = (int)HEADER_PRESET_X + (int)HEADER_PRESET_W - 18 - 4;
+        const int text_x = (int)HEADER_PRESET_X + 10;
+        const int max_w = (int)HEADER_PRESET_X + (int)HEADER_PRESET_W - text_x - 4;
         int max_chars = (max_w + 1) / (5 * scale + 1);
         int text_y;
 
@@ -603,9 +596,9 @@ static void render_main_controls(uint16_t *fb,
             line[max_chars] = '\0';
         }
         text_y = (int)HEADER_Y + ((int)HEADER_H - 7 * scale) / 2;
-        text(fb, 18, text_y, line, preset_color, scale, 1);
+        text(fb, text_x, text_y, line, preset_color, scale, 1);
         if (state->preset_dirty && !state->preset_conflict) {
-            int dot_x = 18 + text_width(index[0] ? index : line, scale, 1) + 3;
+            int dot_x = text_x + text_width(index[0] ? index : line, scale, 1) + 3;
             int dot_y = text_y + (7 * scale - 5) / 2;
 
             if (dot_x + 5 <= (int)HEADER_PRESET_X + (int)HEADER_PRESET_W - 4) {
@@ -622,10 +615,6 @@ static void render_main_controls(uint16_t *fb,
                 (int)HEADER_Y + ((int)HEADER_H - 7 * 3) / 2, volume,
                 volume_color, 3, 1);
     draw_settings_icon(fb, HEADER_SETTINGS_X + (HEADER_SETTINGS_W - 18) / 2, 22);
-    text_center(fb, 281, 25,
-                state->preset_save_as ? index :
-                (state->preset_conflict ? "SAVE?" : "SAVE"),
-                save_color, 2, 1);
     dotted_rule_color(fb, 46,
                       state->global_eq_enabled ? UI_CYAN : UI_GRID);
 }
@@ -665,24 +654,49 @@ static void draw_plus_glyph(uint16_t *fb, int cx, int cy, int arm, uint32_t colo
     fill(fb, cx - 2, cy - arm, 5, arm * 2 + 1, color);
 }
 
-static void draw_effect_slot(uint16_t *fb, int x, int y, bool selected)
+static void draw_effect_slot(uint16_t *fb, int x, int y, int w, bool selected)
 {
     uint32_t edge = selected ? UI_CYAN : UI_GRID;
     uint32_t glyph = selected ? UI_CYAN : UI_LABEL;
     int i;
 
-    for (i = 0; i < 68; i += 4) {
-        fill(fb, x + 3 + i, y + 2, 2, 1, edge);
-        fill(fb, x + 3 + i, y + 36, 2, 1, edge);
+    for (i = 0; i < w - 2; i += 4) {
+        int seg = (w - 2 - i < 2) ? (w - 2 - i) : 2;
+
+        fill(fb, x + 1 + i, y + 2, seg, 1, edge);
+        fill(fb, x + 1 + i, y + 36, seg, 1, edge);
     }
-    for (i = 0; i < 35; i += 4) {
-        fill(fb, x + 3, y + 2 + i, 1, 2, edge);
-        fill(fb, x + 70, y + 2 + i, 1, 2, edge);
+    for (i = 0; i < 34; i += 4) {
+        int seg = (34 - i < 2) ? (34 - i) : 2;
+
+        fill(fb, x + 1, y + 2 + i, 1, seg, edge);
+        fill(fb, x + w - 2, y + 2 + i, 1, seg, edge);
     }
-    draw_plus_glyph(fb, x + 36, y + 13, 7, glyph);
-    text_center(fb, x + 36, y + 25, "ADD", selected ? UI_CYAN : UI_MUTED, 1, 1);
+    draw_plus_glyph(fb, x + w / 2, y + 19, 7, glyph);
     if (selected) {
-        fill(fb, x + 15, y + 43, 42, 2, UI_CYAN);
+        fill(fb, x + (w - 42) / 2, y + 43, 42, 2, UI_CYAN);
+    }
+}
+
+/* Horizontal tile layout: four tiles fill the full screen width with the
+ * same 10 px gap between them (widths 72/73/73/72); fewer are centred. */
+static int main_tile_layout(uint8_t row_tiles, uint8_t col, int *width)
+{
+    const int gap = 10;
+
+    if (row_tiles >= 4U) {
+        static const int ws[4] = { 72, 73, 73, 72 };
+        static const int xs[4] = { 0, 82, 165, 248 };
+
+        *width = ws[col & 3U];
+        return xs[col & 3U];
+    } else {
+        int w = 73;
+        int total = (int)row_tiles * w + ((int)row_tiles - 1) * gap;
+        int start = ((int)BOX_UI_WIDTH - total) / 2;
+
+        *width = w;
+        return start + (int)col * (w + gap);
     }
 }
 
@@ -701,13 +715,13 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
     if (count == 0U) {
         text_center(fb, 160, 47, "EMPTY CHAIN", UI_MUTED, 1, 1);
     }
-    /* Two rows of up to four tiles, row-major, each row centred. */
+    /* Two rows of up to four tiles, row-major; a full row spans the screen. */
     for (i = 0U; i < tiles; ++i) {
         uint8_t row = (uint8_t)(i / 4U);
         uint8_t col = (uint8_t)(i % 4U);
         uint8_t row_first = (uint8_t)(row * 4U);
         uint8_t row_tiles = (uint8_t)(tiles - row_first);
-        int row_x;
+        int w;
         int x;
         int y = 55 + (int)row * 50;
         bool selected = state->selected_main_item == (uint8_t)(BOX_UI_MAIN_EFFECT0 + i);
@@ -718,10 +732,9 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
         if (row_tiles > 4U) {
             row_tiles = 4U;
         }
-        row_x = ((int)BOX_UI_WIDTH - ((int)(row_tiles - 1U) * 78 + 72)) / 2 - 1;
-        x = row_x + (int)col * 78;
+        x = main_tile_layout(row_tiles, col, &w);
         if (i >= count) {
-            draw_effect_slot(fb, x + 1, y, selected);
+            draw_effect_slot(fb, x, y, w, selected);
             continue;
         }
         enabled = state->effect_enabled[i] && !state->effects_bypass;
@@ -731,21 +744,50 @@ static void render_main(uint16_t *fb, const box_ui_render_state_t *state)
                    state->effect_pack_name[i] : "RPK";
             art = 0U;
         }
-        draw_effect_art(fb, art, x, y, selected, enabled, pack,
+        draw_effect_art(fb, art, x, y, w, selected, enabled, pack,
                         state->effect_parallel[i]);
         if (state->effect_tripped[i]) {
             /* Bypassed by its time guard: a red mark in the corner. */
-            fill(fb, x + 63, y + 1, 6, 6, UI_RED);
+            fill(fb, x + w - 8, y + 1, 6, 6, UI_RED);
         }
         if (selected && state->reorder_mode) {
-            fill(fb, x + 16, y + 43, 42, 2, UI_YELLOW);
+            fill(fb, x + (w - 42) / 2, y + 43, 42, 2, UI_YELLOW);
         }
+    }
+    if (!state->reorder_mode) {
+        /* SAVE sits at the bottom left and is the last item in the cursor
+         * order (after the tile grid). Hidden while reordering. */
+        char index[4];
+        bool save_active = state->preset_conflict || state->preset_save_as;
+        bool save_selected = state->selected_main_item == BOX_UI_MAIN_SAVE;
+        uint32_t save_color = save_active ? UI_YELLOW :
+                              (save_selected ? UI_CYAN : UI_INK);
+
+        format_preset_index(index, state->preset_index, state->preset_valid);
+        if (save_selected) {
+            fill(fb, 4, 151, 50, 18, UI_CYAN_DIM);
+            fill(fb, 4, 151, 3, 18, save_active ? UI_YELLOW : UI_CYAN);
+        }
+        text_center(fb, 29, 153,
+                    state->preset_save_as ? index :
+                    (state->preset_conflict ? "SAVE?" : "SAVE"),
+                    save_color, 2, 1);
     }
     if (state->reorder_mode) {
         text_center(fb, 160, 156, "TURN MOVE  PUSH DONE  HOLD REMOVE", UI_YELLOW, 1, 1);
+    } else if (state->cpu_valid) {
+        /* Actual CPU percentage, right-aligned 10 px from the right edge and
+         * 5 px from the bottom; only the numeric value is white. */
+        char num[4];
+        uint32_t shown = state->cpu_percent > 99U ? 99U : state->cpu_percent;
+        int x = (int)BOX_UI_WIDTH - 10 - 78; /* "CPU:00%" + 2 px before % */
+
+        snprintf(num, sizeof(num), "%02u", (unsigned)shown);
+        text(fb, x, 153, "CPU:", UI_MUTED, 2, 1);
+        text(fb, x + 44, 153, num, 0xFFFFFFU, 2, 1);
+        text(fb, x + 68, 153, "%", UI_MUTED, 2, 1);
     } else {
-        /* Scale 2 (14 px), 10 px from the right and 5 px from the bottom. */
-        text(fb, 234, 153, "CPU:99%", 0xFFFFFFU, 2, 1);
+        text(fb, (int)BOX_UI_WIDTH - 10 - 78, 153, "CPU:--%", UI_MUTED, 2, 1);
     }
     box_ui_render_main_overlay(fb,state);
 }

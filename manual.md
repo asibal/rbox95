@@ -5,8 +5,9 @@ the five factory engines (**Gate, Comp, Resona, NAM, Cab** — each at most once
 RPK effects, up to eight effects in total, turn individual effects off, rearrange the order,
 and save the result to one of twelve preset slots.
 
-The main page shows your chain as pedals, plus the header row: preset, volume, settings and
-**SAVE**. Next to the preset number is a small **S** box that selects a **scene**, handled like
+The main page shows your chain as pedals, plus the header row: preset, scene, volume and
+settings; **SAVE** sits at the bottom left as the last item in the cursor order, and the CPU
+percentage is shown at the bottom right. Next to the preset number is a small **S** box that selects a **scene**, handled like
 the preset header: focus it, click it, turn Encoder 1 to choose a scene, click again to apply
 it. It reads just **S** while the preset has no S2–S5 scenes, and shows the scene number
 once they exist. Each preset has up to five scenes (**S1**–**S5**): S1 is the preset as saved, and S2–S5 are
@@ -90,7 +91,7 @@ backup/restore.
     resolve the newest copy);
   - **ADD EFFECT** — append the effect at the end of the chain (move it afterwards with the
     long-press gesture if you want it elsewhere).
-- **Save**: click **SAVE** in the header or double-click the left encoder. A small yellow dot next to the preset number means the chain
+- **Save**: click **SAVE** at the bottom left or double-click the left encoder. A small yellow dot next to the preset number means the chain
   has unsaved changes. Saving over a slot that already holds a preset asks you to confirm: the
   tile then reads **SAVE?**; click again to overwrite.
 - **Save As**: long-press **SAVE** — the tile then shows the current preset number instead of
@@ -117,7 +118,7 @@ backup/restore.
   Bluetooth is enabled on the Box in Settings and pick its MIDI device, not its Audio device; on
   a phone use Chrome on Android over HTTPS). Changes are
   live as you move them; use a slot's **Save** to store them. The **Rename** button next to the
-  preset dropdown renames the selected preset on the Box (web only, up to 5 characters; invalid
+  preset dropdown renames the selected preset on the Box (web only, up to 8 characters; invalid
   characters are removed and longer text is truncated before saving), and
   **Save As** asks for a preset number and stores the playing chain in that slot. The **More..**
   button after **Save As** reveals **Export Preset**, **Import Preset** and **Export All Presets
@@ -235,6 +236,82 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.107
+
+- Main screen: the **SAVE** button is hidden while reordering effect tiles.
+
+### 1.0.106
+
+- Main screen: the preset name item starts at the left edge of the screen.
+
+### 1.0.105
+
+- Main screen: the preset header box is wider, fitting one more character (10 characters of
+  "<number> <name>" at scale 3; the scene/volume/settings boxes stay right-aligned).
+
+### 1.0.104
+
+- Preset name limit raised from 5 to 8 characters (Box rename handler, Web Editor 1.0.41
+  rename input and demo fake).
+
+### 1.0.103
+
+- Main screen: the CPU percentage (with **CPU:** label) moved back to the bottom right; the
+  preset header box is wider (fits 5–6 character names), with the scene, volume and settings
+  boxes moved right.
+
+### 1.0.102
+
+- Main screen: **SAVE** moved to the bottom left and is now the last item in the cursor
+  order; the old SAVE header slot shows the CPU percentage (e.g. **99%**).
+
+### 1.0.101
+
+- Main screen: the **+** (ADD) tile shows only the centred **+** symbol, without the ADD
+  label.
+
+### 1.0.100
+
+- Main screen: the Resona effect tile short name is **Rsn**.
+
+### 1.0.99
+
+- Main screen: factory and bundled effect tiles use fixed short names (Gate, Comp, Rsna,
+  Nam, Cab, Cho, Dly, Rvb, Room, Eq, Gain, Flng, Trem); the old automatic **micro** prefix
+  removal is gone.
+
+### 1.0.98
+
+- Main screen: added 2 px spacing between the CPU digits and the **%** sign.
+
+### 1.0.97
+
+- Main screen: the CPU readout zero-pads single digits (e.g. **CPU:05%**) and shows only
+  the numeric value in white; **CPU:** and **%** are grey.
+
+### 1.0.96
+
+- Main screen: the **CPU:** readout caps at **99%** when the actual CPU is 100% or more.
+
+### 1.0.95
+
+- Main screen: the **CPU:%** readout now shows the actual CPU percentage, polled every
+  3 seconds.
+
+### 1.0.94
+
+- Main screen: a full row of four effect tiles spans the full screen width, touching the
+  left and right edges, keeping the 10 px gap between tiles.
+
+### 1.0.93
+
+- Main screen: effect tile names are vertically centred in the tile.
+
+### 1.0.92
+
+- Main screen: effect tile names are now a single top-aligned line at scale 3, truncated
+  to whatever fits the tile width.
 
 ### 1.0.91
 

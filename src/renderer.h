@@ -25,7 +25,7 @@
  * header (focus, click, turn to scroll the target, click to apply).
  * See SCENES-SPEC.md. */
 #define BOX_UI_SCENE_COUNT 5U
-#define BOX_UI_SCENE_BOX_X 121U
+#define BOX_UI_SCENE_BOX_X 186U
 #define BOX_UI_SCENE_BOX_Y 18U
 #define BOX_UI_SCENE_BOX_W 50U
 #define BOX_UI_SCENE_BOX_H 27U
@@ -80,6 +80,8 @@ typedef struct {
     uint8_t master_volume;
     uint8_t input_level;
     uint8_t output_level;
+    uint32_t cpu_percent;
+    bool cpu_valid;
 
     uint8_t preset_index;
     bool preset_valid;
