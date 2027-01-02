@@ -74,7 +74,7 @@ enum {
     SETTING_USB_VOLUME,
     SETTING_INPUT_GAIN, SETTING_MIDI_CHANNEL, SETTING_ENC2_PRESS, SETTING_ENC2_LONG,
     SETTING_USB_OUT, SETTING_MUTE_WET, SETTING_SOLO, SETTING_FIRMWARE,
-    SETTING_BOX_VERSION, SETTING_CPU_MEM,
+    SETTING_BOX_VERSION, SETTING_FS_PS_RAM,
     SETTING_BLE_MIDI, SETTING_RELOAD, SETTING_RESTART,
     SETTING_COUNT
 };
@@ -92,7 +92,7 @@ static const uint8_t g_engine_rows[ENGINES] = {2U, 6U, 7U, 4U, 3U};
 static const char *const g_setting_names[SETTING_COUNT] = {
     "GLOBAL EQ", "LOOPBACK", "BT", "BT VOLUME", "USB VOLUME",
     "INPUT GAIN", "MIDI CHANNEL", "ENC2 PRESS", "ENC2 LONG", "USB OUT", "MUTE MODE",
-    "SOLO EFFECT", "FIRMWARE", "BOX VERSION", "CPU/MEM",
+    "SOLO EFFECT", "FIRMWARE", "BOX VERSION", "FS/PS RAM",
     "BLE MIDI", "RELOAD EFFECTS", "RESTART DEVICE",
 };
 static const char *const g_action_names[ACTION_COUNT] = {
@@ -918,23 +918,26 @@ static uint8_t build_editor_rows(uint8_t e, box_ui_row_t rows[BOX_UI_MAX_ROWS],
     }
 }
 
-/* Settings CPU/MEM snapshot (one row, "99% 99%"). Captured once,
- * when the Settings screen is opened (see primary_action), and reused for
- * every redraw while it stays open: never polled from frame() or a timer. The
- * capture is a single read-only program_resources() call that copies live
- * platform counters — no allocation and no waiting — so its cost is one
- * bounded native call per Settings visit. CPU is the rolling DSP mean
- * (reserved_ticks, falling back to the last block) against the DSP budget
- * (budget_ticks, falling back to the block period): 100% is the budget limit,
- * as in Creator Lab's chain status. The memory percentage is the fullest of the fast-RAM,
- * PSRAM and instruction-memory heaps, the one that limits adding effects. A
- * value the platform does not report (the desktop preview reports neither)
- * shows as "--". Only the two percentages and their valid flags are cached;
+/* Resource snapshot: the Settings FS/PS RAM row (one row, "99% 99%",
+ * FastRAM then PSRAM) and the CPU percentage used by the on-device CPU-max
+ * check. The Settings values are captured once, when the Settings screen is
+ * opened (see primary_action), and reused for every redraw while it stays
+ * open: never polled from frame() or a timer. The capture is a single
+ * read-only program_resources() call that copies live platform counters — no
+ * allocation and no waiting — so its cost is one bounded native call per
+ * Settings visit. CPU is the rolling DSP mean (reserved_ticks, falling back
+ * to the last block) against the DSP budget (budget_ticks, falling back to
+ * the block period): 100% is the budget limit, as in Creator Lab's chain
+ * status. The FS/PS RAM percentages are each heap's used share. A value the
+ * platform does not report (the desktop preview reports neither) shows as
+ * "--". Only the percentages and their valid flags are cached;
  * format_setting_values() renders them without any platform call. */
 static uint32_t g_cpu_pct;
-static uint32_t g_mem_pct;
+static uint32_t g_fast_pct;
+static uint32_t g_psram_pct;
 static bool g_cpu_pct_valid;
-static bool g_mem_pct_valid;
+static bool g_fast_pct_valid;
+static bool g_psram_pct_valid;
 
 static bool resource_percent(uint32_t used, uint32_t total, uint32_t *out)
 {
@@ -960,15 +963,14 @@ static void format_snapshot_percent(char out[16], bool valid, uint32_t pct)
 static void capture_resources_snapshot(void)
 {
     resona_program_resources r;
-    uint32_t totals[3];
-    uint32_t frees[3];
     uint32_t cpu_ticks;
     uint32_t cpu_total;
-    uint32_t pct;
-    uint8_t i;
+    uint32_t fast_free;
+    uint32_t psram_free;
 
     g_cpu_pct_valid = false;
-    g_mem_pct_valid = false;
+    g_fast_pct_valid = false;
+    g_psram_pct_valid = false;
     if (!P || !P->program_resources) {
         return;
     }
@@ -977,21 +979,12 @@ static void capture_resources_snapshot(void)
     cpu_ticks = r.reserved_ticks ? r.reserved_ticks : r.audio_last_ticks;
     cpu_total = r.budget_ticks ? r.budget_ticks : r.period_ticks;
     g_cpu_pct_valid = resource_percent(cpu_ticks, cpu_total, &g_cpu_pct);
-    totals[0] = r.fast_total;
-    totals[1] = r.psram_total;
-    totals[2] = r.code_total;
-    frees[0] = r.fast_free;
-    frees[1] = r.psram_free;
-    frees[2] = r.code_used <= r.code_total ? r.code_total - r.code_used : 0U;
-    for (i = 0U; i < 3U; ++i) {
-        uint32_t free_bytes = frees[i] <= totals[i] ? frees[i] : totals[i];
-
-        if (resource_percent(totals[i] - free_bytes, totals[i], &pct) &&
-            (!g_mem_pct_valid || pct > g_mem_pct)) {
-            g_mem_pct = pct;
-            g_mem_pct_valid = true;
-        }
-    }
+    fast_free = r.fast_free <= r.fast_total ? r.fast_free : r.fast_total;
+    psram_free = r.psram_free <= r.psram_total ? r.psram_free : r.psram_total;
+    g_fast_pct_valid = resource_percent(r.fast_total - fast_free,
+                                        r.fast_total, &g_fast_pct);
+    g_psram_pct_valid = resource_percent(r.psram_total - psram_free,
+                                         r.psram_total, &g_psram_pct);
 }
 
 /* Main-screen CPU readout: polled every 3 s (TIMER_MAIN_CPU). Uses the same
@@ -1077,8 +1070,8 @@ static void cpu_check_after_op(void)
 static void format_setting_values(char values[BOX_UI_MAX_ROWS][BOX_UI_VALUE_MAX])
 {
     int32_t v = 0;
-    char cpu_text[16];
-    char mem_text[16];
+    char fast_text[16];
+    char psram_text[16];
 
     P->setting_get(RESONA_SETTING_LOOPBACK, &v);
     snprintf(values[SETTING_LOOPBACK], 16, "%s", v ? "ON" : "OFF");
@@ -1113,9 +1106,9 @@ static void format_setting_values(char values[BOX_UI_MAX_ROWS][BOX_UI_VALUE_MAX]
     snprintf(values[SETTING_RESTART], 16, "%s", g_restart_confirm ? "RESTART?" : "RESTART");
     snprintf(values[SETTING_FIRMWARE], 16, "%s", g_dev.platform_version);
     snprintf(values[SETTING_BOX_VERSION], 16, "%s", RESONA_APP_VERSION);
-    format_snapshot_percent(cpu_text, g_cpu_pct_valid, g_cpu_pct);
-    format_snapshot_percent(mem_text, g_mem_pct_valid, g_mem_pct);
-    snprintf(values[SETTING_CPU_MEM], 16, "%s %s", cpu_text, mem_text);
+    format_snapshot_percent(fast_text, g_fast_pct_valid, g_fast_pct);
+    format_snapshot_percent(psram_text, g_psram_pct_valid, g_psram_pct);
+    snprintf(values[SETTING_FS_PS_RAM], 16, "%s %s", fast_text, psram_text);
 }
 
 static uint8_t build_settings_rows(box_ui_row_t rows[BOX_UI_MAX_ROWS],
@@ -1125,7 +1118,7 @@ static uint8_t build_settings_rows(box_ui_row_t rows[BOX_UI_MAX_ROWS],
     for (uint8_t i = 0U; i < SETTING_COUNT; ++i) {
         set_row(rows, i, g_setting_names[i], values[i],
                 i != SETTING_FIRMWARE && i != SETTING_BOX_VERSION &&
-                i != SETTING_BLE_MIDI && i != SETTING_CPU_MEM &&
+                i != SETTING_BLE_MIDI && i != SETTING_FS_PS_RAM &&
                 i != SETTING_SOLO);
     }
     return SETTING_COUNT;
@@ -4860,7 +4853,7 @@ static void primary_action(void)
         } else if (g_settings_selected != SETTING_FIRMWARE &&
                    g_settings_selected != SETTING_BOX_VERSION &&
                    g_settings_selected != SETTING_BLE_MIDI &&
-                   g_settings_selected != SETTING_CPU_MEM) {
+                   g_settings_selected != SETTING_FS_PS_RAM) {
             g_editing = !g_editing;
         }
         break;

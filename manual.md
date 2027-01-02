@@ -175,11 +175,11 @@ holds **RELOAD EFFECTS**
 (recreates every effect with its current settings — use this if an effect has been disabled by
 CPU overload, the red marker on its tile) and **RESTART DEVICE** (click twice to confirm); these
 two are the last standard rows, after the read-only **BLE MIDI** row. The other read-only rows near the
-end are **FIRMWARE** (the platform version), **BOX VERSION** (this app's version) and **CPU/MEM**
-(`99% 99%`) — a snapshot of the chain's current CPU and memory usage taken when Settings is
-opened: CPU is the rolling DSP average against the 100% DSP budget, and the memory percentage is
-the fullest of the fast-RAM, PSRAM and code heaps. It is not updated while Settings stays open;
-leave and reopen Settings to refresh it. The read-only **BLE MIDI** row
+end are **FIRMWARE** (the platform version), **BOX VERSION** (this app's version) and
+**FS/PS RAM** (`99% 99%`) — a snapshot of the chain's current FastRAM and PSRAM usage taken when
+Settings is opened: the first percentage is the used share of the FastRAM heap and the second
+the used share of the PSRAM heap. It is not updated while Settings stays open; leave and reopen
+Settings to refresh it. The read-only **BLE MIDI** row
 shows the Bluetooth MIDI device as far as the box can tell: `NONE` until a Bluetooth MIDI
 device sends something, then `SEEN CH<n>` with the last channel heard (the platform exposes
 no peer identity, and typical BLE MIDI devices do not answer identity inquiries).
@@ -236,6 +236,11 @@ plays the guitar dry around the whole chain.
 - The desktop preview has no audio and cannot add RPK effects; everything else can be tried there.
 
 ## Changes
+
+### 1.0.138
+
+- Settings: the **CPU/MEM** row is now **FS/PS RAM**, showing the percentage used of the
+  FastRAM and PSRAM heaps (`99% 99%`, FastRAM first). CPU is no longer shown in Settings.
 
 ### 1.0.137
 

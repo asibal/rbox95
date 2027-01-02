@@ -48,9 +48,9 @@ milestone status: `PROGRESS.md`.
 
 `effects_begin()` suspends platform presets for the App's lifetime, so `program_*` cannot load
 or save this graph. There are deliberately no `program_*` references in `src/` except the
-read-only `program_resources()` snapshot behind the Settings **CPU/MEM** row (one call when
-Settings is opened, never polled; it reports the live App-graph counters and touches no preset
-state). The generic
+read-only `program_resources()` snapshot behind the Settings **FS/PS RAM** row and the CPU-max
+check (the Settings snapshot is one call when Settings is opened, never polled; it reports the
+live App-graph counters and touches no preset state). The generic
 "don't copy presets into app_store" guidance does not apply here — this App *is* the preset
 system. Transactions follow the plan: create-before-destroy for model/variant changes, commit
 the new graph before destroying a removed instance, roll the array back on rebuild failure.
